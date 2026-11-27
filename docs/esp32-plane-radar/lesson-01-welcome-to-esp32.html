@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 01 · Welcome to ESP32 · GJA-1008</title>
+<style>
+/* ============ THEME ============ */
+:root{
+  --scale:1;
+  --bg:#07111f; --bg2:#0c1a2e; --card:#10223b; --card2:#152b49;
+  --ink:#f2f6fb; --ink2:#c3d0e0; --mute:#8fa3bb;
+  --line:#25405f;
+  --radar:#3dffa2; --radar-dim:#1f8f5c;
+  --amber:#ffc94a; --sky:#5cc8ff; --rose:#ff6b7d; --violet:#b69bff;
+  --shadow:0 10px 40px rgba(0,0,0,.45);
+  --r:20px;
+}
+:root.light{
+  --bg:#f4f7fb; --bg2:#e8eef6; --card:#ffffff; --card2:#eef3fa;
+  --ink:#0b1626; --ink2:#2b3d55; --mute:#51647d;
+  --line:#c7d4e4;
+  --radar:#0a8f57; --radar-dim:#7fcfa9;
+  --amber:#a86a00; --sky:#0067b3; --rose:#c3223a; --violet:#5b3fc4;
+  --shadow:0 10px 30px rgba(20,40,80,.12);
+}
+*{box-sizing:border-box}
+html{font-size:calc(20px * var(--scale));scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:"Segoe UI",system-ui,-apple-system,Roboto,Helvetica,Arial,sans-serif;
+  line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+h1,h2,h3{line-height:1.15;margin:0 0 .6em}
+h2{font-size:2.1rem;letter-spacing:-.01em}
+h3{font-size:1.35rem}
+p{margin:0 0 1em}
+b,strong{color:var(--ink)}
+code,kbd,.mono{font-family:"Cascadia Code","Consolas","SFMono-Regular",Menlo,monospace}
+kbd{background:var(--card2);border:1px solid var(--line);border-bottom-width:3px;border-radius:8px;padding:.05em .45em;font-size:.9em}
+a{color:var(--sky)}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px;border-radius:6px}
+
+/* ============ TOP BAR ============ */
+.topbar{position:fixed;inset:0 0 auto 0;z-index:50;display:flex;align-items:center;gap:.8rem;
+  padding:.55rem 1rem;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px);
+  border-bottom:1px solid var(--line)}
+.topbar .brand{font-weight:700;display:flex;align-items:center;gap:.5rem;white-space:nowrap}
+.brand .dot{width:.7rem;height:.7rem;border-radius:50%;background:var(--radar);box-shadow:0 0 12px var(--radar);animation:pulse 2s infinite}
+.progress{position:absolute;left:0;bottom:-1px;height:4px;background:linear-gradient(90deg,var(--radar),var(--sky));width:0;transition:width .15s}
+.chapters{display:flex;gap:.35rem;margin-left:auto;flex-wrap:nowrap;overflow:auto;min-width:0;padding:.3rem}
+@media(max-width:700px){.chapters{display:none}.tools{margin-left:auto}.topbar .brand{font-size:.85rem}.tools button{padding:.2rem .5rem}.topbar{padding:.5rem .6rem}}
+.grid2>*,.grid3>*,.grid4>*,.anatomy>*,.loopstage>*,.bootgame>*{min-width:0}
+.chapters a{width:.8rem;height:.8rem;border-radius:50%;background:var(--line);display:block;flex:none;transition:.3s}
+.chapters a.on{background:var(--radar);transform:scale(1.35);box-shadow:0 0 10px var(--radar)}
+.tools{display:flex;gap:.4rem}
+.tools button{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:12px;padding:.25rem .7rem;font-weight:700}
+.tools button:hover{border-color:var(--radar)}
+
+/* ============ LAYOUT ============ */
+section{min-height:80vh;padding:7rem 1.4rem 4rem;position:relative}
+.wrap{max-width:1150px;margin:0 auto}
+.eyebrow{display:inline-block;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:.8rem;
+  color:var(--radar);border:1px solid var(--radar-dim);padding:.2rem .7rem;border-radius:99px;margin-bottom:1rem}
+.lead{font-size:1.25rem;color:var(--ink2);max-width:46rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.4rem 1.5rem;box-shadow:var(--shadow)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1.4rem}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:1.2rem}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:1.2rem}
+@media(max-width:900px){.grid2,.grid3,.grid4{grid-template-columns:1fr}}
+.btn{background:var(--radar);color:#04140c;border:0;border-radius:14px;padding:.7rem 1.3rem;font-weight:800;
+  box-shadow:0 6px 24px color-mix(in srgb,var(--radar) 40%,transparent);transition:transform .15s}
+:root.light .btn{color:#fff}
+.btn:hover{transform:translateY(-2px)}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--line);box-shadow:none}
+.tip{border-left:6px solid var(--amber);background:color-mix(in srgb,var(--amber) 10%,var(--card));padding:1rem 1.2rem;border-radius:0 14px 14px 0;margin:1.2rem 0}
+.tip.green{border-color:var(--radar);background:color-mix(in srgb,var(--radar) 9%,var(--card))}
+.tip.red{border-color:var(--rose);background:color-mix(in srgb,var(--rose) 9%,var(--card))}
+.tag{display:inline-block;font-size:.75rem;font-weight:800;padding:.1rem .55rem;border-radius:99px;background:var(--card2);color:var(--mute);border:1px solid var(--line)}
+
+/* reveal */
+.reveal{opacity:0;transform:translateY(40px);transition:opacity .9s cubic-bezier(.2,.7,.2,1),transform .9s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+.reveal.d1{transition-delay:.12s}.reveal.d2{transition-delay:.24s}.reveal.d3{transition-delay:.36s}.reveal.d4{transition-delay:.48s}
+
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes floaty{0%,100%{transform:translateY(0)}50%{transform:translateY(-10px)}}
+@keyframes ping{0%{transform:scale(.6);opacity:.9}100%{transform:scale(2.4);opacity:0}}
+
+/* ============ HERO ============ */
+#hero{min-height:100vh;display:flex;align-items:center;padding-top:5rem;overflow:hidden}
+#hero .wrap{display:grid;grid-template-columns:1.1fr .9fr;gap:2.5rem;align-items:center}
+@media(max-width:900px){#hero .wrap{grid-template-columns:1fr}}
+.hero-title{font-size:clamp(2.4rem,5.5vw,4.3rem);font-weight:900;letter-spacing:-.02em;margin-bottom:.4em}
+.hero-title span{display:inline-block;opacity:0;transform:translateY(.6em) rotate(4deg);animation:rise .8s forwards}
+@keyframes rise{to{opacity:1;transform:none}}
+.grad{background:linear-gradient(90deg,var(--radar),var(--sky));-webkit-background-clip:text;background-clip:text;color:transparent}
+.board3d{animation:floaty 6s ease-in-out infinite;filter:drop-shadow(0 30px 40px rgba(0,0,0,.5))}
+.sweep{transform-origin:240px 240px;animation:spin 4s linear infinite}
+.blip{animation:pulse 4s infinite}
+.stars{position:absolute;inset:0;pointer-events:none;opacity:.5}
+.scroll-hint{margin-top:2rem;color:var(--mute);display:flex;align-items:center;gap:.6rem}
+.scroll-hint .arrow{animation:floaty 1.6s infinite}
+.meta-row{display:flex;gap:.6rem;flex-wrap:wrap;margin:1rem 0 1.6rem}
+
+/* ============ CHIP ============ */
+.chip-stage{display:flex;justify-content:center}
+#chip .core{transition:fill .4s}
+#chip.on .core.a{animation:corePulse 1.2s infinite}
+#chip.on .core.b{animation:corePulse 1.2s infinite .6s}
+@keyframes corePulse{0%,100%{fill:var(--card2)}50%{fill:var(--radar)}}
+#chip .wave{opacity:0}
+#chip.on .wave{animation:wave 2s infinite}
+#chip.on .wave.w2{animation-delay:.4s}#chip.on .wave.w3{animation-delay:.8s}
+@keyframes wave{0%{opacity:0}30%{opacity:1}100%{opacity:0}}
+#chip .pin{fill:var(--mute)}
+#chip.on .pin{fill:var(--amber)}
+.power-out{min-height:3.2em;font-family:monospace;color:var(--radar);font-size:1.05rem}
+
+/* ============ BOARD ANATOMY ============ */
+.anatomy{display:grid;grid-template-columns:1.3fr 1fr;gap:1.4rem;align-items:start}
+@media(max-width:900px){.anatomy{grid-template-columns:1fr}}
+.hot{cursor:pointer}
+.hot circle.ring{fill:none;stroke:var(--amber);stroke-width:3;transform-box:fill-box;transform-origin:center;animation:ping 2s infinite}
+.hot circle.core{fill:var(--amber);stroke:#000;stroke-width:2}
+.hot.sel circle.core{fill:var(--radar)}
+.hot text{fill:#05101c;font-weight:900;font-size:16px;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+#partInfo h3{color:var(--radar)}
+#partInfo{min-height:15rem;transition:opacity .3s}
+
+/* ============ STACK ============ */
+.stack{display:flex;flex-direction:column;gap:.7rem;max-width:850px;margin:2rem auto 0}
+.layer{border-radius:16px;padding:1rem 1.3rem;border:2px solid var(--line);background:var(--card);cursor:pointer;
+  transform:translateX(-60px) scale(.95);opacity:0;transition:all .7s cubic-bezier(.2,.8,.2,1)}
+.stack.in .layer{transform:none;opacity:1}
+.layer .top{display:flex;align-items:center;gap:1rem}
+.layer .ico{font-size:1.7rem;width:2.4rem;text-align:center}
+.layer .name{font-weight:900;font-size:1.25rem}
+.layer .what{color:var(--ink2)}
+.layer .more{max-height:0;overflow:hidden;transition:max-height .5s}
+.layer.open .more{max-height:20rem}
+.layer .more p{margin:.8rem 0 0}
+.layer:hover{border-color:var(--radar)}
+
+/* ============ MEMORY ============ */
+.memrow{margin:1.4rem 0}
+.memrow .label{display:flex;justify-content:space-between;font-weight:700;margin-bottom:.4rem}
+.membar{position:relative;height:3.2rem;border-radius:14px;background:var(--card2);border:2px solid var(--line);overflow:visible;margin-right:33%}
+.memfill{position:absolute;top:0;left:0;bottom:0;border-radius:12px;display:flex;align-items:center;justify-content:center;
+  font-weight:900;color:#04140c;width:0;transition:width 1.4s cubic-bezier(.2,.8,.2,1),background .4s;white-space:nowrap;overflow:hidden}
+.memfill.bad{background:repeating-linear-gradient(45deg,var(--rose),var(--rose) 12px,#ff8c99 12px,#ff8c99 24px);color:#fff}
+.memfill.good{background:var(--radar)}
+.memnote{min-height:1.6em;margin-top:.4rem;font-weight:700}
+
+/* ============ CODE ============ */
+.code{background:#050b14;color:#e5edf7;border-radius:var(--r);padding:1.2rem 0;font-size:1.02rem;border:1px solid var(--line);overflow:auto}
+.code .ln{display:block;padding:.12rem 1.3rem;white-space:pre;cursor:pointer;border-left:5px solid transparent;transition:background .2s}
+.code .ln:hover,.code .ln.sel{background:#12243d;border-left-color:var(--radar)}
+.code .k{color:#ff8fd8}.code .s{color:#ffd479}.code .c{color:#7d93ad}.code .f{color:#6fe3ff}.code .n{color:#b8ff9a}
+#codeExplain{min-height:10rem}
+#codeExplain .rpg{margin-top:.8rem;color:var(--amber);font-weight:700}
+
+/* ============ LOOP ============ */
+.loop{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;position:relative;margin:2rem 0}
+@media(max-width:900px){.loop{grid-template-columns:1fr 1fr}}
+.station{background:var(--card);border:2px solid var(--line);border-radius:var(--r);padding:1.1rem;text-align:center;transition:.4s;position:relative}
+.station .big{font-size:2.6rem;display:block;margin:.2rem 0 .3rem;transition:transform .4s}
+.station .t{font-weight:900;font-size:1.25rem}
+.station .cmd{font-family:monospace;color:var(--radar);font-size:.95rem}
+.station.active{border-color:var(--radar);box-shadow:0 0 0 4px color-mix(in srgb,var(--radar) 30%,transparent),var(--shadow);transform:translateY(-6px)}
+.station.active .big{transform:scale(1.25)}
+.station.done{border-color:var(--radar-dim)}
+.station.done::after{content:"✓";position:absolute;top:.5rem;right:.8rem;color:var(--radar);font-weight:900;font-size:1.3rem}
+.loopstage{display:grid;grid-template-columns:1fr 1.4fr;gap:1.4rem;align-items:center}
+@media(max-width:900px){.loopstage{grid-template-columns:1fr}}
+#loopSvg .gear{transform-origin:center;transform-box:fill-box}
+#loopSvg.building .gear{animation:spin 1.2s linear infinite}
+#loopSvg .packet{opacity:0}
+#loopCaption{font-size:1.2rem;min-height:5.5em}
+.term{background:#02070e;color:#d6e2ef;font-family:"Cascadia Code",Consolas,monospace;border-radius:16px;padding:1rem 1.1rem;
+  font-size:.92rem;height:15rem;overflow:auto;border:1px solid #1d3350;box-shadow:inset 0 0 40px rgba(0,0,0,.6)}
+.term .I{color:#40e08a}.term .W{color:#ffc94a}.term .E{color:#ff5d72}.term .p{color:#8ab4ff}.term .dim{color:#6b7f99}
+.cursor{display:inline-block;width:.6em;background:#d6e2ef;animation:pulse 1s steps(1) infinite}
+
+/* ============ RPG FLIP ============ */
+.flips{display:grid;grid-template-columns:repeat(4,1fr);gap:1rem;margin-top:1.6rem}
+@media(max-width:900px){.flips{grid-template-columns:1fr 1fr}}
+.flip{perspective:1000px;height:11rem;cursor:pointer}
+.flip .in{position:relative;width:100%;height:100%;transition:transform .8s cubic-bezier(.3,1.4,.4,1);transform-style:preserve-3d}
+.flip.on .in{transform:rotateY(180deg)}
+.face{position:absolute;inset:0;backface-visibility:hidden;border-radius:18px;padding:1rem;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;border:2px solid var(--line)}
+.face.front{background:linear-gradient(160deg,#1b2a44,#0f1b2e);color:#e8f0fa}
+:root.light .face.front{background:linear-gradient(160deg,#dfe8f5,#f7faff);color:#0b1626}
+.face.back{background:linear-gradient(160deg,color-mix(in srgb,var(--radar) 25%,var(--card)),var(--card));transform:rotateY(180deg);border-color:var(--radar-dim)}
+.face small{color:var(--mute);font-weight:800;letter-spacing:.1em;text-transform:uppercase;font-size:.7rem;margin-bottom:.4rem}
+.face .v{font-weight:800;font-size:1.05rem}
+.face .v code{font-size:.95em}
+
+/* ============ SETUP STEPS ============ */
+.steps{position:relative;margin-top:2rem}
+.steps::before{content:"";position:absolute;left:1.55rem;top:0;bottom:0;width:4px;background:var(--line);border-radius:2px}
+.stepfill{position:absolute;left:1.55rem;top:0;width:4px;background:linear-gradient(var(--radar),var(--sky));border-radius:2px;height:0;transition:height .8s}
+.step{position:relative;padding-left:4.4rem;margin-bottom:1.3rem}
+.step .num{position:absolute;left:0;top:.2rem;width:3.2rem;height:3.2rem;border-radius:50%;display:grid;place-items:center;font-weight:900;font-size:1.2rem;
+  background:var(--card);border:3px solid var(--line);transition:.4s;cursor:pointer}
+.step.ok .num{background:var(--radar);border-color:var(--radar);color:#04140c;transform:scale(1.08)}
+.step .card{padding:1.1rem 1.3rem;overflow-wrap:anywhere}
+.step h3{margin-bottom:.3em}
+.step .check{display:inline-flex;align-items:center;gap:.5rem;margin-top:.4rem;font-weight:700;cursor:pointer;color:var(--ink2)}
+.step .check input{width:1.3rem;height:1.3rem;accent-color:var(--radar)}
+.ringwrap{display:flex;align-items:center;gap:1.2rem}
+.ring circle{fill:none;stroke-width:12}
+.ring .bgc{stroke:var(--line)}
+.ring .fg{stroke:var(--radar);stroke-linecap:round;transition:stroke-dashoffset 1s;transform:rotate(-90deg);transform-origin:center}
+.ring text{fill:var(--ink);font-weight:900;font-size:26px;text-anchor:middle;dominant-baseline:central}
+
+/* ============ BOOT GAME ============ */
+.bootgame{display:grid;grid-template-columns:1fr 1fr;gap:1.4rem;align-items:center}
+@media(max-width:900px){.bootgame{grid-template-columns:1fr}}
+.pcb{background:linear-gradient(160deg,#0d3b2a,#082419);border-radius:24px;padding:2rem;border:3px solid #165c40;position:relative;
+  box-shadow:inset 0 0 50px rgba(0,0,0,.5),var(--shadow);text-align:center}
+.pcb .silk{color:#cfeee0;font-family:monospace;letter-spacing:.1em;font-size:.85rem;opacity:.8}
+.hwbtns{display:flex;justify-content:center;gap:2.4rem;margin:1.4rem 0}
+.hwbtn{display:flex;flex-direction:column;align-items:center;gap:.5rem;color:#e9fff4;font-weight:900;user-select:none;-webkit-user-select:none;touch-action:none}
+.hwbtn .cap{width:5.2rem;height:5.2rem;border-radius:18px;background:#c9ccd1;border:5px solid #4b4f57;
+  box-shadow:0 8px 0 #2d3036,0 12px 20px rgba(0,0,0,.6);transition:transform .08s,box-shadow .08s;position:relative}
+.hwbtn .cap::after{content:"";position:absolute;inset:22%;border-radius:50%;background:#1f2228}
+.hwbtn.down .cap{transform:translateY(7px);box-shadow:0 1px 0 #2d3036,0 3px 6px rgba(0,0,0,.6)}
+.led{width:1rem;height:1rem;border-radius:50%;background:#333;display:inline-block;vertical-align:middle;margin-right:.4rem;transition:.3s}
+.led.on{background:var(--radar);box-shadow:0 0 14px var(--radar)}
+.led.blue{background:#4aa3ff;box-shadow:0 0 14px #4aa3ff}
+.gameStatus{font-size:1.15rem;font-weight:800;min-height:3em}
+.seq{display:flex;gap:.5rem;flex-wrap:wrap;margin:.6rem 0 1rem}
+.seq span{padding:.3rem .8rem;border-radius:99px;background:var(--card2);border:2px solid var(--line);font-weight:800;transition:.3s}
+.seq span.ok{background:var(--radar);border-color:var(--radar);color:#04140c}
+
+/* accordion */
+.acc{border:1px solid var(--line);border-radius:16px;margin-bottom:.8rem;background:var(--card);overflow:hidden}
+.acc button{width:100%;text-align:left;background:none;border:0;color:var(--ink);padding:1rem 1.2rem;font-weight:800;font-size:1.08rem;display:flex;justify-content:space-between;align-items:center}
+.acc button .pm{transition:transform .3s;font-size:1.4rem;color:var(--radar)}
+.acc.open button .pm{transform:rotate(45deg)}
+.acc .body{max-height:0;overflow:hidden;transition:max-height .5s;padding:0 1.2rem}
+.acc.open .body{max-height:30rem}
+.acc .body p:first-child{margin-top:0}
+
+/* glossary */
+.gsearch{width:100%;font:inherit;padding:.8rem 1.1rem;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink);margin:1rem 0 1.4rem}
+.gloss{display:grid;grid-template-columns:repeat(2,1fr);gap:1rem}
+@media(max-width:900px){.gloss{grid-template-columns:1fr}}
+.gterm{transition:opacity .3s,transform .3s}
+.gterm.hide{display:none}
+.gterm b{color:var(--radar);font-size:1.15rem}
+
+/* quiz */
+.q{margin-bottom:1.4rem}
+.q .opts{display:grid;gap:.6rem;margin-top:.8rem}
+.q .opt{text-align:left;background:var(--card2);color:var(--ink);border:2px solid var(--line);border-radius:14px;padding:.75rem 1rem;font-weight:600;transition:.25s}
+.q .opt:hover{border-color:var(--sky)}
+.q .opt.right{background:color-mix(in srgb,var(--radar) 25%,var(--card));border-color:var(--radar)}
+.q .opt.wrong{background:color-mix(in srgb,var(--rose) 22%,var(--card));border-color:var(--rose);animation:shake .4s}
+@keyframes shake{25%{transform:translateX(-8px)}75%{transform:translateX(8px)}}
+.q .why{margin-top:.7rem;color:var(--ink2);display:none}
+.q.answered .why{display:block;animation:rise .5s}
+.score{font-size:1.5rem;font-weight:900}
+
+/* done */
+.done-list label{display:flex;gap:.8rem;align-items:flex-start;padding:.8rem 1rem;border-radius:14px;border:2px solid var(--line);margin-bottom:.7rem;background:var(--card);cursor:pointer;transition:.3s;font-weight:600}
+.done-list input{width:1.4rem;height:1.4rem;margin-top:.2rem;accent-color:var(--radar);flex:none}
+.done-list label.ok{border-color:var(--radar);background:color-mix(in srgb,var(--radar) 10%,var(--card))}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:100}
+.finale{text-align:center;display:none;animation:rise .8s}
+.finale.show{display:block}
+
+footer{text-align:center;color:var(--mute);padding:3rem 1rem 5rem;font-size:.9rem}
+
+@media (prefers-reduced-motion: reduce){
+  *,*::before,*::after{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
+  .reveal{opacity:1;transform:none}
+}
+</style>
+</head>
+<body>
+
+<div class="topbar" role="navigation">
+  <div class="brand"><span class="dot"></span>Lesson 01 · ESP32</div>
+  <div class="chapters" id="chapters"></div>
+  <div class="tools">
+    <button id="smaller" title="Smaller text" aria-label="Smaller text">A−</button>
+    <button id="bigger" title="Bigger text" aria-label="Bigger text">A+</button>
+    <button id="theme" title="Light or dark" aria-label="Toggle light or dark mode">◐</button>
+  </div>
+  <div class="progress" id="progress"></div>
+</div>
+
+<!-- ======================= HERO ======================= -->
+<section id="hero" data-title="Start">
+  <canvas class="stars" id="stars"></canvas>
+  <div class="wrap">
+    <div>
+      <div class="eyebrow">GJA-1008 · Ticket 01 of 26</div>
+      <h1 class="hero-title" id="heroTitle">Welcome to ESP32</h1>
+      <p class="lead">From <b>knowing nothing</b> to <b>putting your own program on the board</b>. Plain English, no jargon left unexplained. About <b>3 hours</b>, including installs.</p>
+      <div class="meta-row">
+        <span class="tag">Board: Waveshare ESP32-S3-Touch-LCD-4.3</span>
+        <span class="tag">Toolkit: ESP-IDF v5.5.x</span>
+        <span class="tag">Editor: VS Code</span>
+      </div>
+      <a class="btn" href="#s1">Start the lesson ↓</a>
+      <div class="scroll-hint"><span class="arrow">↓</span> Scroll. Everything you see can be tapped or clicked.</div>
+    </div>
+    <div style="display:flex;justify-content:center">
+      <svg class="board3d" viewBox="0 0 560 360" width="100%" style="max-width:560px" aria-label="The board with a radar on screen">
+        <defs>
+          <radialGradient id="scr" cx="50%" cy="50%" r="70%"><stop offset="0" stop-color="#062a1a"/><stop offset="1" stop-color="#010805"/></radialGradient>
+          <linearGradient id="sw" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3dffa2" stop-opacity="0"/><stop offset="1" stop-color="#3dffa2" stop-opacity=".55"/></linearGradient>
+          <clipPath id="rc"><circle cx="240" cy="240" r="200"/></clipPath>
+        </defs>
+        <rect x="10" y="10" width="540" height="340" rx="26" fill="#1a1d22" stroke="#3a3f48" stroke-width="3"/>
+        <rect x="30" y="28" width="500" height="304" rx="10" fill="url(#scr)"/>
+        <g transform="translate(40,42) scale(.58)">
+          <g clip-path="url(#rc)">
+            <circle cx="240" cy="240" r="200" fill="none" stroke="#1f8f5c" stroke-width="2"/>
+            <circle cx="240" cy="240" r="133" fill="none" stroke="#1f8f5c" stroke-width="1.5" opacity=".7"/>
+            <circle cx="240" cy="240" r="66" fill="none" stroke="#1f8f5c" stroke-width="1.5" opacity=".7"/>
+            <line x1="40" y1="240" x2="440" y2="240" stroke="#1f8f5c" opacity=".4"/>
+            <line x1="240" y1="40" x2="240" y2="440" stroke="#1f8f5c" opacity=".4"/>
+            <path class="sweep" d="M240 240 L440 240 A200 200 0 0 0 381 99 Z" fill="url(#sw)"/>
+          </g>
+          <g font-family="monospace" font-size="20" fill="#3dffa2">
+            <g class="blip"><path d="M320 150 l10 18 h-20z" fill="#ffc94a"/><text x="336" y="152">DAL456</text></g>
+            <g class="blip" style="animation-delay:1.3s"><path d="M150 300 l10 18 h-20z" fill="#5cc8ff"/><text x="166" y="302">N40CQ</text></g>
+            <g class="blip" style="animation-delay:2.6s"><path d="M270 330 l10 18 h-20z" fill="#b69bff"/><text x="286" y="332">AAL123</text></g>
+            <text x="228" y="30" font-size="22">N</text>
+          </g>
+        </g>
+        <g font-family="monospace" font-size="15" fill="#3dffa2">
+          <line x1="330" y1="40" x2="330" y2="320" stroke="#1f8f5c"/>
+          <text x="345" y="66">DAL456  FL350 ↑ 18nm</text>
+          <text x="345" y="94">AAL123  9,500 ↓ 12nm</text>
+          <text x="345" y="122" fill="#5cc8ff">N40CQ   2,400 ↑  6nm</text>
+          <text x="345" y="150" opacity=".6">UAL88   FL310 → 41nm</text>
+          <line x1="330" y1="200" x2="520" y2="200" stroke="#1f8f5c"/>
+          <text x="345" y="232" fill="#ffc94a">14:32Z</text>
+          <text x="345" y="260" opacity=".8">In range: 12</text>
+          <text x="345" y="288" opacity=".8">adsb.fi · 2s</text>
+        </g>
+      </svg>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 1. WHAT IS IT ======================= -->
+<section id="s1" data-title="What is an ESP32">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 1</div>
+    <h2 class="reveal">What is an ESP32, really?</h2>
+    <p class="lead reveal">It is a <b>whole computer squeezed onto one chip</b> the size of a fingernail. It costs a few dollars and it can talk to Wi-Fi.</p>
+    <div class="grid2" style="margin-top:2rem;align-items:center">
+      <div class="chip-stage reveal">
+        <svg id="chip" viewBox="0 0 360 320" width="100%" style="max-width:420px">
+          <g class="pins">
+            
+          </g>
+          <rect x="70" y="60" width="220" height="220" rx="18" fill="var(--card)" stroke="var(--line)" stroke-width="3"/>
+          <text x="180" y="95" text-anchor="middle" fill="var(--ink)" font-weight="900" font-size="20">ESP32-S3</text>
+          <rect class="core a" x="95" y="115" width="75" height="60" rx="10" fill="var(--card2)" stroke="var(--line)" stroke-width="2"/>
+          <rect class="core b" x="190" y="115" width="75" height="60" rx="10" fill="var(--card2)" stroke="var(--line)" stroke-width="2"/>
+          <text x="132" y="150" text-anchor="middle" fill="var(--ink)" font-size="14" font-weight="800">Core 0</text>
+          <text x="227" y="150" text-anchor="middle" fill="var(--ink)" font-size="14" font-weight="800">Core 1</text>
+          <rect x="95" y="190" width="170" height="30" rx="8" fill="none" stroke="var(--sky)" stroke-width="2"/>
+          <text x="180" y="210" text-anchor="middle" fill="var(--sky)" font-size="13" font-weight="800">512 KB fast memory</text>
+          <rect x="95" y="230" width="170" height="30" rx="8" fill="none" stroke="var(--violet)" stroke-width="2"/>
+          <text x="180" y="250" text-anchor="middle" fill="var(--violet)" font-size="13" font-weight="800">Wi-Fi + Bluetooth radio</text>
+          <g stroke="var(--radar)" stroke-width="4" fill="none" stroke-linecap="round">
+            <path class="wave w1" d="M300 40 a20 20 0 0 1 20 20"/>
+            <path class="wave w2" d="M300 22 a38 38 0 0 1 38 38"/>
+            <path class="wave w3" d="M300 4 a56 56 0 0 1 56 56"/>
+          </g>
+        </svg>
+      </div>
+      <div class="reveal d1">
+        <div class="card">
+          <h3>Three things to get in your head</h3>
+          <p><b>1. It runs ONE program.</b> No Windows, no desktop, no files to click. Your program <i>is</i> the whole personality of the device.</p>
+          <p><b>2. That program starts the instant it gets power.</b> No login, no "run" command. Plug it in and it goes.</p>
+          <p><b>3. Two brains ("cores") and a radio.</b> It can download aircraft data on one core while drawing the screen on the other.</p>
+          <button class="btn" id="powerBtn">⚡ Plug it in</button>
+          <div class="power-out" id="powerOut"></div>
+        </div>
+      </div>
+    </div>
+    <div class="tip green reveal"><b>The program has a name: "firmware".</b> Firm because it lives on the chip and survives power-off. Ware because it is software. You will write firmware, then copy it onto the chip.</div>
+  </div>
+</section>
+
+<!-- ======================= 2. BOARD ======================= -->
+<section id="s2" data-title="Your board">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 2</div>
+    <h2 class="reveal">Your board, part by part</h2>
+    <p class="lead reveal">Waveshare built the ESP32-S3 into a board with a screen, memory and connectors. <b>Tap each glowing number.</b> <span class="tag">Diagram is simplified, not to scale</span></p>
+    <div class="anatomy" style="margin-top:1.6rem">
+      <div class="reveal">
+        <svg viewBox="0 0 620 420" width="100%" id="boardSvg" aria-label="Board diagram">
+          <rect x="10" y="10" width="600" height="400" rx="28" fill="#0d3b2a" stroke="#1d7a55" stroke-width="4"/>
+          <g stroke="#1d7a55" stroke-width="2" opacity=".5" fill="none">
+            <path d="M40 380 H200 V330 H260"/><path d="M570 60 V200 H520"/><path d="M40 60 H120 V110"/>
+          </g>
+          <rect x="60" y="50" width="400" height="260" rx="10" fill="#020a06" stroke="#3a3f48" stroke-width="4"/>
+          <text x="260" y="185" text-anchor="middle" fill="#1f8f5c" font-family="monospace" font-size="20">4.3" touch screen</text>
+          <rect x="490" y="120" width="90" height="90" rx="8" fill="#2a2d33" stroke="#888" stroke-width="2"/>
+          <text x="535" y="170" text-anchor="middle" fill="#ddd" font-family="monospace" font-size="12">ESP32-S3</text>
+          <rect x="490" y="230" width="90" height="40" rx="6" fill="#23262c" stroke="#777"/>
+          <text x="535" y="255" text-anchor="middle" fill="#ccc" font-family="monospace" font-size="11">FLASH/PSRAM</text>
+          <rect x="260" y="350" width="80" height="46" rx="14" fill="#9aa0a8" stroke="#555" stroke-width="3"/>
+          <text x="300" y="378" text-anchor="middle" fill="#111" font-family="monospace" font-size="12" font-weight="700">USB-C</text>
+          <rect x="400" y="350" width="40" height="34" rx="6" fill="#c9ccd1" stroke="#4b4f57" stroke-width="3"/>
+          <rect x="460" y="350" width="40" height="34" rx="6" fill="#c9ccd1" stroke="#4b4f57" stroke-width="3"/>
+          <text x="420" y="402" text-anchor="middle" fill="#cfeee0" font-family="monospace" font-size="11">BOOT</text>
+          <text x="480" y="402" text-anchor="middle" fill="#cfeee0" font-family="monospace" font-size="11">RESET</text>
+          <rect x="60" y="340" width="150" height="50" rx="6" fill="#222" stroke="#666"/>
+          <text x="135" y="370" text-anchor="middle" fill="#ccc" font-family="monospace" font-size="12">microSD slot</text>
+          <rect x="530" y="330" width="60" height="60" rx="6" fill="#1c7a3c" stroke="#59b77a"/>
+          <text x="560" y="365" text-anchor="middle" fill="#e5ffe9" font-family="monospace" font-size="10">CAN/I2C</text>
+        </svg>
+      </div>
+      <div class="card reveal d1" id="partInfo" aria-live="polite">
+        <h3>Tap a number</h3>
+        <p>Each glowing dot explains one part in plain English, and why it matters for the radar.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 3. STACK ======================= -->
+<section id="s3" data-title="The software stack">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 3</div>
+    <h2 class="reveal">The software, stacked like a sandwich</h2>
+    <p class="lead reveal">Your program does not talk to the raw chip alone. It stands on layers that other people already built and tested. <b>Tap a layer to open it.</b></p>
+    <div class="stack" id="stack">
+      <div class="layer" style="transition-delay:.0s;border-color:var(--radar)"><div class="top"><span class="ico">✍️</span><div><div class="name">Your code</div><div class="what">The radar. The bit that is yours.</div></div></div>
+        <div class="more"><p>Written in <b>C</b>. Lives in a folder called <code>main/</code>. Starts at a function called <code>app_main()</code>. Everything below this layer you reuse, you do not write.</p></div></div>
+      <div class="layer" style="transition-delay:.15s"><div class="top"><span class="ico">🎨</span><div><div class="name">LVGL</div><div class="what">The graphics library. Buttons, labels, lists, drawing.</div></div></div>
+        <div class="more"><p>Makes the screen look like an app. You say "put a label here, size 28, white text" and LVGL draws the pixels and handles touches. Think of it as the display file layer (DDS) for this world, but drawn in code.</p></div></div>
+      <div class="layer" style="transition-delay:.3s"><div class="top"><span class="ico">🔀</span><div><div class="name">FreeRTOS</div><div class="what">A tiny "operating system" that lets jobs run side by side.</div></div></div>
+        <div class="more"><p>Lets one program run several <b>tasks</b> at once: fetch data, draw the screen, read touch. Like jobs in subsystems, minus the subsystems. You will meet it properly in ticket 04.</p></div></div>
+      <div class="layer" style="transition-delay:.45s"><div class="top"><span class="ico">🧰</span><div><div class="name">ESP-IDF</div><div class="what">Espressif's free toolkit. Compiler, libraries, and the idf.py command.</div></div></div>
+        <div class="more"><p>The whole development environment in one box: the C compiler, ready-made code for Wi-Fi, HTTPS, storage, timers, and the <code>idf.py</code> tool that builds and flashes. FreeRTOS comes inside it. You install it once (Chapter 8) and pin <b>v5.5.x</b>.</p></div></div>
+      <div class="layer" style="transition-delay:.6s;border-style:dashed"><div class="top"><span class="ico">🔩</span><div><div class="name">The hardware</div><div class="what">Chip, screen, touch, memory. Physical stuff.</div></div></div>
+        <div class="more"><p>Waveshare's demo already knows how to drive <i>this</i> screen and touch panel. That is why you <b>start from their demo</b> and never from a blank project.</p></div></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 4. MEMORY ======================= -->
+<section id="s4" data-title="Memory">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 4</div>
+    <h2 class="reveal">Three kinds of memory (and why the screen needs the big one)</h2>
+    <div class="grid3" style="margin:1.6rem 0">
+      <div class="card reveal"><h3 style="color:var(--sky)">SRAM · 512 KB</h3><p>Built into the chip. <b>Very fast, very small.</b> Your running program's working space. Cleared at power-off.</p></div>
+      <div class="card reveal d1"><h3 style="color:var(--violet)">PSRAM · 8 MB</h3><p>Extra working memory next to the chip. <b>Slower, but 16 times bigger.</b> Also cleared at power-off.</p></div>
+      <div class="card reveal d2"><h3 style="color:var(--amber)">Flash · 16 MB</h3><p>Permanent storage. Holds your <b>firmware</b> and saved settings. <b>Survives power-off.</b> Like disk.</p></div>
+    </div>
+    <div class="card reveal">
+      <h3>Experiment: where does one screen picture fit?</h3>
+      <p>800 × 480 pixels × 2 bytes of color each = <b>768,000 bytes</b>. Let's try to fit it.</p>
+      <div class="memrow"><div class="label"><span>Fast SRAM (512 KB)</span><span id="m1n"></span></div><div class="membar"><div class="memfill" id="m1"></div></div><div class="memnote" id="m1note"></div></div>
+      <div class="memrow"><div class="label"><span>PSRAM (8 MB)</span><span id="m2n"></span></div><div class="membar"><div class="memfill" id="m2"></div></div><div class="memnote" id="m2note"></div></div>
+      <button class="btn" id="memBtn">Try to fit the screen</button>
+      <div class="tip" style="margin-bottom:0"><b>Takeaway:</b> that is why the board has PSRAM, and why the demo is already set up to use it. You do not have to do anything about it today. Just know it is there.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 5. CODE ======================= -->
+<section id="s5" data-title="Read some C">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 5</div>
+    <h2 class="reveal">Your first look at ESP32 code</h2>
+    <p class="lead reveal">C reads more like RPG free-form than you might fear. <b>Click any line</b> for a plain-English explanation.</p>
+    <div class="grid2" style="margin-top:1.4rem;align-items:start">
+      <div class="code reveal" id="codeBox"></div>
+      <div class="card reveal d1" id="codeExplain"><h3>Click a line</h3><p>Every line gets a plain-English meaning and, where it helps, the nearest RPG idea.</p></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 6. THE LOOP ======================= -->
+<section id="s6" data-title="Build, flash, monitor">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 6 · The big one</div>
+    <h2 class="reveal">The loop you will do a thousand times</h2>
+    <p class="lead reveal"><b>Write</b> code. <b>Build</b> it into firmware. <b>Flash</b> it onto the board. <b>Monitor</b> what it says. Each round takes about a minute.</p>
+    <div class="loop reveal" id="loopStations">
+      <div class="station" data-i="0"><span class="big">✍️</span><div class="t">Write</div><div class="cmd">edit main.c</div></div>
+      <div class="station" data-i="1"><span class="big">⚙️</span><div class="t">Build</div><div class="cmd">idf.py build</div></div>
+      <div class="station" data-i="2"><span class="big">🔌</span><div class="t">Flash</div><div class="cmd">idf.py flash</div></div>
+      <div class="station" data-i="3"><span class="big">🖥️</span><div class="t">Monitor</div><div class="cmd">idf.py monitor</div></div>
+    </div>
+    <div class="loopstage">
+      <div>
+        <svg id="loopSvg" viewBox="0 0 420 240" width="100%">
+          <rect x="10" y="40" width="150" height="100" rx="10" fill="var(--card2)" stroke="var(--line)" stroke-width="3"/>
+          <rect x="0" y="140" width="170" height="14" rx="5" fill="var(--line)"/>
+          <text x="85" y="72" text-anchor="middle" fill="var(--ink)" font-size="14" font-weight="800" id="fileLabel">main.c</text>
+          <g class="gear" id="gear"><circle cx="85" cy="105" r="16" fill="none" stroke="var(--amber)" stroke-width="7" stroke-dasharray="7 5"/><circle cx="85" cy="105" r="6" fill="var(--amber)"/></g>
+          <path id="cable" d="M170 140 C 230 140, 230 200, 290 190" stroke="#888" stroke-width="7" fill="none" stroke-linecap="round"/>
+          <circle class="packet" r="7" fill="var(--radar)"><animateMotion id="pk1" dur="1s" repeatCount="indefinite" begin="indefinite"><mpath href="#cable"/></animateMotion></circle>
+          <rect x="285" y="120" width="125" height="100" rx="12" fill="#1a1d22" stroke="#3a3f48" stroke-width="3"/>
+          <rect x="295" y="130" width="105" height="70" rx="5" fill="#020a06" id="miniScreen"/>
+          <text x="347" y="170" text-anchor="middle" fill="#3dffa2" font-family="monospace" font-size="12" id="miniText"></text>
+          <rect x="290" y="208" width="115" height="6" rx="3" fill="#333"/>
+          <rect x="290" y="208" width="0" height="6" rx="3" fill="var(--radar)" id="flashBar"/>
+        </svg>
+        <div id="loopCaption" aria-live="polite">Press <b>Run the loop</b> to watch one full round, start to finish.</div>
+        <div style="display:flex;gap:.7rem;flex-wrap:wrap">
+          <button class="btn" id="loopBtn">▶ Run the loop</button>
+          <button class="btn ghost" id="loopReset">Reset</button>
+        </div>
+      </div>
+      <div>
+        <div class="term" id="loopTerm" aria-label="Terminal"><span class="dim">PS C:\esp\hello&gt; </span><span class="cursor">&nbsp;</span></div>
+        <div class="tip green"><b>All three at once:</b> <code>idf.py -p COM5 build flash monitor</code><br>Your COM number will differ. In VS Code, the <b>flame icon</b> in the bottom bar does the same thing. Leave the monitor with <kbd>Ctrl</kbd> + <kbd>]</kbd>.</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 7. RPG ======================= -->
+<section id="s7" data-title="RPG translator">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 7</div>
+    <h2 class="reveal">You already know this. It just has new names.</h2>
+    <p class="lead reveal">35 years of IBM i maps onto this almost perfectly. <b>Tap a card</b> to translate it, or flip them all.</p>
+    <button class="btn ghost reveal" id="flipAll">Flip all cards</button>
+    <div class="flips" id="flips"></div>
+  </div>
+</section>
+
+<!-- ======================= 8. SETUP ======================= -->
+<section id="s8" data-title="Set up your PC">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 8 · Hands on</div>
+    <h2 class="reveal">Set up your PC and flash the board</h2>
+    <div class="ringwrap reveal">
+      <svg class="ring" width="110" height="110" viewBox="0 0 110 110"><circle class="bgc" cx="55" cy="55" r="45"/><circle class="fg" id="ringFg" cx="55" cy="55" r="45" stroke-dasharray="282.7" stroke-dashoffset="282.7"/><text x="55" y="57" id="ringTxt">0/9</text></svg>
+      <p class="lead" style="margin:0">Tick each step as you finish it. <b>Your progress is saved in this browser</b>, so you can close it and come back.</p>
+    </div>
+    <div class="steps" id="steps"><div class="stepfill" id="stepfill"></div></div>
+  </div>
+</section>
+
+<!-- ======================= 9. MONITOR ======================= -->
+<section id="s9" data-title="Read the monitor">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 9</div>
+    <h2 class="reveal">Reading the monitor: the board's job log</h2>
+    <p class="lead reveal">The monitor is how the board talks to you. Learn to read it and you can fix almost anything.</p>
+    <div class="grid2" style="margin-top:1.4rem;align-items:start">
+      <div class="reveal">
+        <div class="term" id="monTerm" style="height:22rem"></div>
+        <div style="display:flex;gap:.7rem;margin-top:1rem;flex-wrap:wrap">
+          <button class="btn" id="monBtn">▶ Power on (hello_world)</button>
+          <button class="btn ghost" id="monErr">Show a crash</button>
+        </div>
+        <p style="color:var(--mute);margin-top:.8rem;font-size:.9rem">Illustrative output. Your exact numbers and messages will differ.</p>
+      </div>
+      <div class="reveal d1">
+        <div class="card">
+          <h3>Colors mean something</h3>
+          <p><span class="mono" style="color:#40e08a;font-weight:800">I (305) …</span> <b>Info.</b> Normal chatter. All good.</p>
+          <p><span class="mono" style="color:#ffc94a;font-weight:800">W (512) …</span> <b>Warning.</b> Worth a look, not fatal.</p>
+          <p><span class="mono" style="color:#ff5d72;font-weight:800">E (777) …</span> <b>Error.</b> Something failed. Read it.</p>
+          <p>The number in brackets is <b>milliseconds since power-on</b>. The word after it is the <b>tag</b>: which part of the program spoke.</p>
+          <div class="tip" style="margin-bottom:0"><b>Surprise:</b> hello_world counts down and <b>restarts itself every 10 seconds</b>. That is on purpose, not a fault. And the screen stays dark, because hello_world never touches the screen.</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= 10. RESCUE ======================= -->
+<section id="s10" data-title="When it goes wrong">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 10</div>
+    <h2 class="reveal">When it goes wrong (it will, and that is normal)</h2>
+    <p class="lead reveal">The one trick to memorize: <b>download mode</b>. If the board ever refuses to flash, this forces it to listen.</p>
+    <div class="bootgame" style="margin-top:1.4rem">
+      <div class="pcb reveal">
+        <div class="silk">ESP32-S3-TOUCH-LCD-4.3</div>
+        <div style="margin-top:1rem;color:#e9fff4;font-weight:700"><span class="led" id="pwrLed"></span><span id="ledLabel">Running your program</span></div>
+        <div class="hwbtns">
+          <div class="hwbtn" id="bBoot" role="button" tabindex="0" aria-label="BOOT button, press and hold"><div class="cap"></div>BOOT</div>
+          <div class="hwbtn" id="bReset" role="button" tabindex="0" aria-label="RESET button"><div class="cap"></div>RESET</div>
+        </div>
+        <div class="silk">touch: hold BOOT with one finger, tap RESET with another<br>mouse: click BOOT to hold it, click RESET, click BOOT again to let go<br>keyboard: hold B, tap R, let go of B</div>
+      </div>
+      <div class="reveal d1">
+        <h3>Try it yourself</h3>
+        <div class="seq" id="seq"><span>1 · Hold BOOT</span><span>2 · Tap RESET</span><span>3 · Let go of BOOT</span></div>
+        <div class="gameStatus" id="gameStatus" aria-live="polite">Step 1: hold BOOT down and keep holding it…</div>
+        <button class="btn ghost" id="demoBoot">Show me</button>
+        <p style="margin-top:1rem">Then click <b>Flash</b> again. When it finishes, tap <b>RESET</b> once to start your new program.</p>
+      </div>
+    </div>
+    <h3 style="margin-top:3rem" class="reveal">Symptom finder</h3>
+    <div id="symptoms" class="reveal"></div>
+  </div>
+</section>
+
+<!-- ======================= 11. TESTING ======================= -->
+<section id="s11" data-title="How to test">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 11</div>
+    <h2 class="reveal">How do you "test" a gadget?</h2>
+    <p class="lead reveal">No test harness on a screen-sized computer. Instead, four habits.</p>
+    <div class="grid4" style="margin-top:1.6rem">
+      <div class="card reveal"><div style="font-size:2.2rem">📜</div><h3>Watch the log</h3><p><code>ESP_LOGI</code> is your printf debugger. Log what the code is about to do and what it got back.</p></div>
+      <div class="card reveal d1"><div style="font-size:2.2rem">👀</div><h3>Watch the screen</h3><p>Visible proof beats theory. If it should show up, check it really does.</p></div>
+      <div class="card reveal d2"><div style="font-size:2.2rem">🔁</div><h3>Pull the plug</h3><p>Press RESET. Unplug it. A good program comes back by itself, every time.</p></div>
+      <div class="card reveal d3"><div style="font-size:2.2rem">💻</div><h3>Desktop first</h3><p>Maths and data parsing get tested in Node or Python first. Never debug an API and a chip at once.</p></div>
+    </div>
+    <div class="tip green reveal"><b>Break it on purpose.</b> Put a typo in one line. Build. Read the error. Fix it. Rebuild. Compile listings here look different from RPG ones, and the only way to get comfy is to see a few. <b>Always fix the first error first.</b> The rest are often knock-on effects.</div>
+  </div>
+</section>
+
+<!-- ======================= 12. GLOSSARY ======================= -->
+<section id="s12" data-title="Glossary">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 12</div>
+    <h2 class="reveal">Pocket glossary</h2>
+    <input class="gsearch reveal" id="gsearch" placeholder="Type to filter, for example: flash" aria-label="Filter glossary">
+    <div class="gloss" id="gloss"></div>
+  </div>
+</section>
+
+<!-- ======================= 13. QUIZ ======================= -->
+<section id="s13" data-title="Quick check">
+  <div class="wrap">
+    <div class="eyebrow reveal">Chapter 13</div>
+    <h2 class="reveal">Quick check: did it stick?</h2>
+    <p class="lead reveal">Six questions. No pressure. Wrong answers explain themselves.</p>
+    <div id="quiz" style="margin-top:1.4rem"></div>
+    <div class="card score reveal" id="score">Score: 0 / 6</div>
+  </div>
+</section>
+
+<!-- ======================= 14. DONE ======================= -->
+<section id="s14" data-title="Done when">
+  <div class="wrap">
+    <div class="eyebrow reveal">Finish line</div>
+    <h2 class="reveal">GJA-1008 is done when…</h2>
+    <div class="done-list reveal" id="doneList"></div>
+    <div class="finale card" id="finale">
+      <div style="font-size:3.5rem">🛫</div>
+      <h2 class="grad">Ticket 01: cleared for takeoff</h2>
+      <p class="lead" style="margin:0 auto 1rem">You can write, build, flash and monitor an ESP32. That is the foundation for everything else.</p>
+      <p><b>Next up: GJA-1009 [02]</b> Get the device ready: verify the board, power and USB. Then GJA-1010 [03], where the screen first shows <i>your</i> name.</p>
+    </div>
+  </div>
+</section>
+
+<footer>
+  Lesson 01 for GJA-1008 · ESP32 Plane Radar learning journey<br>
+  References: docs.waveshare.com/ESP32-S3-Touch-LCD-4.3 · github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3 · docs.espressif.com (ESP-IDF v5.5, ESP32-S3)
+</footer>
+
+<canvas id="confetti"></canvas>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep = ms => new Promise(r => setTimeout(r, reduce ? Math.min(ms, 30) : ms));
+const store = {get(k,d){try{return JSON.parse(localStorage.getItem('esp32l1.'+k)) ?? d}catch(e){return d}}, set(k,v){try{localStorage.setItem('esp32l1.'+k, JSON.stringify(v))}catch(e){}}};
+
+/* ---------- theme + text size ---------- */
+let scale = store.get('scale', 1);
+const applyScale = () => document.documentElement.style.setProperty('--scale', scale);
+applyScale();
+$('#bigger').onclick = () => { scale = Math.min(1.5, +(scale + .1).toFixed(2)); applyScale(); store.set('scale', scale); };
+$('#smaller').onclick = () => { scale = Math.max(.8, +(scale - .1).toFixed(2)); applyScale(); store.set('scale', scale); };
+if (store.get('light', false)) document.documentElement.classList.add('light');
+$('#theme').onclick = () => { const l = document.documentElement.classList.toggle('light'); store.set('light', l); };
+
+/* ---------- hero title letters ---------- */
+const ht = $('#heroTitle'); const words = ht.textContent.split(' ');
+ht.innerHTML = words.map((w,wi) => `<span class="${wi===2?'grad':''}" style="animation-delay:${.15+wi*.18}s">${w}</span>`).join(' ');
+
+/* ---------- star field ---------- */
+const sc = $('#stars'), sx = sc.getContext('2d'); let stars = [];
+function sizeStars(){ sc.width = innerWidth; sc.height = $('#hero').offsetHeight; stars = Array.from({length:90},()=>({x:Math.random()*sc.width,y:Math.random()*sc.height,r:Math.random()*1.6+.3,s:Math.random()*.3+.05})); }
+sizeStars(); addEventListener('resize', sizeStars);
+(function tw(){ sx.clearRect(0,0,sc.width,sc.height); const c = getComputedStyle(document.documentElement).getPropertyValue('--radar');
+  stars.forEach(s=>{ s.x -= s.s; if(s.x<0) s.x = sc.width; sx.globalAlpha = .3+.5*Math.abs(Math.sin((Date.now()/1500)+s.y)); sx.fillStyle=c; sx.beginPath(); sx.arc(s.x,s.y,s.r,0,7); sx.fill(); });
+  if(!reduce) requestAnimationFrame(tw); })();
+
+/* ---------- chapter dots, progress, reveal ---------- */
+const secs = $$('section');
+$('#chapters').innerHTML = secs.map(s => `<a href="#${s.id}" title="${s.dataset.title}" aria-label="${s.dataset.title}"></a>`).join('');
+const dots = $$('#chapters a');
+addEventListener('scroll', () => {
+  const h = document.documentElement; $('#progress').style.width = (h.scrollTop/(h.scrollHeight-h.clientHeight)*100)+'%';
+  let cur = 0; secs.forEach((s,i)=>{ if (s.getBoundingClientRect().top < innerHeight*.45) cur = i; });
+  dots.forEach((d,i)=>d.classList.toggle('on', i===cur));
+}, {passive:true});
+const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting){ e.target.classList.add('in'); io.unobserve(e.target);} }), {threshold:.15});
+$$('.reveal, .stack').forEach(el => io.observe(el));
+
+/* ---------- 1. chip ---------- */
+const pinsG = $('#chip .pins'); let ph = '';
+for (let i=0;i<9;i++){ const p = 80+i*23; ph += `<rect class="pin" x="${p}" y="44" width="10" height="16" rx="2"/><rect class="pin" x="${p}" y="280" width="10" height="16" rx="2"/><rect class="pin" x="54" y="${70+i*23}" width="16" height="10" rx="2"/><rect class="pin" x="290" y="${70+i*23}" width="16" height="10" rx="2"/>`; }
+pinsG.innerHTML = ph;
+let powered = false;
+$('#powerBtn').onclick = async () => {
+  powered = !powered; $('#chip').classList.toggle('on', powered);
+  $('#powerBtn').textContent = powered ? '🔌 Unplug it' : '⚡ Plug it in';
+  const out = $('#powerOut'); out.textContent = '';
+  if (!powered) { out.textContent = 'Off. Program stopped. Nothing lost: it lives in flash.'; return; }
+  for (const line of ['Power on…','Bootloader loads your firmware from flash…','app_main() is running. No one clicked "run".']) { out.textContent = line; await sleep(900); }
+};
+
+/* ---------- 2. board hotspots ---------- */
+const parts = [
+  {x:260,y:120,t:'The screen',d:'<b>4.3 inches, 800 × 480 pixels</b>, bright IPS panel. Big enough for the radar on the left and the flight list on the right.',w:'This is where all your work shows up.'},
+  {x:420,y:240,t:'Touch layer',d:'A see-through <b>touch sensor</b> (called GT911) on top of the screen. Feels up to 5 fingers. Like a phone.',w:'Tap a plane on the radar, see its details.'},
+  {x:535,y:110,t:'The ESP32-S3 chip',d:'The brain. <b>Two cores at 240 MHz</b>, Wi-Fi, Bluetooth. Runs your one program.',w:'Downloads aircraft data and draws the radar at the same time.'},
+  {x:535,y:285,t:'Flash and PSRAM',d:'<b>16 MB flash</b> (permanent, holds your program) and <b>8 MB PSRAM</b> (big working memory for screen pictures).',w:'See Chapter 4 for why the screen needs PSRAM.'},
+  {x:300,y:335,t:'USB-C port',d:'Does <b>three jobs</b>: power, sending firmware in ("flashing"), and carrying the log back out ("monitor").',w:'<b>Must be a data cable.</b> Charge-only cables power the board but your PC never sees it.'},
+  {x:450,y:338,t:'BOOT and RESET buttons',d:'<b>RESET</b> restarts the program, like power cycling. <b>BOOT</b>, held while you press RESET, puts the chip into "download mode" so it will accept new firmware.',w:'Your rescue move when flashing fails. Chapter 10 lets you practise.'},
+  {x:135,y:330,t:'microSD slot',d:'For a memory card. <b>Optional, not needed for v1.</b>',w:'Later: maybe an airport table or route cache.'},
+  {x:560,y:320,t:'CAN / RS485 / I2C terminals',d:'Screw connectors for industrial gadgets and sensors. <b>Not used by the radar.</b>',w:'Fun later: plug a pressure sensor into I2C for a graduation project.'},
+];
+const svgB = $('#boardSvg');
+parts.forEach((p,i)=>{
+  const g = document.createElementNS('http://www.w3.org/2000/svg','g'); g.setAttribute('class','hot'); g.setAttribute('tabindex','0'); g.setAttribute('role','button'); g.setAttribute('aria-label',p.t);
+  g.innerHTML = `<circle class="ring" cx="${p.x}" cy="${p.y}" r="16" style="animation-delay:${i*.25}s"/><circle class="core" cx="${p.x}" cy="${p.y}" r="16"/><text x="${p.x}" y="${p.y}">${i+1}</text>`;
+  const show = () => { $$('.hot').forEach(h=>h.classList.remove('sel')); g.classList.add('sel');
+    const box = $('#partInfo'); box.style.opacity = 0;
+    setTimeout(()=>{ box.innerHTML = `<span class="tag">Part ${i+1} of ${parts.length}</span><h3 style="margin-top:.6rem">${p.t}</h3><p>${p.d}</p><div class="tip green" style="margin:0"><b>For the radar:</b> ${p.w}</div>`; box.style.opacity = 1; }, 180); };
+  g.addEventListener('click', show); g.addEventListener('keydown', e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();show();} });
+  svgB.appendChild(g);
+});
+
+/* ---------- 3. stack ---------- */
+$$('.layer').forEach(l => l.onclick = () => l.classList.toggle('open'));
+
+/* ---------- 4. memory ---------- */
+$('#memBtn').onclick = async () => {
+  const m1 = $('#m1'), m2 = $('#m2');
+  [m1,m2].forEach(m=>{ m.className='memfill'; m.style.width='0'; m.textContent=''; });
+  $('#m1note').textContent = ''; $('#m2note').textContent = '';
+  await sleep(200);
+  m1.classList.add('bad'); m1.style.width = '150%'; m1.textContent = '768 KB → 150%!';
+  await sleep(1300);
+  $('#m1note').innerHTML = '<span style="color:var(--rose)">✗ Does not fit. 768 KB is 1.5 times the whole of fast memory, and the program needs room too.</span>';
+  await sleep(900);
+  m2.classList.add('good'); m2.style.width = '9.4%';
+  await sleep(1400);
+  m2.textContent = '9%';
+  $('#m2note').innerHTML = '<span style="color:var(--radar)">✓ Fits easily, with room for two screen pictures and the radar drawing.</span>';
+};
+
+/* ---------- 5. code walkthrough ---------- */
+const code = [
+  ['<span class="k">#include</span> <span class="s">&lt;stdio.h&gt;</span>','Pulls in the standard "print things" library.','Like a /COPY of a standard prototype member.'],
+  ['<span class="k">#include</span> <span class="s">"freertos/FreeRTOS.h"</span>','Pulls in FreeRTOS, the tiny "jobs side by side" system.','/COPY again: bring in someone else\'s definitions.'],
+  ['<span class="k">#include</span> <span class="s">"freertos/task.h"</span>','The part of FreeRTOS that handles tasks and delays.',''],
+  ['<span class="k">#include</span> <span class="s">"esp_log.h"</span>','The logging library. Gives you ESP_LOGI, ESP_LOGW, ESP_LOGE.','Your SNDPGMMSG to the job log.'],
+  ['',"Blank lines are just for humans.",''],
+  ['<span class="k">static const char</span> *TAG = <span class="s">"hello"</span>;','A label stamped on every log line from this file, so you know who is talking.','A named constant: DCL-C TAG \'hello\'.'],
+  ['','',''],
+  ['<span class="k">void</span> <span class="f">app_main</span>(<span class="k">void</span>)','<b>The front door.</b> ESP-IDF calls app_main() automatically after power-on. Every program you write starts here.','Your program\'s entry procedure (the main procedure in a CTL-OPT MAIN program).'],
+  ['{','Start of the function body. C uses curly braces where RPG uses DCL-PROC / END-PROC.',''],
+  ['    <span class="f">ESP_LOGI</span>(TAG, <span class="s">"Hello Gary!"</span>);','Writes a green <b>Info</b> line to the monitor: "I (time) hello: Hello Gary!".','DSPLY, but it goes to the job log over USB.'],
+  ['    <span class="k">for</span> (<span class="k">int</span> i = <span class="n">10</span>; i &gt; <span class="n">0</span>; i--) {','A countdown loop: start at 10, go while above 0, subtract 1 each time.','FOR i = 10 DOWNTO 1;'],
+  ['        <span class="f">ESP_LOGI</span>(TAG, <span class="s">"Counting down: %d"</span>, i);','Logs the number. <code>%d</code> means "put a whole number here".','%CHAR(i) inside a string.'],
+  ['        <span class="f">vTaskDelay</span>(<span class="f">pdMS_TO_TICKS</span>(<span class="n">1000</span>));','<b>Wait one second</b>, politely. Other tasks keep running while this one sleeps. Never loop without a delay, or the chip\'s watchdog will complain.','DLYJOB DLY(1), but only this task pauses, not the whole chip.'],
+  ['    }','End of the loop.','ENDFOR;'],
+  ['}','End of app_main. When it returns, this task ends, but the chip and anything else running carry on.','END-PROC;'],
+];
+$('#codeBox').innerHTML = code.map((c,i)=>`<span class="ln" data-i="${i}">${c[0]||' '}</span>`).join('');
+$$('#codeBox .ln').forEach(el => el.onclick = () => {
+  $$('#codeBox .ln').forEach(x=>x.classList.remove('sel')); el.classList.add('sel');
+  const c = code[+el.dataset.i]; if(!c[1]) return;
+  $('#codeExplain').innerHTML = `<span class="tag">Line ${+el.dataset.i+1}</span><h3 style="margin-top:.6rem">In plain English</h3><p>${c[1]}</p>${c[2]?`<div class="rpg">RPG cousin: ${c[2]}</div>`:''}`;
+});
+
+/* ---------- 6. the loop ---------- */
+const term = $('#loopTerm');
+const tw = async (el, html, speed=18) => { const span = document.createElement('div'); el.insertBefore(span, el.querySelector('.cursor')); span.innerHTML='';
+  const tmp = document.createElement('div'); tmp.innerHTML = html; const text = tmp.textContent; const cls = tmp.firstChild && tmp.firstChild.className;
+  if (cls) span.className = cls; for (let i=0;i<=text.length;i+=2){ span.textContent = text.slice(0,i); el.scrollTop = el.scrollHeight; await sleep(speed);} span.textContent=text; el.scrollTop = el.scrollHeight; };
+const line = (el, html) => { const d = document.createElement('div'); d.innerHTML = html; el.insertBefore(d, el.querySelector('.cursor')); el.scrollTop = el.scrollHeight; };
+let running = false;
+function setStation(i){ $$('.station').forEach((s,k)=>{ s.classList.toggle('active',k===i); if(k<i) s.classList.add('done'); }); }
+function resetLoop(){ running=false; $$('.station').forEach(s=>s.classList.remove('active','done')); $('#loopSvg').classList.remove('building');
+  $('#fileLabel').textContent='main.c'; $('#flashBar').setAttribute('width',0); $('#miniText').textContent=''; $('#miniScreen').setAttribute('fill','#020a06');
+  $('.packet').style.opacity=0; term.innerHTML='<span class="dim">PS C:\\esp\\hello&gt; </span><span class="cursor">&nbsp;</span>';
+  $('#loopCaption').innerHTML='Press <b>Run the loop</b> to watch one full round, start to finish.'; }
+$('#loopReset').onclick = resetLoop;
+$('#loopBtn').onclick = async () => {
+  if (running) return; resetLoop(); running = true; const cap = $('#loopCaption');
+  setStation(0); cap.innerHTML = '<b>1 · Write.</b> You change a line in <code>main.c</code> in VS Code and save. That is the source, like editing a member in RDi.';
+  await sleep(2200); if(!running) return;
+  setStation(1); cap.innerHTML = '<b>2 · Build.</b> The compiler turns your C into one binary file of machine instructions: the <b>firmware</b>. Errors show up here, like a compile listing.';
+  $('#loopSvg').classList.add('building');
+  await tw(term, '<span class="p">idf.py build</span>');
+  for (const l of ['[1/8] Compiling main.c','[4/8] Linking hello_world.elf','[7/8] Generating binary image','Project build complete.']) { line(term, `<span class="dim">${l}</span>`); await sleep(500); if(!running) return; }
+  $('#loopSvg').classList.remove('building'); $('#fileLabel').textContent = 'hello_world.bin';
+  await sleep(900); if(!running) return;
+  setStation(2); cap.innerHTML = '<b>3 · Flash.</b> The firmware travels down the USB cable and is written into the board\'s flash. Like promoting an object to production.';
+  await tw(term, '<span class="p">idf.py -p COM5 flash</span>');
+  $('.packet').style.opacity = 1; try{ $('#pk1').beginElement(); }catch(e){}
+  line(term,'<span class="dim">Connecting.... Chip is ESP32-S3</span>');
+  for (let p=0;p<=100;p+=5){ $('#flashBar').setAttribute('width', 115*p/100); if(p%25===0) line(term, `<span class="dim">Writing at 0x000${(p*640).toString(16)}... (${p} %)</span>`); await sleep(70); if(!running) return; }
+  $('.packet').style.opacity = 0; line(term,'<span class="dim">Hard resetting via RTS pin...</span>');
+  await sleep(700); if(!running) return;
+  setStation(3); cap.innerHTML = '<b>4 · Monitor.</b> The board restarts by itself and runs the new program. Its messages stream back up the same cable to your screen. That is your job log.';
+  $('#miniScreen').setAttribute('fill','#03170e'); $('#miniText').textContent = 'running…';
+  await tw(term, '<span class="p">idf.py -p COM5 monitor</span>');
+  for (const l of ['<span class="I">I (305) hello: Hello Gary!</span>','<span class="I">I (306) hello: Counting down: 10</span>','<span class="I">I (1306) hello: Counting down: 9</span>','<span class="I">I (2306) hello: Counting down: 8</span>']) { line(term,l); await sleep(800); if(!running) return; }
+  $$('.station').forEach(s=>s.classList.add('done')); $$('.station').forEach(s=>s.classList.remove('active'));
+  cap.innerHTML = '<b>One round done.</b> Change a line, and do it all again. In real life, one command does all of it: <code>idf.py -p COM5 build flash monitor</code>.';
+  running = false;
+};
+
+/* ---------- 7. RPG flips ---------- */
+const rpg = [
+  ['Source member','<code>.c</code> files in <code>main/</code>'],
+  ['CRTBNDRPG / CRTPGM','<code>idf.py build</code>'],
+  ['Promote to production','<code>idf.py flash</code>'],
+  ['CALL the program','Nothing! It starts at power-on'],
+  ['DSPJOBLOG','<code>idf.py monitor</code>'],
+  ['Data area','NVS: tiny settings store that survives power-off'],
+  ['Data queue','FreeRTOS queue between tasks'],
+  ['System values / CHGOBJ','<code>menuconfig</code>, saved in <code>sdkconfig</code>'],
+  ['Service program','Component (reusable library folder)'],
+  ['Batch jobs in a subsystem','FreeRTOS tasks'],
+  ['ENDJOB *IMMED + restart','Press RESET'],
+  ['Library list','CMakeLists.txt "REQUIRES" list'],
+];
+$('#flips').innerHTML = rpg.map((r,i)=>`<div class="flip reveal ${i%4?'d'+(i%4):''}" tabindex="0" role="button" aria-label="${r[0]}"><div class="in"><div class="face front"><small>IBM i</small><div class="v">${r[0]}</div></div><div class="face back"><small>ESP32</small><div class="v">${r[1]}</div></div></div></div>`).join('');
+$$('.flip').forEach(f => { io.observe(f); const t = ()=>f.classList.toggle('on'); f.onclick = t; f.onkeydown = e=>{ if(e.key==='Enter'||e.key===' '){e.preventDefault();t();} }; });
+$('#flipAll').onclick = () => { const anyOff = $$('.flip').some(f=>!f.classList.contains('on')); $$('.flip').forEach((f,i)=>setTimeout(()=>f.classList.toggle('on',anyOff), i*90)); };
+
+/* ---------- 8. setup steps ---------- */
+const steps = [
+  ['Check your cable','Use a <b>data</b> USB-C cable. Charge-only cables light the board but your PC will never see it. If you have a cable that syncs a phone, it is a data cable.'],
+  ['Install VS Code','Free from code.visualstudio.com. This is your editor, like RDi.'],
+  ['Install the ESP-IDF extension','In VS Code: Extensions (the four squares icon), search <b>ESP-IDF</b>, install the one by <b>Espressif Systems</b>. Then run its setup. Depending on the extension version it is called <i>Configure ESP-IDF Extension</i> or the <i>ESP-IDF Installation Manager</i>. Choose the express or easy option and pick <b>ESP-IDF v5.5.x</b>, the version Waveshare\'s examples target.<div class="tip" style="margin-bottom:0">It downloads a lot. <b>30 to 60 minutes is normal.</b> Get a coffee.</div>'],
+  ['Find the board\'s COM port','Plug the board in. Windows: open <b>Device Manager</b> → <b>Ports (COM &amp; LPT)</b>. A new entry appears when you plug in, and disappears when you unplug. Note its number (COM3, COM5…). Mac: it shows as <code>/dev/cu.usbmodem…</code> or <code>/dev/cu.usbserial…</code>.<div class="tip" style="margin-bottom:0">Nothing appears? Try another cable, then another USB port. If it is still missing, check Waveshare\'s page for this board for a USB driver.</div>'],
+  ['First flash: hello_world','Command palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) → <b>ESP-IDF: Show Examples</b> → <b>get-started/hello_world</b>. Save it somewhere short like <code>C:/esp/hello</code>. In the bottom bar: set target <b>esp32s3</b>, pick your COM port, click the <b>flame</b> (build, flash, monitor). You should see "Hello world!" and chip info. Screen stays dark. Correct.'],
+  ['Second flash: the real demo','Download github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3 (green Code button → Download ZIP is fine). Open <code>examples/ESP-IDF/08_lvgl_v8_demo</code> in VS Code. Build, flash, monitor. <b>Change nothing yet.</b> The LVGL demo should appear and respond to touch.'],
+  ['Break it on purpose','Delete a semicolon in the demo\'s main file. Build. Read the error and find the line number it names. Put the semicolon back. Build again. Calm, not panic: that is the goal.'],
+  ['Practise the rescue','Do the BOOT + RESET move from Chapter 10 on the real board once, then flash. Write it on a sticky note on your monitor.'],
+  ['Save your skeleton','Make a Git repo of the demo folder, commit, and tag it <code>skeleton-v0</code>. Every later ticket starts from here. Optional homework: skim Waveshare\'s "Working with ESP-IDF" pages in order.'],
+];
+const done = store.get('steps', []);
+const sb = $('#steps');
+steps.forEach((s,i)=>{ const d = document.createElement('div'); d.className = 'step reveal'; d.innerHTML = `<div class="num">${i+1}</div><div class="card"><h3>${s[0]}</h3><div>${s[1]}</div><label class="check"><input type="checkbox" ${done[i]?'checked':''}> Done</label></div>`;
+  sb.appendChild(d); io.observe(d);
+  const cb = d.querySelector('input'); const upd = () => { done[i] = cb.checked; d.classList.toggle('ok', cb.checked); store.set('steps', done); ringUpdate(); };
+  cb.onchange = upd; d.querySelector('.num').onclick = () => { cb.checked = !cb.checked; upd(); }; d.classList.toggle('ok', !!done[i]);
+});
+function ringUpdate(){ const n = steps.filter((_,i)=>done[i]).length; $('#ringFg').style.strokeDashoffset = 282.7*(1-n/steps.length); $('#ringTxt').textContent = `${n}/${steps.length}`;
+  const last = Math.max(-1, ...steps.map((_,i)=>done[i]?i:-1)); const st = $$('.step'); $('#stepfill').style.height = last<0 ? 0 : (st[last].offsetTop + 30)+'px'; }
+setTimeout(ringUpdate, 300); addEventListener('resize', ringUpdate);
+
+/* ---------- 9. monitor sim ---------- */
+const mon = $('#monTerm'); mon.innerHTML = '<span class="cursor">&nbsp;</span>';
+let monRun = 0;
+$('#monBtn').onclick = async () => {
+  const id = ++monRun; mon.innerHTML = '<span class="cursor">&nbsp;</span>';
+  const L = [
+    ['dim','ESP-ROM:esp32s3-20210327'],['dim','rst:0x1 (POWERON),boot:0x8 (SPI_FAST_FLASH_BOOT)'],
+    ['I','I (27) boot: ESP-IDF v5.5 2nd stage bootloader'],['I','I (45) boot: Loaded app from partition at offset 0x10000'],
+    ['I','I (230) cpu_start: Multicore app'],['I','I (290) main_task: Calling app_main()'],
+    ['','Hello world!'],['','This is esp32s3 chip with 2 CPU core(s), WiFi/BLE,'],['','16MB external flash'],['','Minimum free heap size: 380000 bytes'],
+  ];
+  for (const [c,t] of L){ if(id!==monRun) return; line(mon, `<span class="${c}">${t}</span>`); await sleep(c==='dim'?250:450); }
+  for (let i=10;i>=0;i--){ if(id!==monRun) return; line(mon, `Restarting in ${i} seconds...`); await sleep(i>7?700:220); }
+  line(mon, 'Restarting now.'); await sleep(500); line(mon,'<span class="dim">ESP-ROM:esp32s3-20210327</span>');
+  line(mon,'<span class="dim">rst:0xc (RTC_SW_CPU_RST) … and round it goes. Exit with Ctrl+]</span>');
+};
+$('#monErr').onclick = async () => {
+  const id = ++monRun; mon.innerHTML = '<span class="cursor">&nbsp;</span>';
+  const L = [['I','I (290) main_task: Calling app_main()'],['W','W (512) radar: list is empty, nothing to draw'],['E','E (777) radar: pointer was NULL'],
+    ['E',"Guru Meditation Error: Core  0 panic'ed (LoadProhibited). Exception was unhandled."],['dim','Backtrace: 0x42008a1c:0x3fc9c8f0 0x4200b2d4:0x3fc9c910'],
+    ['p','  --> radar_draw at main/radar.c:42   (the monitor decodes this for you)'],['dim','Rebooting...']];
+  for (const [c,t] of L){ if(id!==monRun) return; line(mon, `<span class="${c}">${t}</span>`); await sleep(650); }
+  line(mon, '<span class="W">Tip: read the decoded line. It points straight at the file and line number. Ticket 06 goes deep on this.</span>');
+};
+
+/* ---------- 10. boot game ---------- */
+const bootEl = $('#bBoot'), resetEl = $('#bReset'); let bootDown=false, phase=0, demo=false;
+const seqS = $$('#seq span');
+function gs(t){ $('#gameStatus').innerHTML = t; }
+function setPhase(p){ phase = p; seqS.forEach((s,i)=>s.classList.toggle('ok', i<p)); }
+function led(mode){ const l = $('#pwrLed'); l.className = 'led' + (mode==='run'?' on':mode==='dl'?' blue':''); $('#ledLabel').textContent = mode==='run'?'Running your program':mode==='dl'?'Download mode: waiting for firmware':'Restarting…'; }
+led('run');
+function bootPress(){ bootDown = true; bootEl.classList.add('down'); if(phase===0){ setPhase(1); gs('Good. <b>Keep holding BOOT.</b> Now tap RESET.'); } }
+function bootRelease(){ bootDown = false; bootEl.classList.remove('down');
+  if(phase===2){ setPhase(3); led('dl'); gs('<span style="color:var(--radar)">✓ Download mode!</span> The chip is now waiting for firmware. Click Flash in VS Code.'); burst(innerWidth*.5, innerHeight*.5, 60); setTimeout(()=>{ if(!demo){ setPhase(0); led('run'); gs('Nice. Want another go? Hold BOOT down…'); } }, 5000); }
+  else if(phase===1){ setPhase(0); gs('Let go too soon. <b>Hold BOOT</b>, and while holding, tap RESET.'); } }
+function resetPress(){ resetEl.classList.add('down'); if(phase===1 && bootDown){ setPhase(2); led('reset'); gs('Board restarted while BOOT was held. Now <b>let go of BOOT</b>.'); } else if(!bootDown){ led('reset'); setTimeout(()=>led('run'),600); gs('That was just a restart (RESET alone). For download mode, hold BOOT first.'); setPhase(0);} }
+function resetRelease(){ resetEl.classList.remove('down'); }
+// Touch: real press-and-hold (two fingers). Mouse: one pointer can't hold two buttons, so BOOT latches: click to hold, click again to let go.
+bootEl.addEventListener('pointerdown', e=>{ e.preventDefault(); if (e.pointerType==='mouse'){ bootDown ? bootRelease() : bootPress(); } else { try{ bootEl.setPointerCapture(e.pointerId); }catch(_){} bootPress(); } });
+bootEl.addEventListener('pointerup', e=>{ if (e.pointerType!=='mouse') bootRelease(); });
+bootEl.addEventListener('pointercancel', e=>{ if (e.pointerType!=='mouse') bootRelease(); });
+resetEl.addEventListener('pointerdown', e=>{ e.preventDefault(); resetPress(); });
+resetEl.addEventListener('pointerup', resetRelease); resetEl.addEventListener('pointerleave', resetRelease);
+addEventListener('keydown', e=>{ if(e.repeat) return; if(e.key==='b'||e.key==='B'){ if(document.activeElement===$('#gsearch')) return; bootPress(); } if(e.key==='r'||e.key==='R'){ if(document.activeElement===$('#gsearch')) return; resetPress(); } });
+addEventListener('keyup', e=>{ if(e.key==='b'||e.key==='B'){ if(document.activeElement===$('#gsearch')) return; bootRelease(); } if(e.key==='r'||e.key==='R') resetRelease(); });
+$('#demoBoot').onclick = async () => { demo = true; setPhase(0); led('run'); gs('Watch…'); await sleep(700); bootPress(); await sleep(1300); resetPress(); await sleep(350); resetRelease(); await sleep(1300); bootRelease(); await sleep(4000); demo = false; setPhase(0); led('run'); gs('Your turn. Hold BOOT down…'); };
+
+const symptoms = [
+  ['No COM port appears when I plug in','<p><b>Almost always the cable.</b> Charge-only cables are everywhere. Swap it. Then try a different USB port, ideally directly on the PC, not a hub.</p><p>Still nothing? Check Waveshare\'s page for this board for a driver.</p>'],
+  ['"Failed to connect" or "No serial data received" while flashing','<p>Do the <b>BOOT + RESET</b> move above, then flash again. Also make sure nothing else has the COM port open (close any other monitor window).</p>'],
+  ['The build fails with a wall of red errors','<p><b>Scroll to the FIRST error.</b> Fix only that. Rebuild. Later errors are usually knock-on effects of the first, just like an RPG compile.</p><p>Check the target is <code>esp32s3</code>. Building for the wrong chip gives strange errors.</p>'],
+  ['The board keeps restarting (boot loop)','<p>Open the <b>monitor</b>. The reason is printed just before each restart. If it is hello_world, it is supposed to restart every 10 seconds.</p>'],
+  ['Screen stays black','<p>With hello_world: <b>correct</b>, it does not use the screen. With the Waveshare demo: check you flashed the <b>08_lvgl_v8_demo</b> example for <i>this</i> board and that the power supply is decent (5V, 2A or more).</p>'],
+  ['The setup / install seems stuck','<p>The ESP-IDF download is big. Give it up to an hour on hotel or home Wi-Fi. If it truly fails, rerun the setup. It picks up where it left off.</p>'],
+];
+$('#symptoms').innerHTML = symptoms.map(s=>`<div class="acc"><button aria-expanded="false">${s[0]}<span class="pm">+</span></button><div class="body">${s[1]}</div></div>`).join('');
+$$('.acc button').forEach(b=>b.onclick=()=>{ const a=b.parentElement; const o=a.classList.toggle('open'); b.setAttribute('aria-expanded',o); });
+
+/* ---------- 12. glossary ---------- */
+const gloss = [
+  ['Firmware','The one program that lives on the chip. Firm because it survives power-off.'],
+  ['Flash (noun)','The board\'s permanent storage. 16 MB on yours.'],
+  ['Flash (verb)','Copying firmware from your PC into that storage, over USB.'],
+  ['Build','Compiling and linking your C code into a firmware file (.bin).'],
+  ['Monitor','A live window on the board\'s log messages. Exit with Ctrl+].'],
+  ['PSRAM','Extra working memory (8 MB). Needed for screen pictures. Cleared at power-off.'],
+  ['SRAM','The chip\'s own small, very fast memory (512 KB).'],
+  ['ESP-IDF','Espressif\'s toolkit: compiler, libraries and the idf.py command.'],
+  ['idf.py','The command-line tool for build, flash, monitor and menuconfig.'],
+  ['FreeRTOS','Tiny operating system that runs several tasks side by side.'],
+  ['Task','One job running on its own, like a batch job.'],
+  ['LVGL','The graphics library that draws buttons, labels and the radar.'],
+  ['app_main()','The function ESP-IDF calls first. Your program\'s front door.'],
+  ['sdkconfig','The project\'s settings file. Edit it via idf.py menuconfig.'],
+  ['menuconfig','A text menu for project settings, like system values for one project.'],
+  ['Component','A reusable library folder. Like a service program.'],
+  ['Target','The chip you build for. Always esp32s3 here.'],
+  ['COM port','The name your PC gives the board when plugged in (COM5, for example).'],
+  ['Download mode','State where the chip waits for new firmware. Hold BOOT, tap RESET, let go of BOOT.'],
+  ['Boot loop','Crash, restart, crash, restart. The monitor shows why.'],
+  ['Partition table','How flash is divided: app, settings, update slots.'],
+  ['NVS','Non-volatile storage. A tiny key/value store in flash for settings.'],
+  ['ESP_LOGI / W / E','Write an Info, Warning or Error line to the monitor.'],
+  ['Data cable','A USB cable with data wires. Charge-only cables will not work.'],
+];
+$('#gloss').innerHTML = gloss.map(g=>`<div class="card gterm"><b>${g[0]}</b><div>${g[1]}</div></div>`).join('');
+$('#gsearch').oninput = e => { const q = e.target.value.toLowerCase(); $$('.gterm').forEach(el=>el.classList.toggle('hide', q && !el.textContent.toLowerCase().includes(q))); };
+
+/* ---------- 13. quiz ---------- */
+const quiz = [
+  ['You changed a line of code. What do you do to see it on the board?',['Just press RESET','Build, then flash','Restart VS Code'],1,'Pressing RESET only reruns the <b>old</b> firmware. New code must be built into firmware and flashed.'],
+  ['Your PC shows no COM port when you plug the board in. Most likely cause?',['A charge-only cable','Wrong ESP-IDF version','Screen is broken'],0,'Charge-only cables are the number one culprit. Swap the cable first.'],
+  ['hello_world restarts every 10 seconds. What does that mean?',['It is broken','It is doing exactly what it was written to do','The power supply is weak'],1,'The example counts down and restarts on purpose.'],
+  ['Why does the board need PSRAM?',['To store Wi-Fi passwords','One screen picture (768 KB) is bigger than the chip\'s fast memory (512 KB)','To run Windows'],1,'800 × 480 × 2 bytes = 768 KB. Fast SRAM is only 512 KB.'],
+  ['Flashing fails with "Failed to connect". Your move?',['Hold BOOT, tap RESET, let go of BOOT, flash again','Delete ESP-IDF','Unplug the screen'],0,'Download mode forces the chip to listen for new firmware.'],
+  ['What is the RPG equivalent of idf.py monitor?',['CRTBNDRPG','DSPJOBLOG','WRKACTJOB'],1,'The monitor shows what your program is saying while it runs, like a live job log.'],
+];
+let score = 0;
+$('#quiz').innerHTML = quiz.map((q,i)=>`<div class="card q reveal" data-i="${i}"><h3>${i+1}. ${q[0]}</h3><div class="opts">${q[1].map((o,j)=>`<button class="opt" data-j="${j}">${o}</button>`).join('')}</div><div class="why"></div></div>`).join('');
+$$('.q').forEach(qe => { io.observe(qe); const q = quiz[+qe.dataset.i];
+  qe.querySelectorAll('.opt').forEach(b => b.onclick = () => {
+    if (qe.classList.contains('answered')) return; const j = +b.dataset.j;
+    qe.classList.add('answered'); const ok = j===q[2];
+    b.classList.add(ok?'right':'wrong'); qe.querySelectorAll('.opt')[q[2]].classList.add('right');
+    qe.querySelector('.why').innerHTML = (ok?'<b style="color:var(--radar)">✓ Correct.</b> ':'<b style="color:var(--rose)">Not quite.</b> ') + q[3];
+    if (ok) { score++; const r = b.getBoundingClientRect(); burst(r.left+r.width/2, r.top+r.height/2, 25); }
+    $('#score').textContent = `Score: ${score} / ${quiz.length}` + ($$('.q.answered').length===quiz.length ? (score===quiz.length?'  · Perfect. 🛩️':'  · Good. Reread any chapter you missed.') : '');
+  });
+});
+
+/* ---------- 14. done list ---------- */
+const doneItems = [
+  'hello_world prints in the monitor.',
+  'The Waveshare LVGL v8 demo runs on the screen, unchanged, and responds to touch.',
+  'I can explain build, flash and monitor in one sentence each.',
+  'I have recovered from at least one failed flash or compile error.',
+  'The demo is committed to a Git repo and tagged skeleton-v0.',
+];
+const dd = store.get('done', []);
+$('#doneList').innerHTML = doneItems.map((t,i)=>`<label class="${dd[i]?'ok':''}"><input type="checkbox" ${dd[i]?'checked':''}> <span>${t}</span></label>`).join('');
+const checkFinale = (celebrate) => { const all = doneItems.every((_,i)=>dd[i]); $('#finale').classList.toggle('show', all); if (all && celebrate) { burst(innerWidth/2, innerHeight/3, 220); } };
+$$('#doneList input').forEach((cb,i)=>cb.onchange=()=>{ dd[i]=cb.checked; cb.parentElement.classList.toggle('ok',cb.checked); store.set('done',dd); checkFinale(cb.checked); });
+checkFinale(false);
+
+/* ---------- confetti ---------- */
+const cv = $('#confetti'), cx = cv.getContext('2d'); let parts2 = [], anim = false;
+const fit = () => { cv.width = innerWidth; cv.height = innerHeight; }; fit(); addEventListener('resize', fit);
+function burst(x, y, n){ if (reduce) return; const cols = ['#3dffa2','#5cc8ff','#ffc94a','#b69bff','#ff6b7d'];
+  for (let i=0;i<n;i++){ const a = Math.random()*Math.PI*2, v = 3+Math.random()*9; parts2.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-4,r:4+Math.random()*6,c:cols[i%5],life:90+Math.random()*50,rot:Math.random()*6,plane:Math.random()<.12}); }
+  if (!anim){ anim = true; requestAnimationFrame(step); } }
+function step(){ cx.clearRect(0,0,cv.width,cv.height);
+  parts2.forEach(p=>{ p.vy += .22; p.vx *= .985; p.x += p.vx; p.y += p.vy; p.life--; p.rot += .1; cx.save(); cx.globalAlpha = Math.max(0,Math.min(1,p.life/40)); cx.translate(p.x,p.y); cx.rotate(p.rot);
+    if (p.plane){ cx.font = '22px serif'; cx.fillText('✈',-10,8); } else { cx.fillStyle = p.c; cx.fillRect(-p.r/2,-p.r/4,p.r,p.r/2); } cx.restore(); });
+  parts2 = parts2.filter(p=>p.life>0 && p.y < cv.height+40);
+  if (parts2.length) requestAnimationFrame(step); else { anim = false; cx.clearRect(0,0,cv.width,cv.height); } }
+})();
+</script>
+</body>
+</html>
