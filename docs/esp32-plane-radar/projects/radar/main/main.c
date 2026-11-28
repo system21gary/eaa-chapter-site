@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 09 (GJA-1016), stage 2: aircraft on the radar: icons, colours, labels, edge dots.
+ * ESP32 Plane Radar · Ticket 09 (GJA-1016), stage 3: tap an aircraft on the radar or in the list: both stay in step.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list) and
@@ -538,6 +538,24 @@ static void icon_points(lv_point_t *p, float track_deg)
     p[3] = p[0];                                   /* close the outline */
 }
 
+static void select_aircraft(int idx);          /* declared here, defined further down */
+
+static void blip_clicked_cb(lv_event_t *e)
+{
+    select_aircraft((int)(intptr_t)lv_event_get_user_data(e));
+}
+
+/* The selected aircraft gets a blue box behind it and a thicker outline. */
+static void blips_highlight(int sel)
+{
+    for (size_t i = 0; i < traffic_n && radar_layer; i++) {
+        bool on = (int)i == sel;
+        lv_obj_set_style_bg_opa(blips[i].box, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        lv_obj_set_style_line_width(blips[i].icon, on ? 4 : 3, 0);
+        if (on) lv_obj_move_foreground(blips[i].box);  /* on top of its neighbours */
+    }
+}
+
 static void blips_create(void)
 {
     radar_layer = lv_obj_create(lv_scr_act());
@@ -550,7 +568,11 @@ static void blips_create(void)
         b->box = lv_obj_create(radar_layer);
         lv_obj_remove_style_all(b->box);
         lv_obj_set_size(b->box, BLIP_W, 2 * BLIP_C);
-        lv_obj_clear_flag(b->box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_clear_flag(b->box, LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(b->box, LV_OBJ_FLAG_CLICKABLE);       /* tap the aircraft or its label */
+        lv_obj_add_event_cb(b->box, blip_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
+        lv_obj_set_style_radius(b->box, 6, 0);
+        lv_obj_set_style_bg_color(b->box, lv_palette_darken(LV_PALETTE_BLUE, 3), 0);
         b->icon = lv_line_create(b->box);
         lv_obj_set_style_line_width(b->icon, 3, 0);
         lv_obj_set_style_line_rounded(b->icon, true, 0);
@@ -1022,23 +1044,28 @@ static void detail_show(void)
     lv_label_set_text_fmt(d_where, "%.1f nm %03u", a->dist_nm, a->bearing_deg);   /* distance, bearing */
 }
 
-/* A row was tapped: highlight it (and only it), then show its details. */
-static void row_clicked_cb(lv_event_t *e)
+/* Select an aircraft by index (from the radar or the list): highlight its row,
+ * scroll the list to it, highlight its blip, show its details. Same again
+ * deselects. One function, two ways in: radar and list always agree.        */
+static void select_aircraft(int idx)
 {
-    lv_obj_t *row = lv_event_get_current_target(e);
-    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    selected = (idx == selected) ? -1 : idx;
     uint32_t n = lv_obj_get_child_cnt(list_rows);
     for (uint32_t i = 0; i < n; i++) {
-        lv_obj_set_style_bg_opa(lv_obj_get_child(list_rows, i), LV_OPA_TRANSP, 0);
+        lv_obj_set_style_bg_opa(lv_obj_get_child(list_rows, i), (int)i == selected ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
     }
-    if (idx == selected) {                             /* tap again: deselect */
-        selected = -1;
-    } else {
-        selected = idx;
-        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);   /* ...visible when selected */
+    if (selected >= 0 && (uint32_t)selected < n) {
+        lv_obj_scroll_to_view(lv_obj_get_child(list_rows, selected), LV_ANIM_ON);
     }
+    blips_highlight(selected);
     ESP_LOGI(TAG, "Selected: %s", selected >= 0 ? traffic[selected].callsign : "none");
     detail_show();
+}
+
+/* A row was tapped. */
+static void row_clicked_cb(lv_event_t *e)
+{
+    select_aircraft((int)(intptr_t)lv_event_get_user_data(e));
 }
 
 /* (Re)draw every row from the traffic table. */
