@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 05 (GJA-1012), stage 2: choose the time zone and 12/24 hours, remembered in NVS.
+ * ESP32 Plane Radar · Ticket 05 (GJA-1012), stage 3: night mode, dims itself 23:00 to 06:00.
  * Builds on tickets 03 (name, Screen off, brightness in NVS) and 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting with backoff).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
@@ -60,10 +60,17 @@ static uint8_t brightness = 100; /* 20..100 percent                       */
 static uint8_t zone_idx;         /* which time zone, saved as "tz"       */
 static uint8_t clock_12h;        /* 1 = 12-hour clock, saved as "h12"    */
 
-static void apply_brightness(uint8_t pct)
+/* How dark the sheet is. Separate from 'brightness' so night mode can dim
+ * the screen without forgetting your daytime setting.                       */
+static void set_sheet(uint8_t pct)
+{
+    lv_obj_set_style_bg_opa(dim_sheet, (lv_opa_t)((100 - pct) * 255 / 100), 0);
+}
+
+static void apply_brightness(uint8_t pct)     /* your choice, from the slider */
 {
     brightness = pct;
-    lv_obj_set_style_bg_opa(dim_sheet, (lv_opa_t)((100 - pct) * 255 / 100), 0);
+    set_sheet(pct);
     lv_label_set_text_fmt(pct_label, "%u%%", pct);
 }
 
@@ -174,6 +181,18 @@ static const zone_t ZONES[] = {
 static lv_obj_t *zone_btn_label;
 
 static lv_obj_t *local_label, *zulu_label, *date_label;
+
+/* --- Night mode ----------------------------------------------------------------
+ * From 23:00 to 06:00 local time the screen dims to 20% by itself, then goes
+ * back to your brightness. Move the slider at night and your choice wins until
+ * morning. Set NIGHT_TEST to 1 to test without staying up: night on odd minutes. */
+#define NIGHT_START_HOUR 23
+#define NIGHT_END_HOUR    6
+#define NIGHT_PCT        20
+#define NIGHT_TEST        0
+
+static bool night_mode;
+static lv_obj_t *night_label;
 static time_t clock_shown;      /* the second currently on screen */
 
 /* Switch time zone: tell the C library, then force the clock to redraw. */
@@ -233,6 +252,19 @@ static void clock_timer_cb(lv_timer_t *t)
     lv_label_set_text(zulu_label, buf);
     strftime(buf, sizeof(buf), "%a %d %b %Y   %Z", &lt);  /* e.g. Sat 28 Nov 2026   GMT */
     lv_label_set_text(date_label, buf);
+
+#if NIGHT_TEST
+    bool night = lt.tm_min % 2 == 1;                    /* test: night on odd minutes */
+#else
+    bool night = lt.tm_hour >= NIGHT_START_HOUR || lt.tm_hour < NIGHT_END_HOUR;
+#endif
+    if (night != night_mode) {                          /* only act when it changes */
+        night_mode = night;
+        set_sheet(night && brightness > NIGHT_PCT ? NIGHT_PCT : brightness);
+        if (night) lv_obj_clear_flag(night_label, LV_OBJ_FLAG_HIDDEN);
+        else       lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
+        ESP_LOGI(TAG, "Night mode %s at %02d:%02d", night ? "on" : "off", lt.tm_hour, lt.tm_min);
+    }
 }
 
 /* A 24 px grey caption at the left edge, level with a clock line. Fixed
@@ -453,6 +485,14 @@ static void build_ui(void)
     lv_obj_set_width(date_label, 760);
     lv_obj_set_style_text_align(date_label, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_align(date_label, LV_ALIGN_CENTER, 0, 65);
+
+    /* "Night" badge under the Screen off button, hidden by day. */
+    night_label = lv_label_create(scr);
+    lv_label_set_text(night_label, "Night mode");
+    lv_obj_set_style_text_font(night_label, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(night_label, lv_palette_main(LV_PALETTE_AMBER), 0);
+    lv_obj_align(night_label, LV_ALIGN_TOP_RIGHT, -40, 100);
+    lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
 
     /* Wi-Fi line: status or IP address, 24 px. */
     wifi_label = lv_label_create(scr);
