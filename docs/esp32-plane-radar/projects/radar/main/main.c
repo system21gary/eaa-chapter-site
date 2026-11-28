@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 08 (GJA-1015), stage 2: a rotating sweep, and frame timing.
+ * ESP32 Plane Radar · Ticket 08 (GJA-1015), stage 3: sweep on/off (remembered), paused while the screen is off.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports) and 07 (layout, traffic module, list).
@@ -67,6 +67,7 @@ static uint8_t brightness = 100; /* 20..100 percent                       */
 static uint8_t zone_idx;         /* which time zone, saved as "tz"       */
 static uint8_t clock_12h;        /* 1 = 12-hour clock, saved as "h12"    */
 static uint8_t range_idx = 1;    /* index into RANGES_NM, saved as "range" */
+static uint8_t sweep_on = 1;     /* 1 = sweep turning, saved as "sweep"   */
 
 /* How dark the sheet is. Separate from 'brightness' so night mode can dim
  * the screen without forgetting your daytime setting.                       */
@@ -107,6 +108,7 @@ static void settings_load(void)
     nvs_get_u8(h, "tz", &zone_idx);             /* missing on first boot: stays 0 (UK) */
     nvs_get_u8(h, "h12", &clock_12h);           /* missing on first boot: 24-hour      */
     nvs_get_u8(h, "range", &range_idx);         /* missing on first boot: 25 nm        */
+    nvs_get_u8(h, "sweep", &sweep_on);          /* missing on first boot: sweep on     */
     nvs_get_u32(h, "boots", &boot_count);       /* missing on first boot: stays 0 */
     boot_count++;
     nvs_set_u32(h, "boots", boot_count);
@@ -149,14 +151,21 @@ static void slider_changed_cb(lv_event_t *e)
     apply_brightness((uint8_t)lv_slider_get_value(slider));
 }
 
+static void sweep_update_running(void);          /* defined further down (declaration) */
+static bool screen_dark;
+
 static void wake_cb(lv_event_t *e)
 {
+    screen_dark = false;
+    sweep_update_running();
     lv_obj_add_flag(wake_catcher, LV_OBJ_FLAG_HIDDEN);
     backlight_set(true);
 }
 
 static void screen_off_cb(lv_event_t *e)
 {
+    screen_dark = true;                                  /* backlight off: stop the sweep */
+    sweep_update_running();
     backlight_set(false);
     lv_obj_clear_flag(wake_catcher, LV_OBJ_FLAG_HIDDEN);   /* next tap anywhere wakes it */
 }
@@ -416,6 +425,25 @@ static lv_point_t sweep_pts[SWEEP_TAIL + 1][2];   /* lv_line keeps a pointer: mu
 static float sweep_deg;
 static uint32_t frames;
 static int64_t frame_us_total, frame_us_max, stats_since;
+static lv_timer_t *sweep_timer;
+
+/* Run the sweep only when it is switched on AND someone can see it. */
+static void sweep_update_running(void)
+{
+    bool run = sweep_on && !screen_dark && sweep_timer;
+    for (int i = 0; i <= SWEEP_TAIL; i++) {
+        if (sweep_line[i] == NULL) continue;
+        if (run) lv_obj_clear_flag(sweep_line[i], LV_OBJ_FLAG_HIDDEN);
+        else     lv_obj_add_flag(sweep_line[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    if (sweep_timer) {
+        if (run) lv_timer_resume(sweep_timer);
+        else     lv_timer_pause(sweep_timer);
+    }
+    stats_since = esp_timer_get_time();          /* fresh statistics after a change */
+    frames = 0;
+    frame_us_total = frame_us_max = 0;
+}
 
 static void sweep_create(void)
 {
@@ -449,8 +477,12 @@ static void sweep_timer_cb(lv_timer_t *t)
     if (us > frame_us_max) frame_us_max = us;
     if (t0 - stats_since >= 5000000) {         /* report every 5 seconds */
         float secs = (t0 - stats_since) / 1e6f;
+        int64_t avg_ms = frame_us_total / frames / 1000;
         ESP_LOGI(TAG, "Radar: %.1f fps, frame %" PRId64 " ms average, %" PRId64 " ms worst",
-                 frames / secs, frame_us_total / frames / 1000, frame_us_max / 1000);
+                 frames / secs, avg_ms, frame_us_max / 1000);
+        if (avg_ms > FRAME_BUDGET_MS) {
+            ESP_LOGW(TAG, "Radar frames over the %d ms budget: the screen may feel sluggish", FRAME_BUDGET_MS);
+        }
         frames = 0;
         frame_us_total = frame_us_max = 0;
         stats_since = t0;
@@ -471,13 +503,21 @@ static void range_btn_cb(lv_event_t *e)           /* tap: next range, remember i
 }
 
 /* Settings panel: everything from tickets 03-06 that isn't the radar. */
-static lv_obj_t *settings_panel, *gear_btn, *h12_btn_label;
+static lv_obj_t *settings_panel, *gear_btn, *h12_btn_label, *sweep_btn_label;
 static void settings_open_cb(lv_event_t *e)  { lv_obj_clear_flag(settings_panel, LV_OBJ_FLAG_HIDDEN); }
 static void settings_close_cb(lv_event_t *e) { lv_obj_add_flag(settings_panel, LV_OBJ_FLAG_HIDDEN); }
 static void h12_btn_cb(lv_event_t *e)
 {
     local_time_tapped_cb(e);
     lv_label_set_text(h12_btn_label, clock_12h ? "12 h" : "24 h");
+}
+
+static void sweep_btn_cb(lv_event_t *e)           /* Settings: sweep on / off, remembered */
+{
+    sweep_on = !sweep_on;
+    lv_label_set_text(sweep_btn_label, sweep_on ? "Sweep on" : "Sweep off");
+    sweep_update_running();
+    settings_save_u8("sweep", sweep_on);
 }
 
 /* A button with a text label, in a flex row or column. */
@@ -934,7 +974,8 @@ static void build_ui(void)
     }
 
     sweep_create();                                     /* on top of the canvas */
-    lv_timer_create(sweep_timer_cb, SWEEP_FRAME_MS, NULL);
+    sweep_timer = lv_timer_create(sweep_timer_cb, SWEEP_FRAME_MS, NULL);
+    sweep_update_running();                             /* saved choice: on or off */
 
     /* ---- Flight list, right top: a header row, then rows that scroll ---- */
     list_styles_init();
@@ -1008,13 +1049,15 @@ static void build_ui(void)
 
     lv_obj_t *brow2 = lv_obj_create(settings_panel);        /* button row */
     lv_obj_remove_style_all(brow2);
-    lv_obj_set_size(brow2, LV_PCT(100), 52);
-    lv_obj_set_flex_flow(brow2, LV_FLEX_FLOW_ROW);
+    lv_obj_set_size(brow2, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(brow2, LV_FLEX_FLOW_ROW_WRAP);     /* wraps to a 2nd line if needed */
+    lv_obj_set_style_pad_row(brow2, 10, 0);
     lv_obj_set_style_pad_column(brow2, 10, 0);
     button(brow2, ZONES[zone_idx < ZONE_COUNT ? zone_idx : 0].label, 130, 52, zone_btn_cb, &zone_btn_label);
     button(brow2, clock_12h ? "12 h" : "24 h", 90, 52, h12_btn_cb, &h12_btn_label);
     button(brow2, "Screen off", 150, 52, screen_off_cb, NULL);
     button(brow2, "Debug", 110, 52, debug_open_cb, NULL);
+    button(brow2, sweep_on ? "Sweep on" : "Sweep off", 140, 52, sweep_btn_cb, &sweep_btn_label);
 
     date_label   = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     wifi_label   = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
