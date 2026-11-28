@@ -7,6 +7,19 @@ open it in any browser, no internet or install needed.
 | Lesson | Jira | File |
 |---|---|---|
 | 01 Welcome to ESP32: code, compile, install and test | GJA-1008 | [lesson-01-welcome-to-esp32.html](lesson-01-welcome-to-esp32.html) |
+| 01a Install and configure the ESP-IDF extension (v5.5.2) | GJA-1008 | [lesson-01a-install-esp-idf.html](lesson-01a-install-esp-idf.html) |
 
 These files are reference material only. The website does not serve them
 (only `public/` is served).
+
+## Building in a CoderFlow task container
+
+Task containers start without ESP-IDF. To install ESP-IDF v5.5.2 for the
+ESP32-S3 (about 5 minutes, safe to re-run), see
+[container/RUNBOOK.md](container/RUNBOOK.md) or just run:
+
+```bash
+bash docs/esp32-plane-radar/container/setup-esp-idf.sh
+```
+
+The container cannot reach the board over USB: build there, flash from the PC.

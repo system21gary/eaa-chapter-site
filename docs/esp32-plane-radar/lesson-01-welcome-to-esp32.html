@@ -301,8 +301,8 @@ footer{text-align:center;color:var(--mute);padding:3rem 1rem 5rem;font-size:.9re
       <h1 class="hero-title" id="heroTitle">Welcome to ESP32</h1>
       <p class="lead">From <b>knowing nothing</b> to <b>putting your own program on the board</b>. Plain English, no jargon left unexplained. About <b>3 hours</b>, including installs.</p>
       <div class="meta-row">
-        <span class="tag">Board: Waveshare ESP32-S3-Touch-LCD-4.3</span>
-        <span class="tag">Toolkit: ESP-IDF v5.5.x</span>
+        <span class="tag">Board: Waveshare ESP32-S3-Touch-LCD-4.3B-BOX</span>
+        <span class="tag">Toolkit: ESP-IDF v5.5.2</span>
         <span class="tag">Editor: VS Code</span>
       </div>
       <a class="btn" href="#s1">Start the lesson ↓</a>
@@ -446,7 +446,7 @@ footer{text-align:center;color:var(--mute);padding:3rem 1rem 5rem;font-size:.9re
       <div class="layer" style="transition-delay:.3s"><div class="top"><span class="ico">🔀</span><div><div class="name">FreeRTOS</div><div class="what">A tiny "operating system" that lets jobs run side by side.</div></div></div>
         <div class="more"><p>Lets one program run several <b>tasks</b> at once: fetch data, draw the screen, read touch. Like jobs in subsystems, minus the subsystems. You will meet it properly in ticket 04.</p></div></div>
       <div class="layer" style="transition-delay:.45s"><div class="top"><span class="ico">🧰</span><div><div class="name">ESP-IDF</div><div class="what">Espressif's free toolkit. Compiler, libraries, and the idf.py command.</div></div></div>
-        <div class="more"><p>The whole development environment in one box: the C compiler, ready-made code for Wi-Fi, HTTPS, storage, timers, and the <code>idf.py</code> tool that builds and flashes. FreeRTOS comes inside it. You install it once (Chapter 8) and pin <b>v5.5.x</b>.</p></div></div>
+        <div class="more"><p>The whole development environment in one box: the C compiler, ready-made code for Wi-Fi, HTTPS, storage, timers, and the <code>idf.py</code> tool that builds and flashes. FreeRTOS comes inside it. You install it once (Chapter 8) and pin <b>v5.5.2</b>, the version Waveshare's 4.3B examples require.</p></div></div>
       <div class="layer" style="transition-delay:.6s;border-style:dashed"><div class="top"><span class="ico">🔩</span><div><div class="name">The hardware</div><div class="what">Chip, screen, touch, memory. Physical stuff.</div></div></div>
         <div class="more"><p>Waveshare's demo already knows how to drive <i>this</i> screen and touch panel. That is why you <b>start from their demo</b> and never from a blank project.</p></div></div>
     </div>
@@ -522,7 +522,7 @@ footer{text-align:center;color:var(--mute);padding:3rem 1rem 5rem;font-size:.9re
       </div>
       <div>
         <div class="term" id="loopTerm" aria-label="Terminal"><span class="dim">PS C:\esp\hello&gt; </span><span class="cursor">&nbsp;</span></div>
-        <div class="tip green"><b>All three at once:</b> <code>idf.py -p COM5 build flash monitor</code><br>Your COM number will differ. In VS Code, the <b>flame icon</b> in the bottom bar does the same thing. Leave the monitor with <kbd>Ctrl</kbd> + <kbd>]</kbd>.</div>
+        <div class="tip green"><b>All three at once:</b> <code>idf.py -p COM5 build flash monitor</code><br>Your COM number will differ. In VS Code, <kbd>Ctrl</kbd>+<kbd>E</kbd> then <kbd>D</kbd> (Build, Flash and Monitor) does the same thing. Leave the monitor with <kbd>Ctrl</kbd> + <kbd>]</kbd>.</div>
       </div>
     </div>
   </div>
@@ -586,7 +586,7 @@ footer{text-align:center;color:var(--mute);padding:3rem 1rem 5rem;font-size:.9re
   <div class="wrap">
     <div class="eyebrow reveal">Chapter 10</div>
     <h2 class="reveal">When it goes wrong (it will, and that is normal)</h2>
-    <p class="lead reveal">The one trick to memorize: <b>download mode</b>. If the board ever refuses to flash, this forces it to listen.</p>
+    <p class="lead reveal">Good news first: your 4.3B normally switches into <b>download mode</b> by itself when you click Flash. The one trick to memorize is for when it does not. It forces the board to listen.</p>
     <div class="bootgame" style="margin-top:1.4rem">
       <div class="pcb reveal">
         <div class="silk">ESP32-S3-TOUCH-LCD-4.3</div>
@@ -664,7 +664,7 @@ footer{text-align:center;color:var(--mute);padding:3rem 1rem 5rem;font-size:.9re
 
 <footer>
   Lesson 01 for GJA-1008 · ESP32 Plane Radar learning journey<br>
-  References: docs.waveshare.com/ESP32-S3-Touch-LCD-4.3 · github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3 · docs.espressif.com (ESP-IDF v5.5, ESP32-S3)
+  References: docs.waveshare.com/ESP32-S3-Touch-LCD-4.3B · github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3B · docs.espressif.com (ESP-IDF v5.5, ESP32-S3)
 </footer>
 
 <canvas id="confetti"></canvas>
@@ -850,10 +850,10 @@ $('#flipAll').onclick = () => { const anyOff = $$('.flip').some(f=>!f.classList.
 const steps = [
   ['Check your cable','Use a <b>data</b> USB-C cable. Charge-only cables light the board but your PC will never see it. If you have a cable that syncs a phone, it is a data cable.'],
   ['Install VS Code','Free from code.visualstudio.com. This is your editor, like RDi.'],
-  ['Install the ESP-IDF extension','In VS Code: Extensions (the four squares icon), search <b>ESP-IDF</b>, install the one by <b>Espressif Systems</b>. Then run its setup. Depending on the extension version it is called <i>Configure ESP-IDF Extension</i> or the <i>ESP-IDF Installation Manager</i>. Choose the express or easy option and pick <b>ESP-IDF v5.5.x</b>, the version Waveshare\'s examples target.<div class="tip" style="margin-bottom:0">It downloads a lot. <b>30 to 60 minutes is normal.</b> Get a coffee.</div>'],
-  ['Find the board\'s COM port','Plug the board in. Windows: open <b>Device Manager</b> → <b>Ports (COM &amp; LPT)</b>. A new entry appears when you plug in, and disappears when you unplug. Note its number (COM3, COM5…). Mac: it shows as <code>/dev/cu.usbmodem…</code> or <code>/dev/cu.usbserial…</code>.<div class="tip" style="margin-bottom:0">Nothing appears? Try another cable, then another USB port. If it is still missing, check Waveshare\'s page for this board for a USB driver.</div>'],
-  ['First flash: hello_world','Command palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) → <b>ESP-IDF: Show Examples</b> → <b>get-started/hello_world</b>. Save it somewhere short like <code>C:/esp/hello</code>. In the bottom bar: set target <b>esp32s3</b>, pick your COM port, click the <b>flame</b> (build, flash, monitor). You should see "Hello world!" and chip info. Screen stays dark. Correct.'],
-  ['Second flash: the real demo','Download github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3 (green Code button → Download ZIP is fine). Open <code>examples/ESP-IDF/08_lvgl_v8_demo</code> in VS Code. Build, flash, monitor. <b>Change nothing yet.</b> The LVGL demo should appear and respond to touch.'],
+  ['Install the ESP-IDF extension','In VS Code: Extensions (the four squares icon), search <b>ESP-IDF</b>, install the one by <b>Espressif Systems</b>. Then press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> and run <b>ESP-IDF: Open ESP-IDF Installation Manager</b>. In the installer choose <b>Expert Installation</b> (not Simplified, which installs the newest v6), tick <b>esp32s3</b>, pick <b>v5.5.2</b>, tick the <b>IDE</b> feature, keep <code>C:\\esp</code>.<div class="tip" style="margin-bottom:0">Step by step with animations: open <b>lesson-01a-install-esp-idf.html</b> (same folder). <b>30 to 60 minutes is normal.</b></div>'],
+  ['Find the board\'s COM port','Plug the board in. Windows: open <b>Device Manager</b> → <b>Ports (COM &amp; LPT)</b>. A new entry appears when you plug in, and disappears when you unplug. <b>Yours is COM5.</b> Your 4.3B has one USB-C port wired straight to the chip\'s own USB, so <b>no extra driver</b> is needed.<div class="tip green" style="margin-bottom:0">✓ Already done: COM5 found, 27 Nov 2026.</div>'],
+  ['First flash: hello_world','Palette (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>) → <b>ESP-IDF: New Project</b> → example <b>get-started/hello_world</b>. Name <b>hello</b>, location <code>C:/esp/projects</code>, target <b>esp32s3</b>, port <b>COM5</b>. Open it, then press <kbd>Ctrl</kbd>+<kbd>E</kbd> then <kbd>D</kbd> (build, flash, monitor). You should see "Hello world!" and chip info. Screen stays dark. Correct. (Lesson 01a steps 12 and 13 show it.)'],
+  ['Second flash: the real demo','Download github.com/waveshareteam/ESP32-S3-Touch-LCD-4.3<b>B</b> (note the <b>B</b>: your board has its own examples; green Code button → Download ZIP is fine). Open <code>examples/ESP-IDF/08_lvgl_v8_demo</code> in VS Code. Build, flash, monitor. <b>Change nothing yet.</b> The LVGL demo should appear and respond to touch.'],
   ['Break it on purpose','Delete a semicolon in the demo\'s main file. Build. Read the error and find the line number it names. Put the semicolon back. Build again. Calm, not panic: that is the goal.'],
   ['Practise the rescue','Do the BOOT + RESET move from Chapter 10 on the real board once, then flash. Write it on a sticky note on your monitor.'],
   ['Save your skeleton','Make a Git repo of the demo folder, commit, and tag it <code>skeleton-v0</code>. Every later ticket starts from here. Optional homework: skim Waveshare\'s "Working with ESP-IDF" pages in order.'],
@@ -918,11 +918,12 @@ addEventListener('keyup', e=>{ if(e.key==='b'||e.key==='B'){ if(document.activeE
 $('#demoBoot').onclick = async () => { demo = true; setPhase(0); led('run'); gs('Watch…'); await sleep(700); bootPress(); await sleep(1300); resetPress(); await sleep(350); resetRelease(); await sleep(1300); bootRelease(); await sleep(4000); demo = false; setPhase(0); led('run'); gs('Your turn. Hold BOOT down…'); };
 
 const symptoms = [
-  ['No COM port appears when I plug in','<p><b>Almost always the cable.</b> Charge-only cables are everywhere. Swap it. Then try a different USB port, ideally directly on the PC, not a hub.</p><p>Still nothing? Check Waveshare\'s page for this board for a driver.</p>'],
+  ['No COM port appears when I plug in','<p><b>Almost always the cable.</b> Charge-only cables are everywhere. Swap it. Then try a different USB port, ideally directly on the PC, not a hub.</p><p>Still nothing? Hold <b>BOOT</b>, reconnect the USB cable, then let go of BOOT. Your 4.3B needs no driver.</p>'],
   ['"Failed to connect" or "No serial data received" while flashing','<p>Do the <b>BOOT + RESET</b> move above, then flash again. Also make sure nothing else has the COM port open (close any other monitor window).</p>'],
   ['The build fails with a wall of red errors','<p><b>Scroll to the FIRST error.</b> Fix only that. Rebuild. Later errors are usually knock-on effects of the first, just like an RPG compile.</p><p>Check the target is <code>esp32s3</code>. Building for the wrong chip gives strange errors.</p>'],
   ['The board keeps restarting (boot loop)','<p>Open the <b>monitor</b>. The reason is printed just before each restart. If it is hello_world, it is supposed to restart every 10 seconds.</p>'],
   ['Screen stays black','<p>With hello_world: <b>correct</b>, it does not use the screen. With the Waveshare demo: check you flashed the <b>08_lvgl_v8_demo</b> example for <i>this</i> board and that the power supply is decent (5V, 2A or more).</p>'],
+  ['The monitor shows nothing after a flash','<p>On your 4.3B the chip\'s default serial pins are wired to the RS485 terminal, so logs must go over USB. In VS Code open <b>menuconfig</b> (gear icon) → Component config → ESP System Settings → <b>Channel for console output</b> → <b>USB Serial/JTAG Controller</b>. Rebuild and flash. Waveshare\'s own demos are already set up this way.</p>'],
   ['The setup / install seems stuck','<p>The ESP-IDF download is big. Give it up to an hour on hotel or home Wi-Fi. If it truly fails, rerun the setup. It picks up where it left off.</p>'],
 ];
 $('#symptoms').innerHTML = symptoms.map(s=>`<div class="acc"><button aria-expanded="false">${s[0]}<span class="pm">+</span></button><div class="body">${s[1]}</div></div>`).join('');
@@ -948,7 +949,7 @@ const gloss = [
   ['Component','A reusable library folder. Like a service program.'],
   ['Target','The chip you build for. Always esp32s3 here.'],
   ['COM port','The name your PC gives the board when plugged in (COM5, for example).'],
-  ['Download mode','State where the chip waits for new firmware. Hold BOOT, tap RESET, let go of BOOT.'],
+  ['Download mode','State where the chip waits for new firmware. Usually automatic. Manual: hold BOOT, tap RESET, let go of BOOT.'],
   ['Boot loop','Crash, restart, crash, restart. The monitor shows why.'],
   ['Partition table','How flash is divided: app, settings, update slots.'],
   ['NVS','Non-volatile storage. A tiny key/value store in flash for settings.'],

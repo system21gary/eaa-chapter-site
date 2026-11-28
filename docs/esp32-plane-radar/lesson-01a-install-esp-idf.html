@@ -1,0 +1,560 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 01a · Install and configure the ESP-IDF extension · GJA-1008</title>
+<style>
+:root{
+  --scale:1;
+  --bg:#07111f; --card:#10223b; --card2:#152b49; --ink:#f2f6fb; --ink2:#c3d0e0; --mute:#8fa3bb; --line:#25405f;
+  --go:#3dffa2; --go-dim:#1f8f5c; --amber:#ffc94a; --sky:#5cc8ff; --rose:#ff6b7d; --esp:#e7352c;
+  --shadow:0 10px 40px rgba(0,0,0,.45); --r:18px;
+}
+:root.light{
+  --bg:#f4f7fb; --card:#fff; --card2:#eef3fa; --ink:#0b1626; --ink2:#2b3d55; --mute:#51647d; --line:#c7d4e4;
+  --go:#0a8f57; --go-dim:#7fcfa9; --amber:#a86a00; --sky:#0067b3; --rose:#c3223a; --shadow:0 10px 30px rgba(20,40,80,.12);
+}
+*{box-sizing:border-box}
+html{font-size:calc(19px * var(--scale))}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;line-height:1.55;-webkit-font-smoothing:antialiased}
+code,kbd,.mono{font-family:"Cascadia Code",Consolas,Menlo,monospace}
+kbd{background:var(--card2);border:1px solid var(--line);border-bottom-width:3px;border-radius:7px;padding:.02em .4em;font-size:.88em;white-space:nowrap}
+code{background:var(--card2);border-radius:6px;padding:.05em .35em;font-size:.92em}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px;border-radius:6px}
+
+/* top bar */
+.top{position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:1rem;padding:.6rem 1.1rem;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top h1{font-size:1.05rem;margin:0;display:flex;align-items:center;gap:.55rem}
+@media(max-width:700px){.top h1{font-size:.8rem}}
+.top .dot{width:.7rem;height:.7rem;border-radius:50%;background:var(--go);box-shadow:0 0 10px var(--go);animation:pulse 2s infinite}
+.top .tools{margin-left:auto;display:flex;gap:.4rem}
+.top .tools button{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:.2rem .65rem;font-weight:800}
+.bar{position:absolute;left:0;bottom:-1px;height:4px;background:linear-gradient(90deg,var(--go),var(--sky));transition:width .5s}
+@keyframes pulse{50%{opacity:.35}}
+
+/* intro */
+.intro{max-width:1200px;margin:1.6rem auto 0;padding:0 1.2rem;display:grid;grid-template-columns:1.4fr 1fr;gap:1.2rem;align-items:center}
+.intro h2{font-size:clamp(1.8rem,3.6vw,2.6rem);margin:.2rem 0 .4rem;line-height:1.1}
+.grad{background:linear-gradient(90deg,var(--go),var(--sky));-webkit-background-clip:text;background-clip:text;color:transparent}
+.eyebrow{display:inline-block;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:.75rem;color:var(--go);border:1px solid var(--go-dim);padding:.15rem .65rem;border-radius:99px}
+.lead{color:var(--ink2);font-size:1.1rem;margin:0}
+.map{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap;font-weight:800}
+.map span{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:.35rem .7rem}
+.map i{color:var(--go);font-style:normal}
+@media(max-width:950px){.intro{grid-template-columns:1fr}}
+
+/* layout */
+.app{max-width:1200px;margin:1.2rem auto 3rem;padding:0 1.2rem;display:grid;grid-template-columns:290px 1fr;gap:1.2rem;align-items:start}
+@media(max-width:950px){.app{grid-template-columns:1fr}.nav{position:static!important;max-height:none!important}}
+.nav{position:sticky;top:4.2rem;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:.6rem;max-height:calc(100vh - 5rem);overflow:auto}
+.nav .grp{font-size:.72rem;font-weight:900;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:.7rem .5rem .3rem}
+.nav button{display:flex;align-items:center;gap:.6rem;width:100%;text-align:left;background:none;border:0;color:var(--ink2);padding:.45rem .5rem;border-radius:11px;font-weight:700;font-size:.92rem}
+.nav button:hover{background:var(--card2)}
+.nav button.on{background:color-mix(in srgb,var(--go) 16%,var(--card));color:var(--ink)}
+.nav .n{flex:none;width:1.75rem;height:1.75rem;border-radius:50%;display:grid;place-items:center;border:2px solid var(--line);font-size:.8rem;font-weight:900;transition:.3s}
+.nav button.on .n{border-color:var(--go)}
+.nav button.ok .n{background:var(--go);border-color:var(--go);color:#04140c}
+.nav button.alt .n{border-style:dashed}
+
+.main{min-width:0}
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);overflow:hidden}
+.phead{padding:1.1rem 1.4rem .4rem}
+.phead .stepno{color:var(--go);font-weight:900;letter-spacing:.1em;font-size:.8rem;text-transform:uppercase}
+.phead h3{font-size:1.65rem;margin:.15rem 0 .2rem;line-height:1.15}
+.phead p{margin:0;color:var(--ink2)}
+.swap{animation:swapin .55s cubic-bezier(.2,.8,.2,1)}
+@keyframes swapin{from{opacity:0;transform:translateY(18px)}to{opacity:1;transform:none}}
+
+/* stage */
+.stagewrap{padding:.9rem 1.4rem 0}
+.stage{position:relative;height:430px;border-radius:14px;overflow:hidden;background:#0b0f16;border:1px solid #26324a;user-select:none}
+@media(max-width:700px){.stage{height:520px}}
+.stagebar{display:flex;align-items:center;gap:.6rem;margin:.55rem 0 0;color:var(--mute);font-size:.85rem}
+.stagebar button{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:.25rem .8rem;font-weight:800}
+.mocknote{margin-left:auto}
+
+.cursor{position:absolute;left:50%;top:60%;width:26px;height:26px;z-index:50;pointer-events:none;transition:left .9s cubic-bezier(.45,.05,.2,1),top .9s cubic-bezier(.45,.05,.2,1);filter:drop-shadow(0 3px 4px rgba(0,0,0,.6))}
+.ripple{position:absolute;z-index:49;width:44px;height:44px;margin:-22px 0 0 -22px;border-radius:50%;border:3px solid var(--amber);pointer-events:none;animation:rip .6s forwards}
+@keyframes rip{from{transform:scale(.2);opacity:1}to{transform:scale(1.5);opacity:0}}
+.hl{outline:3px solid var(--amber)!important;outline-offset:2px;border-radius:6px;animation:hlp 1.2s infinite}
+@keyframes hlp{50%{outline-color:transparent}}
+.keyhint{position:absolute;z-index:51;right:14px;bottom:44px;background:rgba(0,0,0,.85);color:#fff;border:2px solid var(--amber);border-radius:12px;padding:.35rem .8rem;font-weight:900;font-size:1rem;opacity:0;transform:translateY(10px);transition:.3s}
+.keyhint.show{opacity:1;transform:none}
+
+/* VS Code mock */
+.vs{position:absolute;inset:0;display:grid;grid-template-rows:30px 1fr 24px;font-family:"Segoe UI",system-ui,sans-serif;font-size:13px;color:#ccc;background:#1e1e1e}
+.vs .title{background:#323233;display:flex;align-items:center;justify-content:center;color:#bbb;font-size:12px;position:relative}
+.vs .title .dots{position:absolute;left:10px;display:flex;gap:6px}
+.vs .title .dots i{width:11px;height:11px;border-radius:50%;background:#555;display:block}
+.vs .body{display:grid;grid-template-columns:48px auto 1fr;min-height:0}
+.vs .act{background:#333;display:flex;flex-direction:column;align-items:center;gap:6px;padding-top:8px}
+.vs .act .ic{width:36px;height:36px;display:grid;place-items:center;border-left:2px solid transparent;opacity:.6}
+.vs .act .ic.on{opacity:1;border-left-color:#fff}
+.vs .act .ic.esp{opacity:0;transform:scale(.3);transition:.6s cubic-bezier(.3,1.6,.5,1)}
+.vs .act .ic.esp.show{opacity:1;transform:none}
+.vs .side{background:#252526;width:0;overflow:hidden;transition:width .5s}
+.vs .side.open{width:270px}
+.vs .side .sh{padding:8px 12px;font-size:11px;letter-spacing:.08em;color:#bbb}
+.vs .search{margin:4px 10px 8px;background:#3c3c3c;border:1px solid #3c3c3c;padding:5px 8px;color:#eee;min-height:26px;border-radius:2px}
+.vs .search.focus{border-color:#0e639c}
+.vs .ext{display:flex;gap:10px;padding:8px 10px;opacity:0;transform:translateY(8px);transition:.4s}
+.vs .ext.show{opacity:1;transform:none}
+.vs .ext.dim{opacity:.45}
+.vs .ext .logo{width:42px;height:42px;border-radius:6px;flex:none;display:grid;place-items:center;font-weight:900;color:#fff}
+.vs .ext b{color:#fff;font-size:13px}
+.vs .ext .pub{color:#9cdcfe;font-size:12px}
+.vs .ext .desc{color:#aaa;font-size:11.5px}
+.vs .btnI{background:#0e639c;color:#fff;border:0;border-radius:2px;padding:2px 8px;font-size:11.5px;margin-top:4px}
+.vs .editor{position:relative;background:#1e1e1e;display:flex;flex-direction:column;min-width:0;min-height:0;overflow:hidden}
+.vs .welcome{flex:1;display:grid;place-items:center;color:#666;font-size:22px;font-weight:300;text-align:center}
+.vs .term{height:0;background:#181818;border-top:1px solid #333;font-family:Consolas,monospace;font-size:12.5px;color:#ccc;padding:0 12px;overflow:hidden;transition:height .5s}
+.vs .term.open{height:170px;padding:8px 12px}
+.vs .status{background:#007acc;color:#fff;display:flex;align-items:center;gap:2px;font-size:12px;padding:0 6px;overflow:hidden;white-space:nowrap}
+.vs .status span{padding:0 7px;height:24px;display:flex;align-items:center;gap:4px;border-radius:2px}
+.vs .status span.pop{animation:popin .6s cubic-bezier(.3,1.6,.5,1)}
+@keyframes popin{from{transform:scale(.3);opacity:0}}
+.vs .pal{position:absolute;left:50%;top:6px;transform:translate(-50%,-140%);width:min(560px,92%);background:#252526;border:1px solid #454545;box-shadow:0 8px 24px rgba(0,0,0,.6);z-index:10;transition:transform .35s;border-radius:6px;overflow:hidden}
+.vs .pal.open{transform:translate(-50%,0)}
+.vs .pal .pin{margin:6px;background:#3c3c3c;border:1px solid #0e639c;padding:6px 8px;color:#eee;min-height:30px}
+.vs .pal .pl div{padding:5px 12px;color:#ddd}
+.vs .pal .pl div.sel{background:#04395e;color:#fff}
+.vs .pal .pl .hint{color:#888;font-size:11.5px}
+.vs .toast{position:absolute;right:12px;bottom:12px;width:330px;background:#252526;border:1px solid #454545;border-left:4px solid #3794ff;padding:10px 12px;color:#ddd;border-radius:4px;box-shadow:0 6px 20px rgba(0,0,0,.6);transform:translateY(160%);transition:transform .45s;z-index:9}
+.vs .toast.open{transform:none}
+.vs .form{padding:14px 18px;color:#ddd;overflow:auto}
+.vs .form h4{margin:0 0 8px;color:#fff;font-size:15px}
+.vs .form .row{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center;margin:6px 0}
+.vs .form .fld{background:#3c3c3c;border:1px solid #555;padding:4px 8px;min-height:26px;color:#eee}
+.vs .form .bigbtn{background:#0e639c;color:#fff;border:0;padding:6px 14px;border-radius:2px;margin-top:10px;margin-right:6px}
+.vs .ex{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:6px}
+.vs .ex div{background:#2d2d2d;border:1px solid #3a3a3a;padding:8px;border-radius:4px;font-size:12px}
+.vs .ex div.sel{border-color:#3794ff;background:#06325a}
+
+/* EIM mock */
+.eim{position:absolute;inset:0;background:linear-gradient(160deg,#f7f8fb,#e9eef6);color:#1b2333;font-family:"Segoe UI",system-ui,sans-serif;font-size:14px;display:grid;grid-template-rows:34px 1fr}
+.eim .t{background:#fff;border-bottom:1px solid #dde3ec;display:flex;align-items:center;gap:8px;padding:0 12px;font-weight:700;font-size:13px}
+.eim .t .logo{width:18px;height:18px;border-radius:50%;background:var(--esp)}
+.eim .c{padding:18px 22px;overflow:auto;position:relative}
+.eim h4{margin:0 0 4px;font-size:19px}
+.eim .sub{color:#5a667a;margin:0 0 12px}
+.eim .cards{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.eim .cardx{background:#fff;border:2px solid #dde3ec;border-radius:12px;padding:14px;transition:.3s}
+.eim .cardx b{font-size:16px}
+.eim .cardx.pick{border-color:#1a7f4b;box-shadow:0 0 0 4px rgba(26,127,75,.18)}
+.eim .cardx.no{opacity:.55}
+.eim .stamp{display:inline-block;margin-top:6px;font-weight:900;font-size:12px;padding:2px 8px;border-radius:99px}
+.eim .stamp.bad{background:#fde3e6;color:#b3132b}.eim .stamp.good{background:#d9f5e6;color:#11633a}
+.eim .steps{display:flex;gap:4px;margin-bottom:12px;flex-wrap:wrap}
+.eim .steps span{font-size:11.5px;font-weight:700;padding:3px 8px;border-radius:99px;background:#e3e8f0;color:#5a667a}
+.eim .steps span.on{background:#e7352c;color:#fff}
+.eim .steps span.ok{background:#1a7f4b;color:#fff}
+.eim .chk{display:flex;align-items:center;gap:8px;padding:6px 10px;background:#fff;border:1px solid #dde3ec;border-radius:8px;margin:5px 0;transition:.25s}
+.eim .chk .bx{width:18px;height:18px;border:2px solid #8a96a8;border-radius:4px;display:grid;place-items:center;font-size:13px;color:#fff;flex:none;transition:.2s}
+.eim .chk.on .bx{background:#1a7f4b;border-color:#1a7f4b}
+.eim .chk.on .bx::after{content:"✓"}
+.eim .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.eim .btns{position:absolute;right:22px;bottom:16px;display:flex;gap:8px}
+.eim .b{background:#e7352c;color:#fff;border:0;border-radius:8px;padding:7px 16px;font-weight:700}
+.eim .b.g{background:#fff;color:#1b2333;border:1px solid #cfd6e2}
+.eim .bar2{height:14px;background:#dde3ec;border-radius:7px;overflow:hidden;margin:10px 0}
+.eim .bar2 div{height:100%;width:0;background:linear-gradient(90deg,#e7352c,#ff8a4c);transition:width .4s}
+.eim .log{background:#10151f;color:#b9c6d8;font-family:Consolas,monospace;font-size:11.5px;border-radius:8px;padding:8px 10px;height:120px;overflow:hidden}
+.eim .done{display:none;text-align:center;padding-top:10px}
+.eim .done.show{display:block;animation:swapin .6s}
+
+/* PowerShell mock */
+.ps{position:absolute;inset:0;background:#012456;color:#eee;font-family:Consolas,monospace;font-size:13.5px;padding:0}
+.ps .t{background:#1f1f1f;color:#ccc;font-family:"Segoe UI",sans-serif;font-size:12px;padding:6px 10px}
+.ps .o{padding:10px 14px;white-space:pre-wrap}
+.ps .y{color:#ffff66}.ps .g{color:#7CFC9A}.ps .d{color:#9fb3c8}
+
+/* board / checklist scenes */
+.cards3{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);gap:14px;padding:22px;background:radial-gradient(circle at 30% 20%,#11243f,#070d18)}
+@media(max-width:700px){.cards3{grid-template-columns:1fr;overflow:auto}}
+.pc{background:#132845;border:2px solid #2a4a72;border-radius:14px;padding:14px;color:#e6eef8;opacity:0;transform:translateY(20px) scale(.96);transition:.6s cubic-bezier(.2,.8,.2,1)}
+.pc.show{opacity:1;transform:none}
+.pc .big{font-size:30px;font-weight:900;color:#3dffa2}
+.pc b{display:block;font-size:16px;margin:4px 0}
+
+/* instructions */
+.inst{display:grid;grid-template-columns:1.25fr 1fr;gap:1.2rem;padding:1.1rem 1.4rem 1.3rem}
+@media(max-width:950px){.inst{grid-template-columns:1fr}}
+.inst h4{margin:0 0 .5rem;font-size:1.1rem;display:flex;align-items:center;gap:.5rem}
+.inst ol{margin:0;padding-left:1.35rem}
+.inst ol li{margin:.35rem 0}
+.box{border-radius:14px;padding:.9rem 1rem;margin-bottom:.8rem}
+.box.see{background:color-mix(in srgb,var(--go) 10%,var(--card));border-left:6px solid var(--go)}
+.box.warn{background:color-mix(in srgb,var(--rose) 10%,var(--card));border-left:6px solid var(--rose)}
+.box.tip{background:color-mix(in srgb,var(--amber) 10%,var(--card));border-left:6px solid var(--amber)}
+.box p{margin:.2rem 0}
+.copy{display:flex;align-items:center;gap:.5rem;background:#050b14;color:#e5edf7;border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;margin:.4rem 0;font-family:Consolas,monospace;font-size:.95rem}
+.copy span{flex:1;overflow-wrap:anywhere}
+.copy button{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.1rem .6rem;font-size:.8rem;font-weight:800;font-family:"Segoe UI",sans-serif}
+.foot{display:flex;align-items:center;gap:.7rem;padding:0 1.4rem 1.3rem;flex-wrap:wrap}
+.btn{background:var(--go);color:#04140c;border:0;border-radius:13px;padding:.6rem 1.2rem;font-weight:900;box-shadow:0 6px 20px color-mix(in srgb,var(--go) 35%,transparent)}
+:root.light .btn{color:#fff}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--line);box-shadow:none}
+.donechk{display:flex;align-items:center;gap:.5rem;font-weight:800;margin-left:auto;cursor:pointer}
+.donechk input{width:1.35rem;height:1.35rem;accent-color:var(--go)}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:100}
+footer{text-align:center;color:var(--mute);font-size:.85rem;padding:0 1rem 3rem}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}}
+</style>
+</head>
+<body>
+<div class="top">
+  <h1><span class="dot"></span>Lesson 01a · Install and configure ESP-IDF</h1>
+  <div class="tools"><button id="sm" aria-label="Smaller text">A−</button><button id="bg" aria-label="Bigger text">A+</button><button id="th" aria-label="Light or dark">◐</button></div>
+  <div class="bar" id="bar"></div>
+</div>
+
+<div class="intro">
+  <div>
+    <span class="eyebrow">GJA-1008 · Setup steps 2 and 3, in detail</span>
+    <h2>Install the extension, then <span class="grad">set it up the right way</span></h2>
+    <p class="lead">Each step plays a short animation of exactly where to click. Press <b>Play again</b> as often as you like, then do it for real. About <b>45 to 75 minutes</b>, mostly waiting for downloads.</p>
+  </div>
+  <div class="map" aria-label="Overview"><span>VS Code</span><i>→</i><span>Extension</span><i>→</i><span>Installer</span><i>→</i><span>v5.5.2</span><i>→</i><span>Check</span><i>→</i><span>COM5</span></div>
+</div>
+
+<div class="app">
+  <nav class="nav" id="nav" aria-label="Steps"></nav>
+  <main class="main">
+    <div class="panel" id="panel">
+      <div class="phead swap" id="phead"></div>
+      <div class="stagewrap">
+        <div class="stage" id="stage" aria-hidden="true"></div>
+        <div class="stagebar"><button id="replay">↻ Play again</button><span class="mocknote">Simplified mock-up. Your screens will look similar, not identical.</span></div>
+      </div>
+      <div class="inst swap" id="inst"></div>
+      <div class="foot">
+        <button class="btn ghost" id="prev">← Back</button>
+        <button class="btn" id="next">Next step →</button>
+        <label class="donechk"><input type="checkbox" id="done"> I did this step</label>
+      </div>
+    </div>
+  </main>
+</div>
+<footer>Sources: Espressif VS Code extension docs (docs.espressif.com/projects/vscode-esp-idf-extension) and ESP-IDF Installation Manager docs (docs.espressif.com/projects/idf-im-ui), checked 27 Nov 2026 against extension v2.3.0. Waveshare 4.3B examples require ESP-IDF v5.5.2.</footer>
+<canvas id="confetti"></canvas>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const store = {get(k,d){try{return JSON.parse(localStorage.getItem('esp32l1a.'+k)) ?? d}catch(e){return d}}, set(k,v){try{localStorage.setItem('esp32l1a.'+k,JSON.stringify(v))}catch(e){}}};
+
+/* text size + theme */
+let scale = store.get('scale',1); const ap=()=>document.documentElement.style.setProperty('--scale',scale); ap();
+$('#bg').onclick=()=>{scale=Math.min(1.5,+(scale+.1).toFixed(2));ap();store.set('scale',scale)};
+$('#sm').onclick=()=>{scale=Math.max(.8,+(scale-.1).toFixed(2));ap();store.set('scale',scale)};
+if(store.get('light',false)) document.documentElement.classList.add('light');
+$('#th').onclick=()=>store.set('light',document.documentElement.classList.toggle('light'));
+
+/* ---------------- mock builders ---------------- */
+const ICON = {
+  files:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.6"><path d="M14 3H6v18h12V7z"/><path d="M14 3v4h4"/></svg>',
+  search:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.6"><circle cx="10" cy="10" r="6"/><path d="M15 15l6 6"/></svg>',
+  ext:'<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ccc" stroke-width="1.6"><rect x="3" y="11" width="7" height="7"/><rect x="10" y="11" width="7" height="7"/><rect x="3" y="4" width="7" height="7"/><rect x="13.5" y="2.5" width="7" height="7" transform="rotate(12 17 6)"/></svg>',
+  esp:'<svg width="24" height="24" viewBox="0 0 24 24"><circle cx="12" cy="12" r="11" fill="#e7352c"/><path d="M7 7c6 0 10 4 10 10M7 11c4 0 6 2 6 6M7 15c1.5 0 2 .5 2 2" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round"/></svg>',
+};
+function vscode(o={}){
+  return `<div class="vs">
+    <div class="title"><div class="dots"><i></i><i></i><i></i></div>${o.title||'Visual Studio Code'}</div>
+    <div class="body">
+      <div class="act"><div class="ic on" id="aFiles">${ICON.files}</div><div class="ic" id="aSearch">${ICON.search}</div><div class="ic" id="aExt">${ICON.ext}</div><div class="ic esp ${o.esp?'show':''}" id="aEsp">${ICON.esp}</div></div>
+      <div class="side" id="side">${o.side||''}</div>
+      <div class="editor" id="editor">
+        <div class="pal" id="pal"><div class="pin" id="palIn"></div><div class="pl" id="palList"></div></div>
+        <div id="ed" style="flex:1;display:flex;flex-direction:column;min-height:0">${o.editor||'<div class="welcome">Welcome</div>'}</div>
+        <div class="term" id="term"></div>
+        <div class="toast" id="toast"></div>
+      </div>
+    </div>
+    <div class="status" id="status">${o.status||'<span>⊗ 0 ⚠ 0</span>'}</div>
+  </div>`;
+}
+function eim(inner){ return `<div class="eim"><div class="t"><span class="logo"></span>ESP-IDF Installation Manager</div><div class="c" id="ec">${inner}</div></div>`; }
+const EIMSTEPS = ['Target','IDF version','Mirrors','Tools','Path','Install'];
+const eimSteps = on => `<div class="steps">${EIMSTEPS.map((s,i)=>`<span class="${i<on?'ok':i===on?'on':''}">${i+1}. ${s}</span>`).join('')}</div>`;
+const eimBtns = (next='Next') => `<div class="btns"><button class="b g">Back</button><button class="b" id="eNext">${next}</button></div>`;
+
+/* ---------------- animation engine ---------------- */
+let token = 0;
+const stage = $('#stage');
+const sleep = ms => new Promise(r=>setTimeout(r, reduce?Math.min(ms,40):ms));
+function cursorEl(){ let c = stage.querySelector('.cursor'); if(!c){ c = document.createElement('div'); c.className='cursor';
+  c.innerHTML='<svg viewBox="0 0 24 24" width="26" height="26"><path d="M3 2l17 10-8 2-4 8z" fill="#fff" stroke="#000" stroke-width="1.5"/></svg>'; stage.appendChild(c);} return c; }
+function pos(sel){ const el = typeof sel==='string'? stage.querySelector(sel) : sel; if(!el) return null; const r = el.getBoundingClientRect(), s = stage.getBoundingClientRect(); return {x:r.left-s.left+Math.min(r.width/2, 60), y:r.top-s.top+r.height/2, el}; }
+async function run(script, my){
+  for (const a of script){
+    if (my!==token) return;
+    const [k, v, w] = a;
+    if (k==='cur'||k==='click'){ const p = pos(v); if(!p) continue; const c = cursorEl(); c.style.left=(p.x-4)+'px'; c.style.top=(p.y-2)+'px'; await sleep(950);
+      if (k==='click'){ if(my!==token) return; const r=document.createElement('div'); r.className='ripple'; r.style.left=p.x+'px'; r.style.top=p.y+'px'; stage.appendChild(r); setTimeout(()=>r.remove(),700); await sleep(250);} }
+    else if (k==='type'){ const el = stage.querySelector(v); if(!el) continue; el.textContent=''; for (const ch of w){ if(my!==token) return; el.textContent += ch; await sleep(45);} }
+    else if (k==='key'){ const h = stage.querySelector('.keyhint') || Object.assign(document.createElement('div'),{className:'keyhint'}); stage.appendChild(h); h.innerHTML=v; h.classList.add('show'); await sleep(w||1100); h.classList.remove('show'); }
+    else if (k==='add'){ stage.querySelectorAll(v).forEach(e=>e.classList.add(w)); }
+    else if (k==='rm'){ stage.querySelectorAll(v).forEach(e=>e.classList.remove(w)); }
+    else if (k==='html'){ const el = stage.querySelector(v); if(el) el.innerHTML = w; }
+    else if (k==='wait'){ await sleep(v); }
+    else if (k==='fn'){ await v(my); }
+  }
+}
+const pal = (items, sel=0) => items.map((t,i)=>`<div class="${i===sel?'sel':''}">${t}</div>`).join('');
+const termLines = async (lines, my, gap=380) => { const t = stage.querySelector('#term'); for (const l of lines){ if(my!==token) return; t.innerHTML += l+'<br>'; t.scrollTop = 1e4; await sleep(gap);} };
+
+/* ---------------- the steps ---------------- */
+const S = [];
+/* 0 */ S.push({grp:'Get ready', title:'Before you start', sub:'Five minutes of prep saves an hour of head-scratching.',
+  stage:()=>`<div class="cards3">
+    <div class="pc"><div class="big">1</div><b>Windows 10 or 11 PC</b>Logged in as yourself. <b>Do not</b> use "Run as administrator" for anything today.</div>
+    <div class="pc"><div class="big">2</div><b>VS Code installed</b>Free from code.visualstudio.com. Open it once so it finishes its own setup.</div>
+    <div class="pc"><div class="big">3</div><b>Room and time</b>Leave about 10 GB free on C:. Use steady Wi-Fi. Allow up to an hour of downloading.</div></div>`,
+  script:[['wait',200],['add','.pc:nth-child(1)','show'],['wait',500],['add','.pc:nth-child(2)','show'],['wait',500],['add','.pc:nth-child(3)','show']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Install <b>VS Code</b> from <b>code.visualstudio.com</b> if you have not already. Accept the defaults.</li>
+    <li>Open VS Code once, then leave it open.</li>
+    <li>Plug in the board (COM5) if you like. It is not needed until the last step.</li></ol></div>
+    <div><div class="box tip"><p><b>Why no administrator?</b> Espressif's installer says not to run it as admin. Admin installs put files where your normal account cannot update them later.</p></div>
+    <div class="box warn"><p><b>Old guides will confuse you.</b> Anything mentioning "Configure ESP-IDF Extension", "Express / Advanced" or "Show Examples" describes the old extension. Those were removed in 2026. This guide matches extension v2.3.</p></div></div>`});
+
+/* 1 */ S.push({grp:'Part 1 · The extension', title:'Install the ESP-IDF extension', sub:'An "extension" is an add-on that teaches VS Code about ESP32 boards.',
+  stage:()=>vscode({side:`<div class="sh">EXTENSIONS: MARKETPLACE</div><div class="search" id="srch"></div>
+     <div class="ext" id="e1"><div class="logo" style="background:#e7352c">${ICON.esp.replace('width="24" height="24"','width="30" height="30"')}</div><div><b>ESP-IDF</b><div class="pub">Espressif Systems ✓</div><div class="desc">Develop and debug applications for Espressif chips</div><button class="btnI" id="inst1">Install</button></div></div>
+     <div class="ext dim" id="e2"><div class="logo" style="background:#555">?</div><div><b>esp-idf-snippets</b><div class="pub">someone-else</div><div class="desc">Not this one</div></div></div>`}),
+  script:[['cur','#aExt'],['click','#aExt'],['add','#aExt','on'],['rm','#aFiles','on'],['add','#side','open'],['wait',600],['click','#srch'],['add','#srch','focus'],['type','#srch','ESP-IDF'],['wait',300],['add','.ext','show'],['wait',700],
+    ['add','#e1 .pub','hl'],['wait',1400],['rm','#e1 .pub','hl'],['click','#inst1'],['html','#inst1','Installing…'],['wait',1600],['html','#inst1','Installed ✓'],['fn',async()=>{stage.querySelector('#inst1').style.background='#3a3d41'}],['add','#aEsp','show'],['wait',400],['add','#aEsp','hl']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Click the <b>Extensions</b> icon on the far left (four little squares), or press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>X</kbd>.</li>
+    <li>Type <b>ESP-IDF</b> in the search box.</li>
+    <li>Pick the one named <b>ESP-IDF</b> by <b>Espressif Systems</b> (blue tick). About 1.8 million installs.</li>
+    <li>Click <b>Install</b>. It takes under a minute.</li></ol></div>
+    <div><div class="box see"><p><b>You should see:</b> a new round red <b>Espressif icon</b> appears in the left-hand bar. That is your ESP32 control panel.</p></div>
+    <div class="box tip"><p><b>Check the publisher.</b> Other add-ons have similar names. The exact ID is <code>espressif.esp-idf-extension</code>.</p></div>
+    <div class="box tip"><p>Installing the extension does <b>not</b> install the compiler yet. That is Part 2.</p></div></div>`});
+
+/* 2 */ S.push({grp:'Part 2 · The installer', title:'Open the ESP-IDF Installation Manager', sub:'The extension fetches Espressif\'s installer for you. Its name is long: ESP-IDF Installation Manager, or "EIM".',
+  stage:()=>vscode({esp:true}),
+  script:[['key','Ctrl + Shift + P',1200],['add','#pal','open'],['wait',400],['type','#palIn','>ESP-IDF: Open ESP-IDF Ins'],['html','#palList',pal(['ESP-IDF: Open ESP-IDF Installation Manager','ESP-IDF: Select Current ESP-IDF Version <span class="hint">(later)</span>'])],['wait',900],['key','Enter',800],['rm','#pal','open'],
+    ['html','#toast','<b>ESP-IDF</b><br>Downloading ESP-IDF Installation Manager…'],['add','#toast','open'],['wait',2200],['html','#toast','<b>ESP-IDF</b><br>Starting the installer…'],['wait',1300],
+    ['fn',async my=>{ if(my!==token) return; stage.innerHTML = eim(`<h4>Welcome</h4><p class="sub">Loading…</p>`); stage.querySelector('.eim').classList.add('swap'); }]],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>. A search bar drops down at the top. This is the <b>command palette</b>: every VS Code feature can be found by typing here.</li>
+    <li>Type <b>Open ESP-IDF Installation Manager</b>. You only need the first few words.</li>
+    <li>Choose <b>ESP-IDF: Open ESP-IDF Installation Manager</b> and press <kbd>Enter</kbd>.</li>
+    <li>Wait. A small box says it is downloading, then a <b>new window</b> opens: the installer.</li></ol></div>
+    <div><div class="box see"><p><b>You should see:</b> a separate window titled <b>ESP-IDF Installation Manager</b>.</p></div>
+    <div class="box tip"><p><b>Windows asks "Do you want to allow…?"</b> Say yes to the Espressif installer. If antivirus blocks it, allow it once.</p></div>
+    <div class="box warn"><p><b>Error "command 'espIdf.installManager' not found"?</b> A known rough edge in extension v2.3 on a fresh PC (no ESP-IDF yet, no folder open). Espressif has a fix lined up for v2.4. Do not fight it: use <b>Plan B, option 1</b> in the step list. It installs the very same installer directly, then you carry on from step 4.</p></div></div>`});
+
+/* 3 */ S.push({grp:'Part 2 · The installer', title:'Choose Expert Installation (important)', sub:'This is the one choice that matters most today.',
+  stage:()=>eim(`<h4>Welcome to the ESP-IDF Installation Manager</h4><p class="sub">New installation</p>
+     <div class="cards"><div class="cardx" id="cSimple"><b>Simplified Installation</b><p>Default settings, ideal for most users.</p><span class="stamp bad" style="display:none" id="st1">✗ Picks the version for you</span></div>
+     <div class="cardx" id="cExpert"><b>Expert Installation</b><p>Choose chip, version, mirror, tools and folder.</p><span class="stamp good" style="display:none" id="st2">✓ Lets you choose v5.5.2</span></div></div>`),
+  script:[['wait',400],['cur','#cSimple'],['wait',500],['fn',async()=>{stage.querySelector('#st1').style.display='inline-block'}],['add','#cSimple','no'],['wait',900],['click','#cExpert'],['add','#cExpert','pick'],['fn',async()=>{stage.querySelector('#st2').style.display='inline-block'}]],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>If it offers a <b>telemetry</b> tick box, your choice. It does not matter.</li>
+    <li>Under <b>New installation</b>, click <b>Expert Installation</b>.</li></ol>
+    <div class="box warn" style="margin-top:1rem"><p><b>Do not pick Simplified.</b> It installs the version Espressif recommends, which today is the newest (v6.1). Waveshare's examples for your 4.3B board are built and tested on <b>ESP-IDF v5.5.2</b>. Newer is not better here: a mismatch gives confusing build errors.</p></div></div>
+    <div><div class="box tip"><p><b>Plain English:</b> ESP-IDF is the toolbox. Versions change what is in the box. We match the version Waveshare used, so their demo builds first time.</p></div>
+    <div class="box tip"><p>Espressif's docs list the Expert screens as: target, version, mirrors, tools, path. The exact order or wording on your screen may differ slightly. The choices are what matter.</p></div></div>`});
+
+/* 4 */ S.push({grp:'Part 2 · The installer', title:'Target chip: ESP32-S3 only', sub:'Tell it which chip you own, so it skips tools for chips you will never use.',
+  stage:()=>eim(eimSteps(0)+`<h4>Select target chips</h4><p class="sub">Which Espressif chips will you develop for?</p>
+     <div class="chk on" id="tAll"><span class="bx"></span><b>all</b></div>
+     <div class="grid4">${['esp32','esp32s2','esp32s3','esp32c2','esp32c3','esp32c5','esp32c6','esp32h2','esp32p4'].map(c=>`<div class="chk on" data-c="${c}"><span class="bx"></span>${c}</div>`).join('')}</div>`+eimBtns()),
+  script:[['wait',400],['click','#tAll'],['rm','#tAll','on'],['rm','.grid4 .chk','on'],['wait',500],['click','[data-c="esp32s3"]'],['add','[data-c="esp32s3"]','on'],['wait',400],['click','#eNext']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Untick <b>all</b>.</li>
+    <li>Tick <b>esp32s3</b> only.</li>
+    <li>Click <b>Next</b>.</li></ol></div>
+    <div><div class="box see"><p><b>Why:</b> your board's chip is the <b>ESP32-S3</b>. Leaving "all" ticked works too, just a bigger, slower download.</p></div></div>`});
+
+/* 5 */ S.push({grp:'Part 2 · The installer', title:'Version: pick v5.5.2', sub:'The step that matters most. Take your time.',
+  stage:()=>eim(eimSteps(1)+`<h4>Select ESP-IDF version</h4><p class="sub">Select from a list of supported ESP-IDF versions</p>
+     ${['v6.1.1','v6.0.3','v5.5.6','v5.5.2','v5.4.5'].map(v=>`<div class="chk" data-v="${v}"><span class="bx"></span><b>${v}</b>${v==='v6.1.1'?' <span style="color:#5a667a">(latest)</span>':''}</div>`).join('')}`+eimBtns()),
+  script:[['wait',400],['cur','[data-v="v6.1.1"]'],['wait',500],['cur','[data-v="v5.5.6"]'],['wait',400],['click','[data-v="v5.5.2"]'],['rm','.chk','on'],['add','[data-v="v5.5.2"]','on'],['add','[data-v="v5.5.2"]','hl'],['wait',1500],['rm','[data-v="v5.5.2"]','hl'],['click','#eNext']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Look down the list for <b>v5.5.2</b>.</li>
+    <li>Tick <b>v5.5.2</b> only. Untick anything else that is ticked (often the latest is pre-ticked).</li>
+    <li>Click <b>Next</b>.</li></ol>
+    <div class="box warn" style="margin-top:1rem"><p><b>v5.5.2 not in the list?</b> Stop here and use <b>Plan B</b> (in the step list). It installs exactly v5.5.2 with one typed command. Do not substitute another version without checking with me first.</p></div></div>
+    <div><div class="box tip"><p>The numbers in this mock-up are real releases as of Nov 2026, but your list may show different ones. The only one you care about is <b>v5.5.2</b>.</p></div>
+    <div class="box tip"><p><b>Reading version numbers:</b> v5.5.2 means major 5, minor 5, fix 2. Waveshare tested this exact one.</p></div></div>`});
+
+/* 6 */ S.push({grp:'Part 2 · The installer', title:'Mirrors and tools: keep the defaults, tick IDE', sub:'Leave these alone, with one exception.',
+  stage:()=>eim(eimSteps(3)+`<h4>Download mirror</h4><div class="chk on"><span class="bx"></span>GitHub (default)</div><div class="chk"><span class="bx"></span>Espressif China mirror</div>
+     <h4 style="margin-top:14px">Features and tools</h4><div class="chk on"><span class="bx"></span>core (required)</div><div class="chk on"><span class="bx"></span>target tools for esp32s3</div><div class="chk" id="fIde"><span class="bx"></span><b>ide</b>&nbsp;· ESP-IDF IDE feature (needed for VS Code)</div>`+eimBtns()),
+  script:[['wait',500],['cur','.chk.on'],['wait',600],['click','#fIde'],['add','#fIde','on'],['add','#fIde','hl'],['wait',1400],['rm','#fIde','hl'],['click','#eNext']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li><b>Mirror:</b> keep the default (GitHub). The China mirror is only for users in mainland China.</li>
+    <li><b>Tools:</b> keep the defaults.</li>
+    <li>If you see a feature called <b>IDE</b> or <b>ESP-IDF IDE feature</b>, <b>make sure it is ticked</b>.</li>
+    <li>Click <b>Next</b>.</li></ol></div>
+    <div><div class="box warn"><p><b>Why the IDE tick matters:</b> Espressif's docs warn that Expert mode does <b>not</b> tick it automatically, and VS Code needs it. Easy to miss.</p></div></div>`});
+
+/* 7 */ S.push({grp:'Part 2 · The installer', title:'Folder: keep C:\\esp, then install', sub:'Then go and make a coffee.',
+  stage:()=>eim(eimSteps(4)+`<h4>Installation path</h4><div style="display:flex;gap:8px"><div class="chk on" style="flex:1"><span class="bx"></span><span class="mono">C:\\esp</span></div><button class="b g">Browse</button></div>
+     <div class="bar2" style="margin-top:16px"><div id="pb"></div></div><div class="log" id="lg"></div>
+     <div class="done" id="dn"><h4 style="color:#11633a">✓ Installation complete</h4><p class="sub">ESP-IDF v5.5.2 and all required tools were installed in C:\\esp</p><button class="b" id="cmp">Complete Installation</button></div>`+`<div class="btns" id="ib"><button class="b g">Back</button><button class="b" id="eGo">Start installation</button></div>`),
+  script:[['wait',400],['cur','.chk'],['wait',400],['click','#eGo'],['fn',async my=>{
+      stage.querySelector('#ib').style.display='none';
+      const stp=['Check','Prerequisites (Git, Python)','Download ESP-IDF v5.5.2','Submodules','Tools for esp32s3','Python environment','Configure','Complete'];
+      const lg=stage.querySelector('#lg'), pb=stage.querySelector('#pb');
+      for(let i=0;i<stp.length;i++){ if(my!==token) return; lg.innerHTML += `[${String(i+1).padStart(2,'0')}/08] ${stp[i]}… ok<br>`; lg.scrollTop=1e4; pb.style.width=((i+1)/stp.length*100)+'%'; await sleep(520); }
+      stage.querySelector('.bar2').style.display='none'; lg.style.display='none'; stage.querySelector('#dn').classList.add('show'); burst(); }],['cur','#cmp'],['click','#cmp']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Keep the folder <b>C:\\esp</b>. Do not put it in OneDrive, Desktop or Documents.</li>
+    <li>Click <b>Start installation</b> (or <b>Install</b>).</li>
+    <li>Leave the PC awake. It shows a progress bar and a live log. <b>30 to 60 minutes is normal.</b></li>
+    <li>On the final screen, click <b>Complete Installation</b>.</li></ol></div>
+    <div><div class="box see"><p><b>You should see:</b> a success screen naming <b>v5.5.2</b> and the folder.</p></div>
+    <div class="box tip"><p>It may install <b>Git</b> and <b>Python</b> first if your PC lacks them. That is expected.</p></div>
+    <div class="box warn"><p><b>It failed?</b> Click <b>Try again</b> first. Still failing: the installer has a <b>Logs folder</b> button. Copy the last red lines to me.</p></div></div>`});
+
+/* 8 */ S.push({grp:'Part 2 · The installer', alt:true, title:'Plan B: if the installer button errors, or v5.5.2 is missing', sub:'Two backup routes. Option 1 fixes the "espIdf.installManager not found" error.',
+  stage:()=>`<div class="ps"><div class="t">Windows PowerShell</div><div class="o" id="po"></div></div>`,
+  script:[['fn',async my=>{ const o=stage.querySelector('#po'); const L=[
+      ['','PS C:\\Users\\you> '],['y','winget install Espressif.EIM-CLI',1],['d','\nFound ESP-IDF Installation Manager CLI … Successfully installed\n'],
+      ['','\nPS C:\\Users\\you> '],['y','eim wizard -i v5.5.2 -t esp32s3',1],['d','\n? Install path: C:\\esp  (press Enter)\n? Features: [x] core  [x] ide   (Space toggles, Enter confirms)\n'],
+      ['g','Installing ESP-IDF v5.5.2 for esp32s3…\n…\nSuccessfully installed IDF v5.5.2\n']];
+      for(const [c,t,typed] of L){ if(my!==token) return; const s=document.createElement('span'); s.className=c; o.appendChild(s);
+        if(typed){ for(const ch of t){ if(my!==token) return; s.textContent+=ch; await sleep(40);} } else { s.textContent=t; await sleep(700);} } }]],
+  inst:`<div><h4>Option 1 · Get the installer app (use this if the VS Code button gave an error)</h4><ol>
+    <li>Press the <b>Windows</b> key, type <b>PowerShell</b>, open <b>Windows PowerShell</b> (not as administrator).</li>
+    <li>Paste this and press <kbd>Enter</kbd>. Answer <b>Y</b> if it asks to agree to terms:
+      <div class="copy"><span>winget install Espressif.EIM</span><button data-copy="winget install Espressif.EIM">Copy</button></div></li>
+    <li>Open the Start menu and search <b>EIM</b> or <b>ESP-IDF Installation Manager</b>. Open it.</li>
+    <li>Carry on from <b>step 4: Choose Expert Installation</b>.</li></ol>
+    <h4 style="margin-top:1.2rem">Option 2 · Install v5.5.2 by typing (if v5.5.2 was missing from the list)</h4><ol>
+    <li>Close the installer window if it is open.</li>
+    <li>Press the <b>Windows</b> key, type <b>PowerShell</b>, open <b>Windows PowerShell</b> (not as administrator).</li>
+    <li>Paste this and press <kbd>Enter</kbd>:
+      <div class="copy"><span>winget install Espressif.EIM-CLI</span><button data-copy="winget install Espressif.EIM-CLI">Copy</button></div></li>
+    <li><b>Close and reopen PowerShell</b>, then paste this:
+      <div class="copy"><span>eim wizard -i v5.5.2 -t esp32s3</span><button data-copy="eim wizard -i v5.5.2 -t esp32s3">Copy</button></div></li>
+    <li>Answer its questions: keep the path <b>C:\\esp</b>; if it lists features, make sure <b>ide</b> is ticked (<kbd>Space</kbd> ticks, <kbd>Enter</kbd> confirms).</li></ol></div>
+    <div><div class="box see"><p><b>What the parts mean:</b> <code>-i v5.5.2</code> = install this exact version. <code>-t esp32s3</code> = for your chip. Both options are from Espressif's installer docs.</p></div>
+    <div class="box tip"><p>The questions it asks may be worded differently from the mock-up. When unsure, accept the default, except the version and chip which you already gave it.</p></div>
+    <div class="box warn"><p>"winget is not recognized"? Install <b>App Installer</b> from the Microsoft Store, then try again.</p></div></div>`});
+
+/* 9 */ S.push({grp:'Part 3 · Connect and check', title:'Tell VS Code to use v5.5.2', sub:'The extension finds the install by itself. You just confirm which version to use.',
+  stage:()=>vscode({esp:true}),
+  script:[['key','Ctrl + Shift + P',1100],['add','#pal','open'],['wait',300],['type','#palIn','>ESP-IDF: Select Current'],['html','#palList',pal(['ESP-IDF: Select Current ESP-IDF Version'])],['wait',700],['key','Enter',700],
+    ['type','#palIn',''],['html','#palIn','<span style="color:#888">Select the ESP-IDF version to use</span>'],['html','#palList',pal(['ESP-IDF v5.5.2  <span class="hint">C:\\esp\\v5.5.2\\esp-idf</span>'])],['wait',900],['click','#palList div'],['rm','#pal','open'],
+    ['html','#toast','<b>ESP-IDF</b><br>Current ESP-IDF setup: v5.5.2'],['add','#toast','open']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Back in VS Code, first <b>open a folder</b>: File, Open Folder, make and choose <code>C:\\esp\\projects</code>. (The extension behaves better with a folder open.) If it offers <b>Activate Anyway</b>, click it.</li>
+    <li>Press <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd>.</li>
+    <li>Type <b>Select Current ESP-IDF Version</b> and press <kbd>Enter</kbd>.</li>
+    <li>Pick <b>v5.5.2</b> from the list.</li></ol></div>
+    <div><div class="box see"><p><b>You should see:</b> v5.5.2 in the list, with a path under <b>C:\\esp</b>. Your exact path may differ.</p></div>
+    <div class="box warn"><p><b>"command not found" again?</b> Palette, <b>Developer: Reload Window</b>, wait 20 seconds, try again. Still failing: View, Output, choose <b>Extension Host</b> in the drop-down, and send me the red lines.</p></div>
+    <div class="box warn"><p><b>List is empty?</b> Restart VS Code and try again. Still empty: the extension looks for a file called <code>eim_idf.json</code>, normally in <code>C:\\Espressif\\tools</code>. Tell me and we will point it at the right place.</p></div></div>`});
+
+/* 10 */ S.push({grp:'Part 3 · Connect and check', title:'Check it works', sub:'Two quick checks prove the toolbox is installed correctly.',
+  stage:()=>vscode({esp:true}),
+  script:[['key','Ctrl + E, then T',1300],['add','#term','open'],['wait',600],['fn',async my=>{ await termLines(['<span style="color:#7cc">ESP-IDF terminal (v5.5.2)</span>','PS C:\\esp&gt; '],my,300); }],['fn',async my=>{ const t=stage.querySelector('#term'); for(const ch of 'idf.py --version'){ if(my!==token) return; t.innerHTML+=ch; await sleep(55);} t.innerHTML+='<br>'; }],
+    ['wait',600],['fn',async my=>{ await termLines(['<span style="color:#7CFC9A;font-weight:bold">ESP-IDF v5.5.2</span>'],my); }],['wait',900],
+    ['key','Ctrl + Shift + P',1000],['add','#pal','open'],['type','#palIn','>ESP-IDF: Doctor'],['html','#palList',pal(['ESP-IDF: Doctor Command'])],['wait',700],['key','Enter',600],['rm','#pal','open'],['html','#toast','<b>ESP-IDF Doctor</b><br>Report copied to clipboard.'],['add','#toast','open']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Press <kbd>Ctrl</kbd>+<kbd>E</kbd>, let go, then press <kbd>T</kbd>. (Or palette: <b>ESP-IDF: Open ESP-IDF Terminal</b>.) A terminal opens at the bottom with the toolbox ready.</li>
+    <li>Type <code>idf.py --version</code> and press <kbd>Enter</kbd>.</li>
+    <li>Optional health check: palette, <b>ESP-IDF: Doctor Command</b>. It copies a report to your clipboard. Paste it to me if anything looks wrong.</li></ol></div>
+    <div><div class="box see"><p><b>You should see:</b> <b>ESP-IDF v5.5.2</b>. If it says v6 or something else, go back one step and pick v5.5.2.</p></div>
+    <div class="box tip"><p>Only use the <b>ESP-IDF terminal</b> for idf.py commands. A plain PowerShell window does not know where the toolbox is.</p></div></div>`});
+
+/* 11 */ S.push({grp:'Part 4 · First project', title:'Create hello_world from an example', sub:'"Show Examples" is gone. New Project does the same job.',
+  stage:()=>vscode({esp:true,title:'Visual Studio Code · New Project'}),
+  script:[['key','Ctrl + E, then N',1200],['fn',async my=>{ if(my!==token) return; stage.querySelector('#ed').innerHTML=`<div class="form"><h4>New Project · choose an example</h4><div style="color:#aaa">ESP-IDF setup: v5.5.2</div>
+      <div class="ex"><div>sample_project</div><div>template-app</div><div id="xHello">get-started / hello_world</div><div>get-started / blink</div><div>wifi / station</div><div>…</div></div>
+      <button class="bigbtn" id="useT" style="opacity:.4">Create project using template</button></div>`; }],
+    ['wait',500],['click','#xHello'],['add','#xHello','sel'],['fn',async()=>{stage.querySelector('#useT').style.opacity=1; stage.querySelector('#useT').textContent='Create project using template hello_world';}],['wait',300],['click','#useT'],
+    ['fn',async my=>{ if(my!==token) return; stage.querySelector('#ed').innerHTML=`<div class="form"><h4>New Project · settings</h4>
+      <div class="row"><span>Project name</span><div class="fld" id="fN"></div></div>
+      <div class="row"><span>Location</span><div class="fld" id="fL"></div></div>
+      <div class="row"><span>Target / board</span><div class="fld" id="fT"></div></div>
+      <div class="row"><span>Serial port</span><div class="fld" id="fP"></div></div>
+      <button class="bigbtn" id="cP">Create Project</button><button class="bigbtn" id="oP" style="display:none;background:#16825d">Open Project</button></div>`; }],
+    ['type','#fN','hello'],['type','#fL','C:\\esp\\projects'],['type','#fT','esp32s3'],['type','#fP','COM5'],['wait',300],['click','#cP'],['fn',async()=>{stage.querySelector('#oP').style.display='inline-block'}],['wait',400],['click','#oP']],
+  inst:`<div><h4>Do this</h4><ol>
+    <li>Palette: <b>ESP-IDF: New Project</b> (shortcut <kbd>Ctrl</kbd>+<kbd>E</kbd> then <kbd>N</kbd>).</li>
+    <li>If asked, pick the <b>v5.5.2</b> setup.</li>
+    <li>Find <b>get-started / hello_world</b>, then click <b>Create project using template hello_world</b>.</li>
+    <li>Fill in: name <b>hello</b>, location <b>C:\\esp\\projects</b>, target <b>esp32s3</b>, port <b>COM5</b>.</li>
+    <li>Click <b>Create Project</b>, then <b>Open Project</b>.</li></ol></div>
+    <div><div class="box see"><p><b>You should see:</b> VS Code reopen with the hello project, and a row of ESP-IDF buttons along the bottom bar.</p></div>
+    <div class="box tip"><p>If "Target / board" offers a list, pick <b>ESP32-S3</b>. If it asks about a JTAG board config, choose the one mentioning <b>ESP32-S3 chip (via builtin USB-JTAG)</b>.</p></div></div>`});
+
+/* 12 */ S.push({grp:'Part 4 · First project', title:'Set target, port, flash method. Then go!', sub:'Three settings along the bottom bar, then one button runs the whole loop.',
+  stage:()=>vscode({esp:true,title:'hello · Visual Studio Code',status:'<span id="sV">v5.5.2</span><span id="sT">esp32</span><span id="sP">COM?</span><span id="sF">⚡ UART</span><span id="sB">🔨</span><span id="sFl">⚡</span><span id="sM">🖥</span><span id="sA">Build, Flash, Monitor</span>',
+    editor:'<div style="padding:14px;font-family:Consolas,monospace;color:#9cdcfe;font-size:13px">main/hello_world_main.c<br><span style="color:#6a9955">// prints "Hello world!" then restarts after 10 seconds</span></div>'}),
+  script:[['click','#sT'],['html','#sT','esp32s3'],['add','#sT','pop'],['wait',300],['click','#sP'],['html','#sP','COM5'],['add','#sP','pop'],['wait',300],['cur','#sF'],['add','#sF','hl'],['wait',900],['rm','#sF','hl'],['click','#sA'],['add','#term','open'],
+    ['fn',async my=>{ await termLines(['Building…','[1/8] Compiling hello_world_main.c','Project build complete.','Flashing to COM5…  100 %','Flash Done ⚡','<span style="color:#7CFC9A">Hello world!</span>','This is esp32s3 chip with 2 CPU core(s), WiFi/BLE','Restarting in 10 seconds...'],my,420); }]],
+  inst:`<div><h4>Do this</h4><ol>
+    <li><b>Target:</b> click the chip name in the bottom bar (or palette <b>ESP-IDF: Set Espressif Device Target</b>) and choose <b>esp32s3</b>.</li>
+    <li><b>Port:</b> click the port item (or <kbd>Ctrl</kbd>+<kbd>E</kbd> then <kbd>P</kbd>) and choose <b>COM5</b>.</li>
+    <li><b>Flash method:</b> choose <b>UART</b> (palette <b>ESP-IDF: Select Flash Method</b>). Works over your USB cable.</li>
+    <li>Press <kbd>Ctrl</kbd>+<kbd>E</kbd> then <kbd>D</kbd>: <b>Build, Flash and Monitor</b>. The first build takes a few minutes. Later ones are quick.</li>
+    <li>Leave the monitor with <kbd>Ctrl</kbd>+<kbd>]</kbd>.</li></ol></div>
+    <div><div class="box see"><p><b>You should see:</b> "Flash Done ⚡", then <b>Hello world!</b> in the terminal. The board's screen goes dark: hello_world does not use the screen. That is correct, and Lesson 01 step 6 puts a demo back.</p></div>
+    <div class="box warn"><p><b>Monitor stays silent?</b> Open the <b>SDK Configuration Editor</b> (<kbd>Ctrl</kbd>+<kbd>E</kbd> then <kbd>G</kbd>), search <b>console output</b>, set it to <b>USB Serial/JTAG Controller</b>, then build, flash and monitor again.</p></div>
+    <div class="box tip"><p><b>Flash fails to connect?</b> Hold BOOT, tap RESET, let go of BOOT, then flash again. (Lesson 01, Chapter 10.)</p></div></div>`});
+
+/* 13 */ S.push({grp:'Finish', title:'All set. Here is what you just did.', sub:'Tick this off in Jira by telling me it worked.',
+  stage:()=>`<div class="cards3">
+    <div class="pc"><div class="big">✓</div><b>Extension</b>ESP-IDF by Espressif Systems, installed in VS Code.</div>
+    <div class="pc"><div class="big">✓</div><b>Toolbox v5.5.2</b>Installed in C:\\esp for the ESP32-S3, matched to Waveshare's 4.3B examples.</div>
+    <div class="pc"><div class="big">✓</div><b>First flash</b>hello_world built, flashed to COM5 and talking back in the monitor.</div></div>`,
+  script:[['wait',200],['add','.pc:nth-child(1)','show'],['wait',450],['add','.pc:nth-child(2)','show'],['wait',450],['add','.pc:nth-child(3)','show'],['fn',async()=>burst()]],
+  inst:`<div><h4>Next</h4><ol>
+    <li>Back to <b>Lesson 01, Chapter 8, step 6</b>: flash Waveshare's <b>4.3B</b> <code>08_lvgl_v8_demo</code>, unchanged. Use <b>ESP-IDF: Import ESP-IDF Project</b> or File, Open Folder on <code>examples\\ESP-IDF\\08_lvgl_v8_demo</code>.</li>
+    <li>Then: break it on purpose, practise the rescue, and tag <code>skeleton-v0</code>.</li>
+    <li>Tell me how it went (or paste the first red error). I will update GJA-1008.</li></ol></div>
+    <div><div class="box see"><p><b>Shortcut card</b> (all start with <kbd>Ctrl</kbd>+<kbd>E</kbd>, let go, then):</p>
+    <p><kbd>B</kbd> build · <kbd>F</kbd> flash · <kbd>M</kbd> monitor · <kbd>D</kbd> all three · <kbd>P</kbd> port · <kbd>G</kbd> settings · <kbd>T</kbd> terminal · <kbd>N</kbd> new project</p></div></div>`});
+
+/* ---------------- navigation ---------------- */
+let cur = Math.min(store.get('cur',0), S.length-1);
+const done = store.get('done',[]);
+function buildNav(){ let html='', g='';
+  S.forEach((s,i)=>{ if(s.grp!==g){ g=s.grp; html+=`<div class="grp">${g}</div>`; }
+    html+=`<button data-i="${i}" class="${i===cur?'on':''} ${done[i]?'ok':''} ${s.alt?'alt':''}"><span class="n">${done[i]?'✓':(s.alt?'B':num(i))}</span>${s.title}</button>`; });
+  $('#nav').innerHTML = html; $$('#nav button').forEach(b=>b.onclick=()=>go(+b.dataset.i));
+  $('#bar').style.width = (done.filter(Boolean).length/S.length*100)+'%'; }
+const MAIN = S.filter(s=>!s.alt).length; const num = i => S.slice(0,i+1).filter(s=>!s.alt).length;
+function stepNo(i){ return S[i].alt ? 'Plan B · only if needed' : `Step ${num(i)} of ${MAIN}`; }
+function go(i){ cur=i; store.set('cur',i); const s=S[i];
+  $('#phead').innerHTML = `<div class="stepno">${stepNo(i)}</div><h3>${s.title}</h3><p>${s.sub}</p>`;
+  $('#inst').innerHTML = s.inst;
+  ['#phead','#inst'].forEach(q=>{ const e=$(q); e.classList.remove('swap'); void e.offsetWidth; e.classList.add('swap'); });
+  $('#done').checked = !!done[i];
+  $('#prev').disabled = i===0; $('#next').textContent = i===S.length-1 ? 'Back to the start' : 'Next step →';
+  $$('#inst [data-copy]').forEach(b=>b.onclick=async()=>{ try{ await navigator.clipboard.writeText(b.dataset.copy); b.textContent='Copied ✓'; }catch(e){ b.textContent='Select and copy'; } setTimeout(()=>b.textContent='Copy',1800); });
+  buildNav(); play(); }
+function play(){ const my=++token; stage.innerHTML = S[cur].stage(); const first = stage.firstElementChild; if(first){ first.classList.add('swap'); }
+  setTimeout(()=>run(S[cur].script, my), 350); }
+$('#replay').onclick = play;
+$('#prev').onclick = ()=>{ if(cur>0) go(cur-1); };
+$('#next').onclick = ()=>{ go(cur===S.length-1 ? 0 : cur+1); window.scrollTo({top:$('#panel').offsetTop-70,behavior:reduce?'auto':'smooth'}); };
+$('#done').onchange = e=>{ done[cur]=e.target.checked; store.set('done',done); buildNav(); if(e.target.checked) burst(.5); };
+addEventListener('keydown', e=>{ if(e.target.tagName==='INPUT') return; if(e.key==='ArrowRight') $('#next').click(); if(e.key==='ArrowLeft') $('#prev').click(); });
+
+/* ---------------- confetti ---------------- */
+const cv=$('#confetti'), cx=cv.getContext('2d'); let P=[], anim=false;
+const fit=()=>{cv.width=innerWidth;cv.height=innerHeight}; fit(); addEventListener('resize',fit);
+function burst(k=1){ if(reduce) return; const cols=['#3dffa2','#5cc8ff','#ffc94a','#e7352c','#b69bff']; const x=innerWidth*.6, y=innerHeight*.35;
+  for(let i=0;i<120*k;i++){ const a=Math.random()*Math.PI*2, v=3+Math.random()*9; P.push({x,y,vx:Math.cos(a)*v,vy:Math.sin(a)*v-4,r:4+Math.random()*6,c:cols[i%5],l:80+Math.random()*50,rot:0}); }
+  if(!anim){anim=true;requestAnimationFrame(step);} }
+function step(){ cx.clearRect(0,0,cv.width,cv.height); P.forEach(p=>{p.vy+=.22;p.x+=p.vx;p.y+=p.vy;p.l--;p.rot+=.1;cx.save();cx.globalAlpha=Math.max(0,Math.min(1,p.l/40));cx.translate(p.x,p.y);cx.rotate(p.rot);cx.fillStyle=p.c;cx.fillRect(-p.r/2,-p.r/4,p.r,p.r/2);cx.restore();});
+  P=P.filter(p=>p.l>0); if(P.length) requestAnimationFrame(step); else {anim=false;cx.clearRect(0,0,cv.width,cv.height);} }
+window.burst = burst;
+
+go(cur);
+})();
+</script>
+</body>
+</html>
