@@ -262,16 +262,17 @@ footer{text-align:center;color:var(--mute);font-size:.85rem;padding:1rem 1rem 3r
     <ol class="steps">
       <li><b>Create <code>main/traffic.h</code>:</b> in VS Code's Explorer, right-click the <code>main</code> folder → <b>New File</b> → type <code>traffic.h</code>. Paste the file below. Save.</li>
       <li><b>Create <code>main/traffic.c</code></b> the same way. Paste. Save.</li>
-      <li><b>Tell the build about it:</b> open <code>main/CMakeLists.txt</code> and add the line <code>"traffic.c"</code> under <code>"main.c"</code> (shown below). Save.</li>
+      <li><b>Tell the build about it:</b> open the <code>CMakeLists.txt</code> <b>inside the <code>main</code> folder</b> (it starts with <code>idf_component_register(</code>) and add the line <code>"traffic.c"</code> under <code>"main.c"</code> (shown below). Save. <b>Careful:</b> there is a second <code>CMakeLists.txt</code> one level up in <code>radar</code>; leave that one alone.</li>
       <li>Paste the Stage 2 <code>main.c</code>, save, build, flash.</li>
       <li>The list fills with 12 flights, nearest first, the taxiing EXS3NE last as <b>GND</b>. Drag the list to scroll.</li>
       <li>Commit all four files: <code>Add traffic module and flight list</code>.</li></ol>
+    <div class="box warn"><p><b>Error "Unknown CMake command idf_component_register" at <code>CMakeLists.txt:1</code>?</b> The main-folder text went into the <b>project</b> file (<code>radar\CMakeLists.txt</code>). Fix: in Source Control, right-click <code>radar/CMakeLists.txt</code> &rarr; <b>Discard Changes</b> (it goes back to starting with <code>cmake_minimum_required</code>), then make the change in <code>radar/main/CMakeLists.txt</code> instead.</p></div>
     <div class="box warn"><p><b>Error "undefined reference to `traffic_demo'"?</b> The build didn't compile traffic.c: check step 3 (the CMakeLists line, with the quotes). This is a <b>linker</b> error, not a compile error: the promise (traffic.h) was found but not the work (traffic.c).</p></div>
     <div class="box tip"><p><b>Tested on a desktop first:</b> traffic.c has no hardware in it, so I compiled and ran it with an ordinary C compiler: altitude formatting (6,000 ft → "6,000", 6,001 → "FL060", GND) and the sort order all pass. That's the spec's "prototype on the desktop" rule.</p></div>
     <div class="files">
       <div class="fileCard"><b>main/traffic.h</b><div class="codebar"><button class="btn" data-copyfile="h">Copy</button><button class="btn ghost" data-dlfile="h">Download</button></div></div>
       <div class="fileCard"><b>main/traffic.c</b><div class="codebar"><button class="btn" data-copyfile="c">Copy</button><button class="btn ghost" data-dlfile="c">Download</button></div></div>
-      <div class="fileCard"><b>main/CMakeLists.txt</b> (whole file)<div class="codebar"><button class="btn" data-copyfile="m">Copy</button><button class="btn ghost" data-dlfile="m">Download</button></div></div>
+      <div class="fileCard"><b>main/CMakeLists.txt</b> (the one in the <i>main</i> folder; whole file)<div class="codebar"><button class="btn" data-copyfile="m">Copy</button><button class="btn ghost" data-dlfile="m">Download</button></div></div>
     </div>
     <h3 style="margin-top:1rem">traffic.h</h3><div class="code" id="fh"></div>
     <h3 style="margin-top:1rem">traffic.c</h3><div class="code" id="fc"></div>

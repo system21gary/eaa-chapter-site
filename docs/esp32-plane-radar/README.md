@@ -14,6 +14,7 @@ open it in any browser, no internet or install needed.
 | 05 Side quest: a Zulu + local desk clock (SNTP, time zones, 12/24 h, night mode) | GJA-1012 | [lesson-05-desk-clock.html](lesson-05-desk-clock.html) |
 | 06 Debug like a pro: log levels, memory report, crash and watchdog demos, core dumps, Git habits | GJA-1013 | [lesson-06-debug-like-a-pro.html](lesson-06-debug-like-a-pro.html) |
 | 07 The radar layout: four panes, Settings panel, a traffic module (traffic.c/.h), flight list and detail | GJA-1014 | [lesson-07-radar-layout.html](lesson-07-radar-layout.html) |
+| 08 Draw the radar: a PSRAM canvas, rings/ticks/compass, a 4 s sweep, frame timing | GJA-1015 | [lesson-08-draw-the-radar.html](lesson-08-draw-the-radar.html) |
 
 ## Firmware projects
 
