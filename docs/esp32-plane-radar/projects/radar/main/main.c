@@ -1,7 +1,7 @@
 /*
- * ESP32 Plane Radar · Ticket 05 (GJA-1012), stage 3: night mode, dims itself 23:00 to 06:00.
- * Builds on tickets 03 (name, Screen off, brightness in NVS) and 04 (Wi-Fi,
- * uptime task, UI queue, reconnecting with backoff).
+ * ESP32 Plane Radar · Ticket 06 (GJA-1013), stage 1: quieter logs and a memory report.
+ * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
+ * uptime task, UI queue, reconnecting) and 05 (network-time desk clock).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -13,6 +13,7 @@
 
 #include "driver/i2c.h"
 #include "esp_event.h"
+#include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_netif_sntp.h"
@@ -299,7 +300,7 @@ static lv_obj_t *wifi_label;    /* "Wi-Fi: connecting..." or "IP 192.168.1.23" *
  * Golden rule: only the LVGL task touches the screen. Other tasks (the Wi-Fi
  * event task, our counter task) put small messages in a queue instead. An LVGL
  * timer, running inside the LVGL task, empties the queue ten times a second.  */
-typedef enum { MSG_UPTIME, MSG_WIFI } ui_msg_kind_t;
+typedef enum { MSG_UPTIME, MSG_WIFI, MSG_MEM } ui_msg_kind_t;
 
 typedef struct {
     ui_msg_kind_t kind;
@@ -307,10 +308,14 @@ typedef struct {
     char          text[48];     /* MSG_WIFI                       */
     lv_color_t    color;        /* MSG_WIFI                       */
     bool          big;          /* MSG_WIFI: 48 px (IP) or 24 px  */
+    uint32_t      ram_kb;       /* MSG_MEM: free internal RAM     */
+    uint32_t      psram_kb;     /* MSG_MEM: free PSRAM            */
 } ui_msg_t;
 
 static QueueHandle_t ui_queue;
 static lv_obj_t *uptime_label;
+static lv_obj_t *mem_label;
+static TaskHandle_t uptime_handle;   /* kept so the memory report can ask about its stack */
 
 /* Post Wi-Fi news. Safe from any task: it only copies a message into the queue. */
 static void wifi_show(const char *text, lv_color_t color, bool big)
@@ -334,6 +339,35 @@ static void uptime_task(void *arg)
     }
 }
 
+/* --- Memory report -------------------------------------------------------------
+ * Two kinds of RAM: fast internal (about 300 KB, needed by Wi-Fi and DMA) and
+ * 8 MB PSRAM (screen pictures). "Lowest ever" is the number that matters: if it
+ * creeps down hour after hour, something is leaking. Stack "left" is the least
+ * free stack a task has ever had: near 0 means it is about to overflow.      */
+static void memory_report(void)
+{
+    size_t ram   = heap_caps_get_free_size(MALLOC_CAP_INTERNAL);
+    size_t ram_lo = heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL);
+    size_t ps    = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+    size_t ps_lo = heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM);
+    ESP_LOGI(TAG, "Memory: RAM %u KB free (lowest %u KB), PSRAM %u KB free (lowest %u KB)",
+             (unsigned)(ram / 1024), (unsigned)(ram_lo / 1024), (unsigned)(ps / 1024), (unsigned)(ps_lo / 1024));
+    ESP_LOGD(TAG, "Largest RAM block %u KB; uptime task stack left %u bytes",
+             (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+             uptime_handle ? (unsigned)uxTaskGetStackHighWaterMark(uptime_handle) : 0u);
+    ui_msg_t m = { .kind = MSG_MEM, .ram_kb = ram / 1024, .psram_kb = ps / 1024 };
+    xQueueSend(ui_queue, &m, 0);
+}
+
+static void memory_task(void *arg)
+{
+    vTaskDelay(pdMS_TO_TICKS(5000));          /* first report once things settle */
+    for (;;) {
+        memory_report();
+        vTaskDelay(pdMS_TO_TICKS(30000));     /* then every 30 seconds          */
+    }
+}
+
 /* Runs inside the LVGL task every 100 ms (lock already held): apply messages. */
 static void ui_queue_timer_cb(lv_timer_t *t)
 {
@@ -341,6 +375,8 @@ static void ui_queue_timer_cb(lv_timer_t *t)
     while (xQueueReceive(ui_queue, &m, 0) == pdTRUE) {
         if (m.kind == MSG_UPTIME) {
             lv_label_set_text_fmt(uptime_label, "Uptime %" PRIu32 " s", m.seconds);
+        } else if (m.kind == MSG_MEM) {
+            lv_label_set_text_fmt(mem_label, "RAM %" PRIu32 " KB  PSRAM %" PRIu32 " KB", m.ram_kb, m.psram_kb);
         } else {
             lv_label_set_text(wifi_label, m.text);
             lv_obj_set_style_text_color(wifi_label, m.color, 0);
@@ -514,6 +550,12 @@ static void build_ui(void)
     lv_obj_set_style_text_color(uptime_label, lv_palette_main(LV_PALETTE_GREY), 0);
     lv_obj_align(uptime_label, LV_ALIGN_TOP_LEFT, 24, 64);
 
+    mem_label = lv_label_create(scr);
+    lv_label_set_text(mem_label, "");
+    lv_obj_set_style_text_font(mem_label, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(mem_label, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_obj_align(mem_label, LV_ALIGN_TOP_LEFT, 24, 98);
+
     /* Brightness row along the bottom: label, slider, percentage. */
     lv_obj_t *bl = lv_label_create(scr);
     lv_label_set_text(bl, "Brightness");
@@ -571,6 +613,11 @@ static void build_ui(void)
 
 void app_main(void)
 {
+    /* Log levels per tag: Wi-Fi only speaks up for warnings; our own "radar"
+     * tag shows its DEBUG lines too (allowed by CONFIG_LOG_MAXIMUM_LEVEL_DEBUG). */
+    esp_log_level_set("wifi", ESP_LOG_WARN);
+    esp_log_level_set(TAG, ESP_LOG_DEBUG);
+
     settings_load();   /* first: read saved settings before building the screen */
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */
@@ -612,5 +659,6 @@ void app_main(void)
     ESP_LOGI(TAG, "Name screen shown, brightness %u%%", brightness);
 
     wifi_start();      /* after the screen exists, so we can show progress */
-    xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, NULL);   /* name, stack bytes, priority */
+    xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
+    xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
 }
