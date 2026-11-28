@@ -13,6 +13,7 @@ open it in any browser, no internet or install needed.
 | 04 Get online: Wi-Fi, FreeRTOS tasks, a UI message queue, reconnecting with backoff | GJA-1011 | [lesson-04-get-online.html](lesson-04-get-online.html) |
 | 05 Side quest: a Zulu + local desk clock (SNTP, time zones, 12/24 h, night mode) | GJA-1012 | [lesson-05-desk-clock.html](lesson-05-desk-clock.html) |
 | 06 Debug like a pro: log levels, memory report, crash and watchdog demos, core dumps, Git habits | GJA-1013 | [lesson-06-debug-like-a-pro.html](lesson-06-debug-like-a-pro.html) |
+| 07 The radar layout: four panes, Settings panel, a traffic module (traffic.c/.h), flight list and detail | GJA-1014 | [lesson-07-radar-layout.html](lesson-07-radar-layout.html) |
 
 ## Firmware projects
 
