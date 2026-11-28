@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 10 (GJA-1017), stage 2: type any code (ICAO or IATA) on a big on-screen keyboard.
+ * ESP32 Plane Radar · Ticket 10 (GJA-1017), stage 3: a Recent row: your last four airports, newest first.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -1102,10 +1102,34 @@ static void list_show(void)
 static lv_obj_t *picker, *pick_confirm_row, *pick_name, *centre_chip_label;
 static lv_obj_t *pick_presets, *pick_type_row, *pick_ta, *pick_msg, *pick_kb;
 static const airport_t *pick_pending;              /* chosen, not yet confirmed */
+#define RECENT_MAX 4
+static const airport_t *recent[RECENT_MAX];         /* newest first (in RAM; ticket 18 saves it) */
+static lv_obj_t *pick_recent_row, *pick_recent;
+
+/* Put 'a' at the front of the Recent list, without duplicates. */
+static void recent_add(const airport_t *a)
+{
+    size_t i = 0;
+    while (i < RECENT_MAX - 1 && recent[i] != NULL && recent[i] != a) i++;   /* where 'a' was, or the end */
+    for (; i > 0; i--) recent[i] = recent[i - 1];                            /* shuffle the others down */
+    recent[0] = a;
+}
+
+static void pick_chip(lv_obj_t *parent, const airport_t *a);  /* declared: defined below */
+
+static void recent_show(void)
+{
+    lv_obj_clean(pick_recent);
+    size_t n = 0;
+    for (size_t i = 0; i < RECENT_MAX && recent[i]; i++, n++) pick_chip(pick_recent, recent[i]);
+    if (n) lv_obj_clear_flag(pick_recent_row, LV_OBJ_FLAG_HIDDEN);
+    else   lv_obj_add_flag(pick_recent_row, LV_OBJ_FLAG_HIDDEN);
+}
 
 /* Move the whole radar to a new centre. */
 static void centre_set(const airport_t *a)
 {
+    if (centre && centre != a) recent_add(centre);         /* where we were goes to Recent */
     centre = a;
     traffic_compute_geometry(traffic, traffic_n, a->lat, a->lon);   /* new distances */
     traffic_sort(traffic, traffic_n);
@@ -1133,6 +1157,7 @@ static void pick_open_cb(lv_event_t *e)
     pick_pending = NULL;
     lv_obj_add_flag(pick_confirm_row, LV_OBJ_FLAG_HIDDEN);
     lv_label_set_text(pick_msg, "");
+    recent_show();
     lv_obj_clear_flag(picker, LV_OBJ_FLAG_HIDDEN);
 }
 /* Typing mode: hide the preset buttons, show the code box and the keyboard. */
@@ -1140,6 +1165,7 @@ static void pick_typing(bool on)
 {
     if (on) {
         lv_obj_add_flag(pick_presets, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(pick_recent_row, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(pick_kb, LV_OBJ_FLAG_HIDDEN);
         lv_obj_clear_flag(pick_type_row, LV_OBJ_FLAG_HIDDEN);
         lv_textarea_set_text(pick_ta, "");
@@ -1149,6 +1175,7 @@ static void pick_typing(bool on)
         lv_obj_clear_flag(pick_presets, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(pick_kb, LV_OBJ_FLAG_HIDDEN);
         lv_obj_add_flag(pick_type_row, LV_OBJ_FLAG_HIDDEN);
+        recent_show();
     }
 }
 
@@ -1229,6 +1256,12 @@ static void build_picker(void)
     pick_presets = flex_row(picker);
     for (size_t i = 0; i < airport_preset_count(); i++) pick_chip(pick_presets, airport_preset(i));
     button(pick_presets, "Type a code", 200, 52, pick_type_cb, NULL);
+
+    pick_recent_row = flex_row(picker);                     /* "Recent" + up to 4 buttons */
+    text(pick_recent_row, "Recent", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    pick_recent = flex_row(pick_recent_row);
+    lv_obj_set_width(pick_recent, 560);
+    lv_obj_add_flag(pick_recent_row, LV_OBJ_FLAG_HIDDEN);
 
     pick_type_row = flex_row(picker);                       /* the code box + a hint */
     pick_ta = lv_textarea_create(pick_type_row);
