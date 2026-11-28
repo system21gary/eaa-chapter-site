@@ -2,6 +2,7 @@ idf_component_register(
     SRCS
         "main.c"
         "traffic.c"
+        "geo.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."

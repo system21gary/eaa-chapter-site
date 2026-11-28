@@ -1,8 +1,9 @@
 /*
- * ESP32 Plane Radar · Ticket 08 (GJA-1015), stage 3: sweep on/off (remembered), paused while the screen is off.
+ * ESP32 Plane Radar · Ticket 09 (GJA-1016), stage 1: distances and bearings worked out from lat/lon (geo.c).
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
- * report, Debug panel, crash reports) and 07 (layout, traffic module, list).
+ * report, Debug panel, crash reports), 07 (layout, traffic module, list) and
+ * 08 (radar canvas and sweep).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -335,6 +336,11 @@ static lv_obj_t *range_btn_label;
 #define RADAR_CX   240
 #define RADAR_CY   240
 #define RADAR_R    230                    /* outer ring: d = 460, as the spec says */
+
+/* The radar's centre: Birmingham (OurAirports). Ticket 18 makes this choosable. */
+#define CENTRE_NAME "EGBB"
+#define CENTRE_LAT  52.453899
+#define CENTRE_LON  (-1.748030)
 static lv_obj_t *radar_canvas;
 static lv_color_t *radar_buf;
 
@@ -402,7 +408,7 @@ static void radar_draw_background(void)
     lv_point_t v[2] = { { RADAR_CX, RADAR_CY - 8 }, { RADAR_CX, RADAR_CY + 8 } };
     lv_canvas_draw_line(radar_canvas, h, 2, &cross);
     lv_canvas_draw_line(radar_canvas, v, 2, &cross);
-    lv_canvas_draw_text(radar_canvas, RADAR_CX + 10, RADAR_CY + 4, 80, &lbl, "EGBB");
+    lv_canvas_draw_text(radar_canvas, RADAR_CX + 10, RADAR_CY + 4, 80, &lbl, CENTRE_NAME);
 
     lv_obj_invalidate(radar_canvas);                        /* tell LVGL to repaint it */
     ESP_LOGI(TAG, "Radar background drawn for %u nm in %" PRId64 " ms",
@@ -1098,7 +1104,11 @@ void app_main(void)
 
     settings_load();   /* first: read saved settings before building the screen */
     traffic_n = traffic_demo(traffic, TRAFFIC_MAX);  /* fake traffic until ticket 12 */
+    traffic_compute_geometry(traffic, traffic_n, CENTRE_LAT, CENTRE_LON);   /* lat/lon -> nm, bearing */
     traffic_sort(traffic, traffic_n);                /* flying first, nearest first  */
+    for (size_t i = 0; i < traffic_n; i++) {
+        ESP_LOGD(TAG, "%-8s %5.1f nm bearing %03u", traffic[i].callsign, traffic[i].dist_nm, traffic[i].bearing_deg);
+    }
     crash_report_check();                            /* any crash since last time? */
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */

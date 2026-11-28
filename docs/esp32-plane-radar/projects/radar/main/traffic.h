@@ -1,6 +1,6 @@
 /*
  * ESP32 Plane Radar · traffic.h: the aircraft table and its helpers.
- * Ticket 07 (GJA-1014). One table for every data source (ADS-B now, OGN later),
+ * Tickets 07-09 (GJA-1014..1016). One table for every data source (ADS-B now, OGN later),
  * as the spec asks. For now it is filled with fake "DEMO" traffic around EGBB.
  */
 #pragma once
@@ -26,12 +26,19 @@ typedef struct {
     uint16_t gs_kt;         /* ground speed, knots                         */
     uint16_t track_deg;     /* track over the ground, degrees true         */
     int16_t  vrate_fpm;     /* climb (+) or descent (-), feet per minute   */
-    float    dist_nm;       /* from the radar centre (ticket 09 computes)  */
-    uint16_t bearing_deg;   /* from the radar centre (ticket 09 computes)  */
+    float    dist_nm;       /* from the radar centre (traffic_compute_geometry) */
+    uint16_t bearing_deg;   /* from the radar centre, degrees true              */
+    char     squawk[5];     /* transponder code, e.g. "7000"; "" if unknown     */
 } aircraft_t;
 
 /* Fill 'out' with the demo traffic; returns how many aircraft. */
 size_t traffic_demo(aircraft_t *out, size_t max);
+
+/* Work out every aircraft's distance and bearing from the radar centre. */
+void traffic_compute_geometry(aircraft_t *list, size_t n, double centre_lat, double centre_lon);
+
+/* Squawking 7500 (hijack), 7600 (radio failure) or 7700 (emergency)? */
+bool traffic_is_emergency(const aircraft_t *a);
 
 /* Sort like the spec: flying first, then nearest first. */
 void traffic_sort(aircraft_t *list, size_t n);
