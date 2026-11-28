@@ -1,10 +1,10 @@
 /*
- * ESP32 Plane Radar · Ticket 12 (GJA-1019), stage 3: honest status: data age, STALE, credit, fetch now on change.
+ * ESP32 Plane Radar · Ticket 13 (GJA-1020), stage 2: one sweep object that redraws only the box it moved through.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
- * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar) and
- * 10 (airport picker).
+ * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar),
+ * 10 (airport picker) and 12 (live ADS-B from adsb.fi).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -423,30 +423,44 @@ static void radar_draw_background(void)
 
 /* --- The sweep ---------------------------------------------------------------------
  * One bright beam and a tail of fainter lines behind it, turning once every
- * 4 seconds. Lines are separate LVGL objects on top of the canvas, so the
- * background is never redrawn; LVGL only repaints the strip the lines cover.
- * 12.5 frames a second is plenty for a sweep (the spec says 10-15).          */
+ * 4 seconds. 12.5 frames a second is plenty for a sweep (the spec says 10-15).
+ *
+ * Ticket 13: the 13 lines are now drawn by ONE object that paints them itself
+ * (a draw event), and each frame we tell LVGL exactly which box changed: the
+ * centre plus every line's far end, before and after the move. Before, each
+ * line was its own lv_line object, and an lv_line's area always starts at its
+ * top-left corner (0, 0 here) and reaches its furthest point. So every frame
+ * LVGL repainted from the screen's corner out to the lines: about 115,000
+ * pixels, nearly the whole radar. Now it is about 39,000.                  */
 #define SWEEP_PERIOD_MS 4000
 #define SWEEP_FRAME_MS    80
 #define SWEEP_TAIL        12                 /* fading lines behind the beam */
 #define SWEEP_TAIL_STEP 2.5f                 /* degrees between them        */
+#define SWEEP_STEP_DEG  (360.0f * SWEEP_FRAME_MS / SWEEP_PERIOD_MS)   /* 7.2 per frame */
 #define FRAME_BUDGET_MS   70
 
-static lv_obj_t *sweep_line[SWEEP_TAIL + 1];
-static lv_point_t sweep_pts[SWEEP_TAIL + 1][2];   /* lv_line keeps a pointer: must stay alive */
+static lv_obj_t *sweep_obj;                  /* one transparent 480 x 480 object */
 static float sweep_deg;
 static uint32_t frames;
 static int64_t frame_us_total, frame_us_max, stats_since;
 static lv_timer_t *sweep_timer;
 
+/* Ticket 13: LVGL tells us after every refresh how many pixels it redrew.
+ * Time per frame mostly follows this number, so it says where time goes. */
+static uint64_t refr_px;
+
+static void refr_monitor_cb(lv_disp_drv_t *drv, uint32_t ms, uint32_t px)
+{
+    refr_px += px;                               /* add up; the report divides by frames */
+}
+
 /* Run the sweep only when it is switched on AND someone can see it. */
 static void sweep_update_running(void)
 {
     bool run = sweep_on && !screen_dark && sweep_timer;
-    for (int i = 0; i <= SWEEP_TAIL; i++) {
-        if (sweep_line[i] == NULL) continue;
-        if (run) lv_obj_clear_flag(sweep_line[i], LV_OBJ_FLAG_HIDDEN);
-        else     lv_obj_add_flag(sweep_line[i], LV_OBJ_FLAG_HIDDEN);
+    if (sweep_obj) {
+        if (run) lv_obj_clear_flag(sweep_obj, LV_OBJ_FLAG_HIDDEN);
+        else     lv_obj_add_flag(sweep_obj, LV_OBJ_FLAG_HIDDEN);
     }
     if (sweep_timer) {
         if (run) lv_timer_resume(sweep_timer);
@@ -455,32 +469,67 @@ static void sweep_update_running(void)
     stats_since = esp_timer_get_time();          /* fresh statistics after a change */
     frames = 0;
     frame_us_total = frame_us_max = 0;
+    refr_px = 0;
+}
+
+/* Grow box 'a' to hold the whole sweep at angle 'deg': its lines start at the
+ * centre (already in the box) and end at these points.                    */
+static void sweep_box_add(float deg, lv_area_t *a)
+{
+    for (int i = 0; i <= SWEEP_TAIL; i++) {
+        lv_point_t p;
+        radar_point(RADAR_R - 2, deg - i * SWEEP_TAIL_STEP, &p);
+        a->x1 = LV_MIN(a->x1, p.x);
+        a->y1 = LV_MIN(a->y1, p.y);
+        a->x2 = LV_MAX(a->x2, p.x);
+        a->y2 = LV_MAX(a->y2, p.y);
+    }
+}
+
+/* LVGL calls this when it repaints any part of the sweep object. It draws all
+ * 13 lines; LVGL clips them to the part being repainted. The radar sits at
+ * the screen's top-left, so radar pixels and screen pixels are the same.  */
+static void sweep_draw_cb(lv_event_t *e)
+{
+    lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.color = lv_palette_lighten(LV_PALETTE_GREEN, 2);
+    lv_point_t c = { RADAR_CX, RADAR_CY };
+    for (int i = SWEEP_TAIL; i >= 0; i--) {     /* faintest first, so the beam ends on top */
+        lv_point_t p;
+        radar_point(RADAR_R - 2, sweep_deg - i * SWEEP_TAIL_STEP, &p);
+        d.width = (i == 0) ? 3 : 2;
+        d.opa = (lv_opa_t)(220 - i * 200 / SWEEP_TAIL);   /* fades out */
+        lv_draw_line(ctx, &d, &c, &p);
+    }
 }
 
 static void sweep_create(void)
 {
-    for (int i = 0; i <= SWEEP_TAIL; i++) {
-        lv_obj_t *l = lv_line_create(lv_scr_act());
-        lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE);
-        lv_obj_set_style_line_color(l, lv_palette_lighten(LV_PALETTE_GREEN, 2), 0);
-        lv_obj_set_style_line_width(l, i == 0 ? 3 : 2, 0);
-        lv_obj_set_style_line_opa(l, (lv_opa_t)(220 - i * 200 / SWEEP_TAIL), 0);   /* fades out */
-        sweep_line[i] = l;
-    }
+    sweep_obj = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(sweep_obj);                 /* no background, no border */
+    lv_obj_set_pos(sweep_obj, 0, 0);
+    lv_obj_set_size(sweep_obj, RADAR_SIZE, RADAR_SIZE);
+    lv_obj_clear_flag(sweep_obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(sweep_obj, sweep_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
     stats_since = esp_timer_get_time();
 }
 
-/* Runs in the LVGL task every 80 ms: move the lines, draw at once, time it. */
+/* Runs in the LVGL task every 80 ms: move the sweep, repaint just the box it
+ * moved through, draw at once, time it.                                   */
 static void sweep_timer_cb(lv_timer_t *t)
 {
     int64_t t0 = esp_timer_get_time();
-    sweep_deg = fmodf(sweep_deg + 360.0f * SWEEP_FRAME_MS / SWEEP_PERIOD_MS, 360.0f);
-    for (int i = 0; i <= SWEEP_TAIL; i++) {
-        sweep_pts[i][0].x = RADAR_CX;
-        sweep_pts[i][0].y = RADAR_CY;
-        radar_point(RADAR_R - 2, sweep_deg - i * SWEEP_TAIL_STEP, &sweep_pts[i][1]);
-        lv_line_set_points(sweep_line[i], sweep_pts[i], 2);
-    }
+    lv_area_t box = { RADAR_CX, RADAR_CY, RADAR_CX, RADAR_CY };
+    sweep_box_add(sweep_deg, &box);                     /* where it was ...        */
+    sweep_deg = fmodf(sweep_deg + SWEEP_STEP_DEG, 360.0f);
+    sweep_box_add(sweep_deg, &box);                     /* ... and where it is now */
+    box.x1 -= 3;                                        /* the lines' width        */
+    box.y1 -= 3;
+    box.x2 += 3;
+    box.y2 += 3;
+    lv_obj_invalidate_area(sweep_obj, &box);            /* repaint only this box   */
     lv_refr_now(NULL);                         /* draw this frame now, so we can time it */
     int64_t us = esp_timer_get_time() - t0;
 
@@ -490,13 +539,14 @@ static void sweep_timer_cb(lv_timer_t *t)
     if (t0 - stats_since >= 5000000) {         /* report every 5 seconds */
         float secs = (t0 - stats_since) / 1e6f;
         int64_t avg_ms = frame_us_total / frames / 1000;
-        ESP_LOGI(TAG, "Radar: %.1f fps, frame %" PRId64 " ms average, %" PRId64 " ms worst",
-                 frames / secs, avg_ms, frame_us_max / 1000);
+        ESP_LOGI(TAG, "Radar: %.1f fps, frame %" PRId64 " ms average, %" PRId64 " ms worst, %u k pixels a frame",
+                 frames / secs, avg_ms, frame_us_max / 1000, (unsigned)(refr_px / frames / 1000));
         if (avg_ms > FRAME_BUDGET_MS) {
             ESP_LOGW(TAG, "Radar frames over the %d ms budget: the screen may feel sluggish", FRAME_BUDGET_MS);
         }
         frames = 0;
         frame_us_total = frame_us_max = 0;
+        refr_px = 0;
         stats_since = t0;
     }
 }
@@ -1426,6 +1476,7 @@ static void build_ui(void)
 
     sweep_create();                                     /* on top of the canvas */
     sweep_timer = lv_timer_create(sweep_timer_cb, SWEEP_FRAME_MS, NULL);
+    lv_disp_get_default()->driver->monitor_cb = refr_monitor_cb;   /* count redrawn pixels */
     sweep_update_running();                             /* saved choice: on or off */
     blips_create();                                     /* aircraft, on top of the sweep */
 
