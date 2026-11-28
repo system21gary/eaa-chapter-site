@@ -1,10 +1,10 @@
 /*
- * ESP32 Plane Radar · Ticket 13 (GJA-1020), stage 4: fading 3-minute trails; crowded labels take turns.
+ * ESP32 Plane Radar · Ticket 14 (GJA-1021), stage 2: routes from hexdb.io in the detail pane.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
  * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar),
- * 10 (airport picker) and 12 (live ADS-B from adsb.fi).
+ * 10 (airport picker), 12 (live ADS-B from adsb.fi) and 13 (smooth motion).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -37,6 +37,7 @@
 #include "adsb.h"                    /* our own module: live traffic from adsb.fi */
 #include "airports.h"                /* our own module: airports to centre on */
 #include "geo.h"                     /* our own module: positions, distances */
+#include "routes.h"                  /* our own module: routes from hexdb.io */
 #include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
 
@@ -1475,7 +1476,7 @@ static void wifi_start(void)
  * follows, like a shared display attribute.                                  */
 static lv_style_t style_row, style_cell;
 static lv_obj_t *list_rows, *count_label;
-static lv_obj_t *d_call, *d_reg, *d_alt, *d_speed, *d_where, *d_hint;   /* detail pane lines */
+static lv_obj_t *d_call, *d_reg, *d_alt, *d_speed, *d_route, *d_where, *d_hint;   /* detail pane lines */
 
 static void list_styles_init(void)
 {
@@ -1515,11 +1516,24 @@ static lv_obj_t *list_row(lv_obj_t *parent)
     return row;
 }
 
+/* Ticket 14: what do we know about this flight's route? Honest by design:
+ * ROUTE_KNOWN only when hexdb.io has a route AND it fits where the aircraft
+ * actually is (route_fits). Demo and privacy-blocked aircraft are never
+ * looked up.                                                              */
+typedef enum { ROUTE_UNKNOWN, ROUTE_ASKING, ROUTE_KNOWN } route_state_t;
+
+static route_state_t route_state(const aircraft_t *a, route_t *r)
+{
+    if (fix_us == 0 || a->blocked || !route_callsign_ok(a->callsign)) return ROUTE_UNKNOWN;
+    if (!routes_get(a->callsign, r)) return ROUTE_ASKING;
+    return route_fits(r, a->lat, a->lon) ? ROUTE_KNOWN : ROUTE_UNKNOWN;
+}
+
 /* Fill the detail pane from the selected aircraft. */
 static void detail_show(void)
 {
     bool none = selected < 0 || (size_t)selected >= traffic_n;
-    lv_obj_t *lines[] = { d_call, d_reg, d_alt, d_speed, d_where };
+    lv_obj_t *lines[] = { d_call, d_reg, d_alt, d_speed, d_route, d_where };
     for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
         if (none) lv_obj_add_flag(lines[i], LV_OBJ_FLAG_HIDDEN);
         else      lv_obj_clear_flag(lines[i], LV_OBJ_FLAG_HIDDEN);
@@ -1535,6 +1549,15 @@ static void detail_show(void)
     if (a->on_ground) lv_label_set_text(d_alt, alt);
     else              lv_label_set_text_fmt(d_alt, "%s %+d", alt, a->vrate_fpm);   /* e.g. 4,500 +1800 */
     lv_label_set_text_fmt(d_speed, "GS %u kt", a->gs_kt);
+    route_t r;
+    switch (route_state(a, &r)) {          /* "Route unknown" is 164 px: too wide here */
+    case ROUTE_KNOWN:                      /* "BHX - AGP": airport codes passengers know */
+        lv_label_set_text_fmt(d_route, "%s - %s", r.from.iata[0] ? r.from.iata : r.from.icao,
+                              r.to.iata[0] ? r.to.iata : r.to.icao);
+        break;
+    case ROUTE_ASKING:  lv_label_set_text(d_route, "Route ...");  break;
+    default:            lv_label_set_text(d_route, "Route ?");    break;
+    }
     lv_label_set_text_fmt(d_where, "%.1f nm %03u", a->dist_nm, a->bearing_deg);   /* distance, bearing */
 }
 
@@ -1552,6 +1575,9 @@ static void select_aircraft(int idx)
         lv_obj_scroll_to_view(lv_obj_get_child(list_rows, selected), LV_ANIM_ON);
     }
     blips_highlight();
+    if (selected >= 0 && fix_us != 0 && !traffic[selected].blocked) {
+        routes_want(traffic[selected].callsign, true);   /* tapped: look it up next */
+    }
     ESP_LOGI(TAG, "Selected: %s", selected >= 0 ? traffic[selected].callsign : "none");
     detail_show();
 }
@@ -1846,6 +1872,11 @@ static void adsb_where(double *lat, double *lon, unsigned *range_nm)
 /* Runs in the LVGL task: take a batch from the queue (if any). */
 static void adsb_timer_cb(lv_timer_t *t)
 {
+    static uint32_t routes_seen;                     /* a route lookup finished? */
+    if (routes_version() != routes_seen) {
+        routes_seen = routes_version();
+        detail_show();                               /* it may be the selected one's */
+    }
     adsb_batch_t *b;
     if (xQueueReceive(adsb_queue, &b, 0) != pdTRUE) {
         data_status_show();                          /* keep the age ticking */
@@ -1876,6 +1907,9 @@ static void adsb_timer_cb(lv_timer_t *t)
     blips_highlight();
     detail_show();
     data_status_show();
+    for (size_t i = 0; i < traffic_n; i++) {         /* ticket 14: routes for everyone shown */
+        if (!traffic[i].blocked) routes_want(traffic[i].callsign, false);   /* known ones cost nothing */
+    }
 }
 
 /* Settings > Debug opens the Debug panel (defined above, ticket 06). */
@@ -1929,6 +1963,7 @@ static void build_ui(void)
     d_reg   = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     d_alt   = text(detail, "", FONT_PANE, lv_color_white());
     d_speed = text(detail, "", FONT_PANE, lv_color_white());
+    d_route = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_LIGHT_BLUE));
     d_where = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     d_hint  = text(detail, "Tap a\nflight", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
 
@@ -2082,6 +2117,7 @@ void app_main(void)
 
     wifi_start();      /* after the screen exists, so we can show progress */
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
+    routes_start(net_events, NET_ONLINE);                         /* so does this one */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
-    xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL); 
+    xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
 }

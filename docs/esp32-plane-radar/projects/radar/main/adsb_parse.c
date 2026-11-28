@@ -87,6 +87,7 @@ int adsb_parse(const char *json, size_t len, aircraft_t *out, size_t max, adsb_s
          * when its callsign IS the registration ("N12345").              */
         ac->blocked = ((int)num(a, "dbFlags", 0) & (DBFLAG_PIA | DBFLAG_LADD)) != 0;
         ac->pos_age_s = (float)num(a, "seen_pos", 0);      /* seconds; ticket 13 uses it */
+        copy_str(ac->desc, sizeof(ac->desc), a, "desc");    /* "BOEING 737-800"; ticket 14 */
         if (ac->blocked) {
             st.blocked++;
             copy_text(ac->reg, sizeof(ac->reg), "Blocked");
