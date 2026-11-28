@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 04 (GJA-1011), stage 1: join Wi-Fi, show the IP address.
+ * ESP32 Plane Radar · Ticket 04 (GJA-1011), stage 2: a second task and a queue into the screen.
  * Builds on ticket 03 (name, Screen off, brightness remembered in NVS).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
@@ -14,6 +14,9 @@
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "esp_lv_adapter.h"
@@ -139,15 +142,57 @@ static lv_obj_t *full_screen_layer(lv_obj_t *parent)
  * which Git ignores, so your password never reaches GitHub.                  */
 static lv_obj_t *wifi_label;    /* "Wi-Fi: connecting..." or "IP 192.168.1.23" */
 
-/* Show Wi-Fi news on screen. Called from ESP-IDF's event task, NOT the LVGL
- * task, so we must take the LVGL lock first (ticket 03, idea 3).             */
+/* --- One queue into the screen ----------------------------------------------
+ * Golden rule: only the LVGL task touches the screen. Other tasks (the Wi-Fi
+ * event task, our counter task) put small messages in a queue instead. An LVGL
+ * timer, running inside the LVGL task, empties the queue ten times a second.  */
+typedef enum { MSG_UPTIME, MSG_WIFI } ui_msg_kind_t;
+
+typedef struct {
+    ui_msg_kind_t kind;
+    uint32_t      seconds;      /* MSG_UPTIME                     */
+    char          text[48];     /* MSG_WIFI                       */
+    lv_color_t    color;        /* MSG_WIFI                       */
+    bool          big;          /* MSG_WIFI: 48 px (IP) or 24 px  */
+} ui_msg_t;
+
+static QueueHandle_t ui_queue;
+static lv_obj_t *uptime_label;
+
+/* Post Wi-Fi news. Safe from any task: it only copies a message into the queue. */
 static void wifi_show(const char *text, lv_color_t color, bool big)
 {
-    if (esp_lv_adapter_lock(-1) == ESP_OK) {
-        lv_label_set_text(wifi_label, text);
-        lv_obj_set_style_text_color(wifi_label, color, 0);
-        lv_obj_set_style_text_font(wifi_label, big ? &lv_font_montserrat_48 : &lv_font_montserrat_24, 0);
-        esp_lv_adapter_unlock();
+    ui_msg_t m = { .kind = MSG_WIFI, .color = color, .big = big };
+    strlcpy(m.text, text, sizeof(m.text));
+    if (xQueueSend(ui_queue, &m, 0) != pdTRUE) {
+        ESP_LOGW(TAG, "UI queue full, dropped: %s", text);
+    }
+}
+
+/* A second, independent task: counts seconds and posts them. It never waits
+ * for the screen, and the screen never waits for it.                        */
+static void uptime_task(void *arg)
+{
+    uint32_t seconds = 0;
+    for (;;) {
+        vTaskDelay(pdMS_TO_TICKS(1000));     /* sleep politely; other tasks run */
+        ui_msg_t m = { .kind = MSG_UPTIME, .seconds = ++seconds };
+        xQueueSend(ui_queue, &m, 0);         /* 0 = never block if full        */
+    }
+}
+
+/* Runs inside the LVGL task every 100 ms (lock already held): apply messages. */
+static void ui_queue_timer_cb(lv_timer_t *t)
+{
+    ui_msg_t m;
+    while (xQueueReceive(ui_queue, &m, 0) == pdTRUE) {
+        if (m.kind == MSG_UPTIME) {
+            lv_label_set_text_fmt(uptime_label, "Uptime %" PRIu32 " s", m.seconds);
+        } else {
+            lv_label_set_text(wifi_label, m.text);
+            lv_obj_set_style_text_color(wifi_label, m.color, 0);
+            lv_obj_set_style_text_font(wifi_label, m.big ? &lv_font_montserrat_48 : &lv_font_montserrat_24, 0);
+        }
     }
 }
 
@@ -236,6 +281,12 @@ static void build_ui(void)
     lv_obj_set_style_text_color(boots, lv_palette_main(LV_PALETTE_GREY), 0);
     lv_obj_align(boots, LV_ALIGN_TOP_LEFT, 24, 30);
 
+    uptime_label = lv_label_create(scr);
+    lv_label_set_text(uptime_label, "Uptime 0 s");
+    lv_obj_set_style_text_font(uptime_label, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(uptime_label, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_obj_align(uptime_label, LV_ALIGN_TOP_LEFT, 24, 64);
+
     /* Brightness row along the bottom: label, slider, percentage. */
     lv_obj_t *bl = lv_label_create(scr);
     lv_label_set_text(bl, "Brightness");
@@ -276,11 +327,15 @@ static void build_ui(void)
     lv_obj_add_event_cb(wake_catcher, wake_cb, LV_EVENT_CLICKED, NULL);
 
     apply_brightness(brightness);
+
+    lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
 }
 
 void app_main(void)
 {
     settings_load();   /* first: read saved settings before building the screen */
+    ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */
+    assert(ui_queue != NULL);
 
     /* Display and touch start-up: unchanged from Waveshare's demo. */
     const esp_lv_adapter_rotation_t rotation = ESP_LV_ADAPTER_ROTATE_0;
@@ -318,4 +373,5 @@ void app_main(void)
     ESP_LOGI(TAG, "Name screen shown, brightness %u%%", brightness);
 
     wifi_start();      /* after the screen exists, so we can show progress */
+    xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, NULL);   /* name, stack bytes, priority */
 }
