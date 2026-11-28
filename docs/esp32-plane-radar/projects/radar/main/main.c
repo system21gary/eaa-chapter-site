@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 15 (GJA-1022), stage 2: arrivals and departures, inferred (in the monitor).
+ * ESP32 Plane Radar · Ticket 15 (GJA-1022), stage 3: a Movements tab: arriving now, and the last 8 events.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -1477,6 +1477,7 @@ static void wifi_start(void)
  * follows, like a shared display attribute.                                  */
 static lv_style_t style_row, style_cell;
 static lv_obj_t *list_rows, *count_label;
+static lv_obj_t *tab_flights, *tab_moves, *flights_view, *moves_view;   /* ticket 15 */
 static lv_obj_t *d_call, *d_reg, *d_alt, *d_speed, *d_route, *d_where, *d_hint;   /* detail pane lines */
 static lv_obj_t *d_desc, *d_from, *d_to;         /* page 2: full type, from, to */
 static bool detail_page2;                        /* tap the pane to switch pages */
@@ -1517,6 +1518,96 @@ static lv_obj_t *list_row(lv_obj_t *parent)
     lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
     lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     return row;
+}
+
+/* --- Movements tab (ticket 15) ----------------------------------------------------
+ * The adsb task runs the state machine (movements.c) and sends the board
+ * with every batch; this only shows it. Arriving on top (soonest first),
+ * then the last 8 events, newest first, two lines each.                   */
+static mv_arriving_t mv_arr[MV_ARRIVING_MAX];
+static mv_event_t mv_ev[MV_LOG_MAX];
+static size_t mv_arr_n, mv_ev_n;
+static bool mv_live, mv_clock;            /* live data yet? network clock set? */
+
+static lv_obj_t *moves_text(lv_obj_t *parent, const char *t, lv_color_t color)
+{
+    lv_obj_t *l = text(parent, t, FONT_PANE, color);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);     /* too long: ends in "..." */
+    return l;
+}
+
+static void moves_show(void)
+{
+    if (moves_view == NULL || lv_obj_has_flag(moves_view, LV_OBJ_FLAG_HIDDEN)) return;
+    lv_obj_clean(moves_view);
+    lv_color_t grey = lv_palette_main(LV_PALETTE_GREY), blue = lv_palette_main(LV_PALETTE_LIGHT_BLUE);
+    if (!mv_live)  { moves_text(moves_view, "Live data only", grey);               return; }
+    if (!mv_clock) { moves_text(moves_view, "Waiting for the network clock", grey); return; }
+
+    moves_text(moves_view, "Arriving", grey);
+    if (mv_arr_n == 0) moves_text(moves_view, "  none right now", grey);
+    for (size_t i = 0; i < mv_arr_n; i++) {
+        const mv_arriving_t *r = &mv_arr[i];
+        lv_obj_t *row = list_row(moves_view);
+        char what[16], eta[24];
+        if (r->likely)        snprintf(what, sizeof(what), "Likely");
+        else                  snprintf(what, sizeof(what), "from %s", r->from);
+        if (r->eta_min < 0)   snprintf(eta, sizeof(eta), "-");
+        else if (r->eta_min < 1) snprintf(eta, sizeof(eta), "now");
+        else                  snprintf(eta, sizeof(eta), "%d min", r->eta_min);   /* an estimate */
+        cell(row, r->callsign, 104, LV_TEXT_ALIGN_LEFT, lv_color_white());
+        cell(row, what, 112, LV_TEXT_ALIGN_LEFT, r->likely ? lv_palette_main(LV_PALETTE_AMBER) : blue);
+        cell(row, eta, 64, LV_TEXT_ALIGN_RIGHT, grey);
+    }
+
+    moves_text(moves_view, "Movements", grey);
+    if (mv_ev_n == 0) moves_text(moves_view, "  none yet", grey);
+    for (size_t i = 0; i < mv_ev_n; i++) {
+        const mv_event_t *e = &mv_ev[i];
+        struct tm z, l;
+        gmtime_r(&e->when, &z);
+        localtime_r(&e->when, &l);
+        char line[96];
+        snprintf(line, sizeof(line), "%02d:%02dZ %02d:%02d %s%s %s", z.tm_hour, z.tm_min, l.tm_hour, l.tm_min,
+                 e->arrival ? "ARR" : "DEP", e->inferred ? "~" : "", e->callsign);
+        moves_text(moves_view, line, e->arrival ? lv_palette_main(LV_PALETTE_GREEN) : lv_palette_main(LV_PALETTE_CYAN));
+        snprintf(line, sizeof(line), "  %s %s%s%s", e->tail, e->type,
+                 e->other_end[0] ? (e->arrival ? " from " : " to ") : "", e->other_end);
+        moves_text(moves_view, line, grey);
+    }
+}
+
+/* Tabs: Flights (the list) or Movements. */
+static void tabs_show(bool moves)
+{
+    lv_obj_set_style_bg_opa(tab_flights, moves ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
+    lv_obj_set_style_bg_opa(tab_moves, moves ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    if (moves) {
+        lv_obj_add_flag(flights_view, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(moves_view, LV_OBJ_FLAG_HIDDEN);
+        moves_show();
+    } else {
+        lv_obj_add_flag(moves_view, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(flights_view, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+static void tab_flights_cb(lv_event_t *e) { tabs_show(false); }
+static void tab_moves_cb(lv_event_t *e)   { tabs_show(true); }
+
+static lv_obj_t *tab(lv_obj_t *parent, const char *t, int x, lv_event_cb_t cb)
+{
+    lv_obj_t *b = lv_obj_create(parent);
+    lv_obj_remove_style_all(b);
+    lv_obj_set_size(b, 142, 32);
+    lv_obj_set_pos(b, x, 0);
+    lv_obj_set_style_radius(b, 6, 0);
+    lv_obj_set_style_bg_color(b, lv_palette_darken(LV_PALETTE_BLUE, 3), 0);
+    lv_obj_add_flag(b, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = text(b, t, FONT_PANE, lv_color_white());
+    lv_obj_center(l);
+    return b;
 }
 
 /* Ticket 14: what do we know about this flight's route? Honest by design:
@@ -1930,6 +2021,14 @@ static void adsb_timer_cb(lv_timer_t *t)
 
     memcpy(traffic, b->ac, b->n * sizeof(aircraft_t));
     traffic_n = b->n;
+
+    mv_live = true;                                  /* ticket 15: the Movements board */
+    mv_clock = b->movements_ready;
+    mv_arr_n = b->n_arriving;
+    mv_ev_n = b->n_events;
+    memcpy(mv_arr, b->arriving, mv_arr_n * sizeof(mv_arriving_t));
+    memcpy(mv_ev, b->events, mv_ev_n * sizeof(mv_event_t));
+    moves_show();                                    /* only redraws if that tab is showing */
     free(b);                                         /* we own it now: free it */
     /* The centre may have changed since the fetch began: measure from the current one. */
     traffic_compute_geometry(traffic, traffic_n, centre->lat, centre->lon);
@@ -1979,17 +2078,31 @@ static void build_ui(void)
     sweep_update_running();                             /* saved choice: on or off */
     blips_create();                                     /* aircraft, on top of the sweep */
 
-    /* ---- Flight list, right top: a header row, then rows that scroll ---- */
+    /* ---- Right top: two tabs. Flights (a header row, then rows that
+     * scroll) or Movements (ticket 15). ---- */
     list_styles_init();
     lv_obj_t *list = pane(488, 0, 312, 300);
-    lv_obj_t *head = list_row(list);
+    tab_flights = tab(list, "Flights", 0, tab_flights_cb);
+    tab_moves   = tab(list, "Movements", 152, tab_moves_cb);
+    flights_view = lv_obj_create(list);
+    lv_obj_remove_style_all(flights_view);
+    lv_obj_set_size(flights_view, LV_PCT(100), 244);
+    lv_obj_set_pos(flights_view, 0, 38);
+    lv_obj_clear_flag(flights_view, LV_OBJ_FLAG_SCROLLABLE);
+    moves_view = lv_obj_create(list);
+    lv_obj_remove_style_all(moves_view);
+    lv_obj_set_size(moves_view, LV_PCT(100), 244);
+    lv_obj_set_pos(moves_view, 0, 38);
+    lv_obj_set_flex_flow(moves_view, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(moves_view, LV_DIR_VER);           /* drag to scroll */
+    lv_obj_t *head = list_row(flights_view);
     cell(head, "Flight", 104, LV_TEXT_ALIGN_LEFT, lv_palette_main(LV_PALETTE_GREY));
     cell(head, "Alt", 76, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
     cell(head, "", 24, LV_TEXT_ALIGN_CENTER, lv_palette_main(LV_PALETTE_GREY));
     cell(head, "nm", 56, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
-    list_rows = lv_obj_create(list);
+    list_rows = lv_obj_create(flights_view);
     lv_obj_remove_style_all(list_rows);
-    lv_obj_set_size(list_rows, LV_PCT(100), 248);      /* about 8 rows visible; drag to scroll */
+    lv_obj_set_size(list_rows, LV_PCT(100), 210);      /* about 6 rows visible; drag to scroll */
     lv_obj_align(list_rows, LV_ALIGN_TOP_LEFT, 0, 34);
     lv_obj_set_flex_flow(list_rows, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list_rows, LV_DIR_VER);
@@ -2035,6 +2148,7 @@ static void build_ui(void)
     gear_btn = button(row, LV_SYMBOL_SETTINGS, 48, 44, settings_open_cb, NULL);
     show_range();
     list_show();                                           /* fill the list (needs count_label) */
+    tabs_show(false);                                      /* Flights first */
     detail_show();                                         /* "Tap a flight" until you do */
 
     /* ---- Settings panel (hidden): tickets 03-06 live here now ---- */
