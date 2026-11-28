@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 17 (GJA-1024), stage 3: choose the source (ADS-B, OGN, Both); OGN status in Settings.
+ * ESP32 Plane Radar · Ticket 17 (GJA-1024), stage 4: glider icons, finer OGN altitude colours, 5 and 15 nm ranges.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -75,7 +75,7 @@ static lv_obj_t *wake_catcher;  /* full-screen tap target while screen off */
 static uint8_t brightness = 100; /* 20..100 percent                       */
 static uint8_t zone_idx;         /* which time zone, saved as "tz"       */
 static uint8_t clock_12h;        /* 1 = 12-hour clock, saved as "h12"    */
-static uint8_t range_idx = 1;    /* index into RANGES_NM, saved as "range" */
+static uint8_t range_idx = 3;    /* index into RANGES_NM (25 nm), saved as "rng" */
 static uint8_t sweep_on = 1;     /* 1 = sweep turning, saved as "sweep"   */
 static uint8_t source = ADSB_SOURCE_BOTH;   /* ticket 17: saved as "src"     */
 
@@ -117,7 +117,12 @@ static void settings_load(void)
     }
     nvs_get_u8(h, "tz", &zone_idx);             /* missing on first boot: stays 0 (UK) */
     nvs_get_u8(h, "h12", &clock_12h);           /* missing on first boot: 24-hour      */
-    nvs_get_u8(h, "range", &range_idx);         /* missing on first boot: 25 nm        */
+    if (nvs_get_u8(h, "rng", &range_idx) != ESP_OK) {    /* ticket 17: new list of ranges */
+        uint8_t old;                                     /* saved before it? translate once */
+        static const uint8_t OLD_TO_NEW[] = { 1, 3, 4, 5 };   /* 10, 25, 50, 100 nm */
+        if (nvs_get_u8(h, "range", &old) == ESP_OK && old < 4) range_idx = OLD_TO_NEW[old];
+        nvs_set_u8(h, "rng", range_idx);
+    }
     nvs_get_u8(h, "sweep", &sweep_on);          /* missing on first boot: sweep on     */
     nvs_get_u8(h, "src", &source);              /* missing on first boot: Both         */
     nvs_get_u32(h, "boots", &boot_count);       /* missing on first boot: stays 0 */
@@ -332,8 +337,9 @@ static lv_obj_t *text(lv_obj_t *parent, const char *t, const lv_font_t *font, lv
     return l;
 }
 
-/* Range: 10 / 25 / 50 / 100 nm, saved in NVS as "range". */
-static const uint8_t RANGES_NM[] = { 10, 25, 50, 100 };
+/* Range: 5 / 10 / 15 / 25 / 50 / 100 nm (5 and 15 since ticket 17, for
+ * gliders), saved in NVS as "rng".                                       */
+static const uint8_t RANGES_NM[] = { 5, 10, 15, 25, 50, 100 };
 #define RANGE_COUNT (sizeof(RANGES_NM) / sizeof(RANGES_NM[0]))
 static lv_obj_t *range_btn_label;
 
@@ -587,14 +593,14 @@ static int selected = -1;                       /* index into traffic[], -1 = no
 #define DR_MAX_S 15                               /* never guess further ahead than STALE */
 typedef struct {
     lv_obj_t  *box, *icon, *label, *dot;
-    lv_point_t pts[4];                            /* triangle, closed: lv_line keeps a pointer */
+    lv_point_t pts[5];                            /* the icon's outline: lv_line keeps a pointer */
     char       hex[7];                            /* which aircraft it shows; "" = free */
     int        ac;                                /* where that aircraft is in traffic[]; -1 = none */
     /* What is on the screen now, so that only changes are made: */
     bool       shown, fresh, inside, flip, sel;
     lv_coord_t x, y;
     float      brg;                               /* its bearing on screen, for the glow */
-    int        track;
+    int        track, cat;                        /* track and category drawn (ticket 17) */
     uint32_t   col;
     char       text[sizeof(traffic[0].callsign)];
     uint8_t    glow;                              /* 0 bright, 1 fading, 2 dim */
@@ -607,11 +613,21 @@ static blip_t blips[TRAFFIC_MAX];
 static lv_obj_t *radar_layer;
 static int64_t fix_us;              /* when the current positions arrived; 0 = demo (no gliding) */
 
-/* Colour by altitude (the spec, from mianos/adsb-monitor). Emergencies win. */
+/* Colour by altitude (the spec, from mianos/adsb-monitor). Emergencies win.
+ * Ticket 17: OGN traffic (gliders, mostly below 8,000 ft) gets finer bands,
+ * and grey when it isn't moving (parked at the airfield).                */
 static lv_color_t altitude_color(const aircraft_t *a)
 {
     if (traffic_is_emergency(a)) return lv_palette_main(LV_PALETTE_RED);
     if (a->on_ground)            return lv_palette_main(LV_PALETTE_GREY);
+    if (a->source == AC_SOURCE_OGN) {
+        if (a->gs_kt < 5)        return lv_palette_main(LV_PALETTE_GREY);
+        if (a->alt_ft < 1500)    return lv_palette_main(LV_PALETTE_ORANGE);
+        if (a->alt_ft < 3000)    return lv_palette_main(LV_PALETTE_YELLOW);
+        if (a->alt_ft < 5000)    return lv_palette_main(LV_PALETTE_GREEN);
+        if (a->alt_ft < 8000)    return lv_palette_main(LV_PALETTE_BLUE);
+        return lv_palette_main(LV_PALETTE_PURPLE);
+    }
     if (a->alt_ft < 2000)        return lv_palette_main(LV_PALETTE_ORANGE);
     if (a->alt_ft < 10000)       return lv_palette_main(LV_PALETTE_YELLOW);
     if (a->alt_ft < 20000)       return lv_palette_main(LV_PALETTE_GREEN);
@@ -619,9 +635,21 @@ static lv_color_t altitude_color(const aircraft_t *a)
     return lv_palette_main(LV_PALETTE_PURPLE);
 }
 
-/* A triangle: nose 11 px ahead along the track, tail corners 9 px back. */
-static void icon_points(lv_point_t *p, float track_deg)
+/* The icon's outline; returns how many points. Powered: a triangle, nose
+ * 11 px ahead along the track, tail corners 9 px back. Ticket 17, gliders
+ * (category 1): long straight wings across the track, and a fuselage.   */
+static int icon_points(lv_point_t *p, float track_deg, int category)
 {
+    float t = track_deg * (float)M_PI / 180.0f;
+    float fx = sinf(t), fy = -cosf(t);             /* forward, on screen */
+    if (category == 1) {
+        const float pts[5][2] = { { 0, -12 }, { 0, 12 }, { 0, 0 }, { 6, 0 }, { -10, 0 } };   /* {forward, right} */
+        for (int i = 0; i < 5; i++) {               /* wing tip, wing tip, centre, nose, tail */
+            p[i].x = BLIP_C + (lv_coord_t)lroundf(pts[i][0] * fx - pts[i][1] * fy);
+            p[i].y = BLIP_C + (lv_coord_t)lroundf(pts[i][0] * fy + pts[i][1] * fx);
+        }
+        return 5;
+    }
     const float ang[3] = { track_deg, track_deg + 145.0f, track_deg - 145.0f };
     const int   len[3] = { 11, 9, 9 };
     for (int i = 0; i < 3; i++) {
@@ -630,6 +658,7 @@ static void icon_points(lv_point_t *p, float track_deg)
         p[i].y = BLIP_C - (lv_coord_t)lroundf(len[i] * cosf(r));
     }
     p[3] = p[0];                                   /* close the outline */
+    return 4;
 }
 
 static void select_aircraft(int idx);          /* declared here, defined further down */
@@ -909,10 +938,11 @@ static void blip_show(int s, int64_t now)
     blip_label_state(b);
     if (inside) {
         lv_color_t col = altitude_color(a);
-        if (b->fresh || a->track_deg != b->track) {
-            icon_points(b->pts, a->track_deg);
-            lv_line_set_points(b->icon, b->pts, 4);
+        if (b->fresh || a->track_deg != b->track || a->category != b->cat) {
+            int np = icon_points(b->pts, a->track_deg, a->category);
+            lv_line_set_points(b->icon, b->pts, np);
             b->track = a->track_deg;
+            b->cat = a->category;
         }
         if (b->fresh || lv_color_to32(col) != b->col) {
             lv_obj_set_style_line_color(b->icon, col, 0);
@@ -1129,7 +1159,7 @@ static void range_btn_cb(lv_event_t *e)           /* tap: next range, remember i
 {
     range_idx = (range_idx + 1) % RANGE_COUNT;
     show_range();
-    settings_save_u8("range", range_idx);
+    settings_save_u8("rng", range_idx);
 }
 
 /* Settings panel: everything from tickets 03-06 that isn't the radar. */
@@ -2103,7 +2133,7 @@ static void build_ui(void)
     lv_obj_t *scr = lv_scr_act();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
-    if (range_idx >= RANGE_COUNT) range_idx = 1;
+    if (range_idx >= RANGE_COUNT) range_idx = 3;
 
     /* ---- Radar, left 480 x 480: a canvas whose pixels live in PSRAM ---- */
     radar_buf = heap_caps_malloc(LV_CANVAS_BUF_SIZE_TRUE_COLOR(RADAR_SIZE, RADAR_SIZE), MALLOC_CAP_SPIRAM);
