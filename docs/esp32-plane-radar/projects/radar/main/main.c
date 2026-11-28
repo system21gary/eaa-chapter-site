@@ -1,7 +1,8 @@
 /*
- * ESP32 Plane Radar · Ticket 06 (GJA-1013), stage 3: crash reports that survive a reboot (core dump).
+ * ESP32 Plane Radar · Ticket 07 (GJA-1014), stage 1: the radar screen layout (four panes + Settings).
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
- * uptime task, UI queue, reconnecting) and 05 (network-time desk clock).
+ * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
+ * report, Debug panel, crash reports).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -62,6 +63,7 @@ static lv_obj_t *wake_catcher;  /* full-screen tap target while screen off */
 static uint8_t brightness = 100; /* 20..100 percent                       */
 static uint8_t zone_idx;         /* which time zone, saved as "tz"       */
 static uint8_t clock_12h;        /* 1 = 12-hour clock, saved as "h12"    */
+static uint8_t range_idx = 1;    /* index into RANGES_NM, saved as "range" */
 
 /* How dark the sheet is. Separate from 'brightness' so night mode can dim
  * the screen without forgetting your daytime setting.                       */
@@ -101,6 +103,7 @@ static void settings_load(void)
     }
     nvs_get_u8(h, "tz", &zone_idx);             /* missing on first boot: stays 0 (UK) */
     nvs_get_u8(h, "h12", &clock_12h);           /* missing on first boot: 24-hour      */
+    nvs_get_u8(h, "range", &range_idx);         /* missing on first boot: 25 nm        */
     nvs_get_u32(h, "boots", &boot_count);       /* missing on first boot: stays 0 */
     boot_count++;
     nvs_set_u32(h, "boots", boot_count);
@@ -241,7 +244,7 @@ static void clock_timer_cb(lv_timer_t *t)
 
     if (now < 1700000000) {                 /* before Nov 2023: not set yet */
         lv_label_set_text(local_label, "--:--:--");
-        lv_label_set_text(zulu_label, "--:--:--Z");
+        lv_label_set_text(zulu_label, "--:--Z");
         lv_label_set_text(date_label, "Waiting for network time...");
         return;
     }
@@ -249,9 +252,9 @@ static void clock_timer_cb(lv_timer_t *t)
     localtime_r(&now, &lt);
     gmtime_r(&now, &ut);
     char buf[40];
-    strftime(buf, sizeof(buf), clock_12h ? "%I:%M:%S %p" : "%H:%M:%S", &lt);
+    strftime(buf, sizeof(buf), clock_12h ? "%I:%M %p" : "%H:%M:%S", &lt);  /* fits the status pane */
     lv_label_set_text(local_label, buf);               /* Zulu stays 24-hour, as pilots use it */
-    strftime(buf, sizeof(buf), "%H:%M:%SZ", &ut);
+    strftime(buf, sizeof(buf), "%H:%MZ", &ut);
     lv_label_set_text(zulu_label, buf);
     strftime(buf, sizeof(buf), "%a %d %b %Y   %Z", &lt);  /* e.g. Sat 28 Nov 2026   GMT */
     lv_label_set_text(date_label, buf);
@@ -270,26 +273,93 @@ static void clock_timer_cb(lv_timer_t *t)
     }
 }
 
-/* A 24 px grey caption at the left edge, level with a clock line. Fixed
- * position, so a wider 12-hour time ("02:32:07 PM") never runs into it. */
-static void caption_at(int y, const char *text)
+/* --- Screen layout (spec Part 5.1, 800 x 480 landscape) ----------------------
+ *   Radar  x 0..480,   y 0..480   circle d=460 centred (240,240), corners black
+ *   List   x 488..800, y 0..300
+ *   Detail x 488..644, y 308..480
+ *   Status x 652..800, y 308..480                                            */
+#define FONT_PANE  (&lv_font_montserrat_20)    /* 20 px: small panes, still >= 18 px */
+#define FONT_BIG   (&lv_font_montserrat_24)
+#define C_PANE     lv_color_hex(0x0b1220)
+#define C_EDGE     lv_color_hex(0x25405f)
+#define C_RADAR    lv_color_hex(0x1f8f5c)
+
+/* A pane: a plain box at an exact position, with a thin border, no scrolling. */
+static lv_obj_t *pane(int x, int y, int w, int h)
 {
-    lv_obj_t *c = lv_label_create(lv_scr_act());
-    lv_label_set_text(c, text);
-    lv_obj_set_style_text_font(c, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(c, lv_palette_main(LV_PALETTE_GREY), 0);
-    lv_obj_align(c, LV_ALIGN_LEFT_MID, 60, y + 4);
+    lv_obj_t *p = lv_obj_create(lv_scr_act());
+    lv_obj_set_pos(p, x, y);
+    lv_obj_set_size(p, w, h);
+    lv_obj_set_style_bg_color(p, C_PANE, 0);
+    lv_obj_set_style_border_color(p, C_EDGE, 0);
+    lv_obj_set_style_border_width(p, 1, 0);
+    lv_obj_set_style_radius(p, 6, 0);
+    lv_obj_set_style_pad_all(p, 8, 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    return p;
 }
 
-/* A big, centred clock line. */
-static lv_obj_t *clock_line(int y, lv_color_t color)
+/* A label with font and colour in one call. */
+static lv_obj_t *text(lv_obj_t *parent, const char *t, const lv_font_t *font, lv_color_t color)
 {
-    lv_obj_t *l = lv_label_create(lv_scr_act());
-    lv_label_set_text(l, "--:--:--");
-    lv_obj_set_style_text_font(l, &lv_font_montserrat_48, 0);
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, t);
+    lv_obj_set_style_text_font(l, font, 0);
     lv_obj_set_style_text_color(l, color, 0);
-    lv_obj_align(l, LV_ALIGN_CENTER, 0, y);
     return l;
+}
+
+/* A ring on the radar: a circle with only a border. */
+static void radar_ring(lv_obj_t *parent, int diameter, lv_opa_t opa)
+{
+    lv_obj_t *r = lv_obj_create(parent);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, diameter, diameter);
+    lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_border_color(r, C_RADAR, 0);
+    lv_obj_set_style_border_width(r, 2, 0);
+    lv_obj_set_style_border_opa(r, opa, 0);
+    lv_obj_center(r);
+}
+
+/* Range: 10 / 25 / 50 / 100 nm, saved in NVS as "range". */
+static const uint8_t RANGES_NM[] = { 10, 25, 50, 100 };
+#define RANGE_COUNT (sizeof(RANGES_NM) / sizeof(RANGES_NM[0]))
+static lv_obj_t *range_btn_label, *range_ring_label;
+
+static void show_range(void)
+{
+    lv_label_set_text_fmt(range_btn_label, "%u nm", RANGES_NM[range_idx]);
+    lv_label_set_text_fmt(range_ring_label, "%u nm", RANGES_NM[range_idx]);
+}
+
+static void range_btn_cb(lv_event_t *e)           /* tap: next range, remember it */
+{
+    range_idx = (range_idx + 1) % RANGE_COUNT;
+    show_range();
+    settings_save_u8("range", range_idx);
+}
+
+/* Settings panel: everything from tickets 03-06 that isn't the radar. */
+static lv_obj_t *settings_panel, *gear_btn, *h12_btn_label;
+static void settings_open_cb(lv_event_t *e)  { lv_obj_clear_flag(settings_panel, LV_OBJ_FLAG_HIDDEN); }
+static void settings_close_cb(lv_event_t *e) { lv_obj_add_flag(settings_panel, LV_OBJ_FLAG_HIDDEN); }
+static void h12_btn_cb(lv_event_t *e)
+{
+    local_time_tapped_cb(e);
+    lv_label_set_text(h12_btn_label, clock_12h ? "12 h" : "24 h");
+}
+
+/* A button with a text label, in a flex row or column. */
+static lv_obj_t *button(lv_obj_t *parent, const char *t, int w, int h, lv_event_cb_t cb, lv_obj_t **label_out)
+{
+    lv_obj_t *b = lv_btn_create(parent);
+    lv_obj_set_size(b, w, h);
+    lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *l = text(b, t, FONT_PANE, lv_color_white());
+    lv_obj_center(l);
+    if (label_out) *label_out = l;
+    return b;
 }
 
 /* --- Wi-Fi ------------------------------------------------------------------
@@ -437,13 +507,13 @@ static void crash_label_tapped_cb(lv_event_t *e)   /* tap to clear the report */
     esp_err_t err = esp_core_dump_image_erase();
     ESP_LOGI(TAG, "Crash report cleared (%s)", esp_err_to_name(err));
     lv_obj_add_flag(crash_label, LV_OBJ_FLAG_HIDDEN);
+    if (gear_btn) lv_obj_remove_local_style_prop(gear_btn, LV_STYLE_BG_COLOR, 0);  /* gear back to normal */
 }
 
 static void debug_crash_cb(lv_event_t *e) { xTaskCreate(crasher_task, "crasher", 3072, NULL, 5, NULL); }
 static void debug_hang_cb(lv_event_t *e)  { xTaskCreatePinnedToCore(hog_task, "hog", 3072, NULL, 5, NULL, 0); }
 static void debug_mem_cb(lv_event_t *e)   { memory_report(); }
 static void debug_close_cb(lv_event_t *e) { lv_obj_add_flag(debug_panel, LV_OBJ_FLAG_HIDDEN); }
-static void name_long_pressed_cb(lv_event_t *e) { lv_obj_clear_flag(debug_panel, LV_OBJ_FLAG_HIDDEN); }
 
 static void debug_button(lv_obj_t *parent, const char *text, lv_color_t color, lv_event_cb_t cb)
 {
@@ -595,141 +665,121 @@ static void wifi_start(void)
 }
 
 /* Build the screen. Runs once, with the LVGL lock held. */
+/* Settings > Debug opens the Debug panel (defined above, ticket 06). */
+static void debug_open_cb(lv_event_t *e) { lv_obj_clear_flag(debug_panel, LV_OBJ_FLAG_HIDDEN); }
+
 static void build_ui(void)
 {
     lv_obj_t *scr = lv_scr_act();
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    if (range_idx >= RANGE_COUNT) range_idx = 1;
 
-    /* Name and title move to the top, smaller: the clock is the hero now. */
-    lv_obj_t *name = lv_label_create(scr);
-    lv_label_set_text(name, "Gary Jones");
-    lv_obj_set_style_text_font(name, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(name, lv_color_white(), 0);
-    lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 28);
-    lv_obj_add_flag(name, LV_OBJ_FLAG_CLICKABLE);                 /* long-press: Debug panel */
-    lv_obj_add_event_cb(name, name_long_pressed_cb, LV_EVENT_LONG_PRESSED, NULL);
+    /* ---- Radar pane, left 480 x 480: a placeholder until ticket 08 draws it ---- */
+    lv_obj_t *radar = lv_obj_create(scr);
+    lv_obj_remove_style_all(radar);                       /* pure black, no border */
+    lv_obj_set_pos(radar, 0, 0);
+    lv_obj_set_size(radar, 480, 480);
+    radar_ring(radar, 460, LV_OPA_COVER);                 /* outer edge = the range */
+    radar_ring(radar, 307, LV_OPA_60);                    /* 2/3 range */
+    radar_ring(radar, 153, LV_OPA_60);                    /* 1/3 range */
+    lv_obj_t *north = text(radar, "N", FONT_BIG, C_RADAR);
+    lv_obj_align(north, LV_ALIGN_TOP_MID, 0, 14);
+    lv_obj_t *centre = text(radar, "EGBB", FONT_PANE, lv_palette_main(LV_PALETTE_GREEN));
+    lv_obj_center(centre);
+    range_ring_label = text(radar, "", FONT_PANE, C_RADAR);
+    lv_obj_align(range_ring_label, LV_ALIGN_CENTER, 150, -165);   /* near the outer ring, top right */
 
-    lv_obj_t *sub = lv_label_create(scr);
-    lv_label_set_text(sub, "ESP32 Plane Radar");
-    lv_obj_set_style_text_font(sub, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(sub, lv_palette_main(LV_PALETTE_GREEN), 0);
-    lv_obj_align_to(sub, name, LV_ALIGN_OUT_BOTTOM_MID, 0, 6);
+    /* ---- Flight list, right top ---- */
+    lv_obj_t *list = pane(488, 0, 312, 300);
+    lv_obj_t *lt = text(list, "Flights", FONT_BIG, lv_color_white());
+    lv_obj_align(lt, LV_ALIGN_TOP_LEFT, 0, 0);
+    lv_obj_t *lp = text(list, "Fake traffic arrives in stage 2", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    lv_obj_align(lp, LV_ALIGN_TOP_LEFT, 0, 40);
 
-    /* The clock: local time in white, Zulu (UTC) in amber, then the date. */
-    local_label = clock_line(-55, lv_color_white());
-    caption_at(-55, "Local");
-    lv_obj_add_flag(local_label, LV_OBJ_FLAG_CLICKABLE);
+    /* ---- Detail pane ---- */
+    lv_obj_t *detail = pane(488, 308, 156, 172);
+    lv_obj_t *dt = text(detail, "Tap a\nflight", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    lv_obj_center(dt);
+
+    /* ---- Status pane: clocks, count, range and settings buttons ---- */
+    lv_obj_t *status = pane(652, 308, 148, 172);
+    lv_obj_set_flex_flow(status, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(status, 4, 0);
+    local_label = text(status, "--:--:--", FONT_BIG, lv_color_white());
+    lv_obj_add_flag(local_label, LV_OBJ_FLAG_CLICKABLE);   /* tap: 12 / 24 h */
     lv_obj_add_event_cb(local_label, local_time_tapped_cb, LV_EVENT_CLICKED, NULL);
-    zulu_label = clock_line(10, lv_palette_main(LV_PALETTE_AMBER));
-    caption_at(10, "Zulu");
+    zulu_label = text(status, "--:--Z", FONT_BIG, lv_palette_main(LV_PALETTE_AMBER));
+    text(status, "No data yet", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    lv_obj_t *row = lv_obj_create(status);                 /* two buttons side by side */
+    lv_obj_remove_style_all(row);
+    lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(row, 8, 0);
+    button(row, "", 76, 44, range_btn_cb, &range_btn_label);
+    gear_btn = button(row, LV_SYMBOL_SETTINGS, 48, 44, settings_open_cb, NULL);
+    show_range();
 
-    date_label = lv_label_create(scr);
-    lv_label_set_text(date_label, "");
-    lv_obj_set_style_text_font(date_label, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(date_label, lv_palette_main(LV_PALETTE_GREY), 0);
-    lv_obj_set_width(date_label, 760);
-    lv_obj_set_style_text_align(date_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(date_label, LV_ALIGN_CENTER, 0, 65);
+    /* ---- Settings panel (hidden): tickets 03-06 live here now ---- */
+    settings_panel = lv_obj_create(scr);
+    lv_obj_set_size(settings_panel, 620, 440);
+    lv_obj_center(settings_panel);
+    lv_obj_set_style_bg_color(settings_panel, lv_color_hex(0x1b2333), 0);
+    lv_obj_set_flex_flow(settings_panel, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(settings_panel, 10, 0);
+    text(settings_panel, "Settings", FONT_BIG, lv_color_white());
 
-    /* "Night" badge under the Screen off button, hidden by day. */
-    night_label = lv_label_create(scr);
-    lv_label_set_text(night_label, "Night mode");
-    lv_obj_set_style_text_font(night_label, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(night_label, lv_palette_main(LV_PALETTE_AMBER), 0);
-    lv_obj_align(night_label, LV_ALIGN_TOP_RIGHT, -40, 100);
-    lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
-
-    /* Wi-Fi line: status or IP address, 24 px. */
-    wifi_label = lv_label_create(scr);
-    lv_label_set_text(wifi_label, "");
-    lv_obj_set_width(wifi_label, 760);
-    lv_obj_set_style_text_align(wifi_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(wifi_label, LV_ALIGN_CENTER, 0, 105);
-
-    /* Proof that memory survives power cuts: a counter that only ever goes up. */
-    lv_obj_t *boots = lv_label_create(scr);
-    lv_label_set_text_fmt(boots, "Boot #%" PRIu32, boot_count);
-    lv_obj_set_style_text_font(boots, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(boots, lv_palette_main(LV_PALETTE_GREY), 0);
-    lv_obj_align(boots, LV_ALIGN_TOP_LEFT, 24, 30);
-
-    uptime_label = lv_label_create(scr);
-    lv_label_set_text(uptime_label, "Uptime 0 s");
-    lv_obj_set_style_text_font(uptime_label, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(uptime_label, lv_palette_main(LV_PALETTE_GREY), 0);
-    lv_obj_align(uptime_label, LV_ALIGN_TOP_LEFT, 24, 64);
-
-    mem_label = lv_label_create(scr);
-    lv_label_set_text(mem_label, "");
-    lv_obj_set_style_text_font(mem_label, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(mem_label, lv_palette_main(LV_PALETTE_GREY), 0);
-    lv_obj_align(mem_label, LV_ALIGN_TOP_LEFT, 24, 98);
-
-    /* Brightness row along the bottom: label, slider, percentage. */
-    lv_obj_t *bl = lv_label_create(scr);
-    lv_label_set_text(bl, "Brightness");
-    lv_obj_set_style_text_font(bl, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(bl, lv_color_white(), 0);
-    lv_obj_align(bl, LV_ALIGN_BOTTOM_LEFT, 30, -50);
-
-    lv_obj_t *slider = lv_slider_create(scr);
-    lv_slider_set_range(slider, 20, 100);            /* never fully black */
+    lv_obj_t *brow = lv_obj_create(settings_panel);         /* brightness row */
+    lv_obj_remove_style_all(brow);
+    lv_obj_set_size(brow, LV_PCT(100), 40);
+    lv_obj_set_flex_flow(brow, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(brow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(brow, 16, 0);
+    text(brow, "Brightness", FONT_PANE, lv_color_white());
+    lv_obj_t *slider = lv_slider_create(brow);
+    lv_slider_set_range(slider, 20, 100);                   /* never fully black */
     lv_slider_set_value(slider, brightness, LV_ANIM_OFF);
-    lv_obj_set_size(slider, 300, 24);                /* shorter: room for the zone button */
-    lv_obj_align(slider, LV_ALIGN_BOTTOM_LEFT, 190, -54);
+    lv_obj_set_size(slider, 300, 20);
     lv_obj_add_event_cb(slider, slider_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(slider, slider_released_cb, LV_EVENT_RELEASED, NULL);
+    pct_label = text(brow, "", FONT_PANE, lv_color_white());
 
-    pct_label = lv_label_create(scr);
-    lv_obj_set_style_text_font(pct_label, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(pct_label, lv_color_white(), 0);
-    lv_obj_align(pct_label, LV_ALIGN_BOTTOM_LEFT, 510, -50);
+    lv_obj_t *brow2 = lv_obj_create(settings_panel);        /* button row */
+    lv_obj_remove_style_all(brow2);
+    lv_obj_set_size(brow2, LV_PCT(100), 52);
+    lv_obj_set_flex_flow(brow2, LV_FLEX_FLOW_ROW);
+    lv_obj_set_style_pad_column(brow2, 10, 0);
+    button(brow2, ZONES[zone_idx < ZONE_COUNT ? zone_idx : 0].label, 130, 52, zone_btn_cb, &zone_btn_label);
+    button(brow2, clock_12h ? "12 h" : "24 h", 90, 52, h12_btn_cb, &h12_btn_label);
+    button(brow2, "Screen off", 150, 52, screen_off_cb, NULL);
+    button(brow2, "Debug", 110, 52, debug_open_cb, NULL);
 
-    /* Time zone button, bottom right. */
-    lv_obj_t *zbtn = lv_btn_create(scr);
-    lv_obj_set_size(zbtn, 170, 60);
-    lv_obj_align(zbtn, LV_ALIGN_BOTTOM_RIGHT, -24, -32);
-    lv_obj_add_event_cb(zbtn, zone_btn_cb, LV_EVENT_CLICKED, NULL);
-    zone_btn_label = lv_label_create(zbtn);
-    lv_obj_set_style_text_font(zone_btn_label, &lv_font_montserrat_24, 0);
-    lv_label_set_text(zone_btn_label, ZONES[zone_idx < ZONE_COUNT ? zone_idx : 0].label);
-    lv_obj_center(zone_btn_label);
+    date_label   = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    wifi_label   = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    uptime_label = text(settings_panel, "Uptime 0 s", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    lv_obj_t *boots = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    lv_label_set_text_fmt(boots, "Boot #%" PRIu32, boot_count);
+    mem_label    = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    night_label  = text(settings_panel, "Night mode on", FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
+    lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
+    crash_label  = text(settings_panel, last_crash, FONT_PANE, lv_palette_main(LV_PALETTE_RED));
+    lv_obj_add_flag(crash_label, LV_OBJ_FLAG_CLICKABLE);    /* tap to clear */
+    lv_obj_add_event_cb(crash_label, crash_label_tapped_cb, LV_EVENT_CLICKED, NULL);
+    if (last_crash[0] == 0) lv_obj_add_flag(crash_label, LV_OBJ_FLAG_HIDDEN);
+    else lv_obj_set_style_bg_color(gear_btn, lv_palette_main(LV_PALETTE_RED), 0);  /* red gear: a crash report is waiting */
+    button(settings_panel, "Close", 140, 48, settings_close_cb, NULL);
+    lv_obj_add_flag(settings_panel, LV_OBJ_FLAG_HIDDEN);
 
-    /* Screen off button, top right. */
-    lv_obj_t *btn = lv_btn_create(scr);
-    lv_obj_set_size(btn, 200, 64);
-    lv_obj_align(btn, LV_ALIGN_TOP_RIGHT, -24, 24);
-    lv_obj_add_event_cb(btn, screen_off_cb, LV_EVENT_CLICKED, NULL);
-    lv_obj_t *btn_txt = lv_label_create(btn);
-    lv_label_set_text(btn_txt, "Screen off");
-    lv_obj_set_style_text_font(btn_txt, &lv_font_montserrat_24, 0);
-    lv_obj_center(btn_txt);
-
-    /* Top layer: the dimming sheet (touches pass through) ... */
+    /* ---- Top layer: dimming sheet and wake catcher (ticket 03) ---- */
     dim_sheet = full_screen_layer(lv_layer_top());
     lv_obj_clear_flag(dim_sheet, LV_OBJ_FLAG_CLICKABLE);
-    /* ... and the hidden wake-up catcher (catches the first tap when dark). */
     wake_catcher = full_screen_layer(lv_layer_top());
     lv_obj_set_style_bg_opa(wake_catcher, LV_OPA_TRANSP, 0);
     lv_obj_add_flag(wake_catcher, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_event_cb(wake_catcher, wake_cb, LV_EVENT_CLICKED, NULL);
-
     apply_brightness(brightness);
 
-    /* Last crash, in red, above the brightness row. Tap it to clear. */
-    crash_label = lv_label_create(scr);
-    lv_label_set_text(crash_label, last_crash);
-    lv_obj_set_width(crash_label, 760);
-    lv_obj_set_style_text_align(crash_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_set_style_text_font(crash_label, &lv_font_montserrat_24, 0);
-    lv_obj_set_style_text_color(crash_label, lv_palette_main(LV_PALETTE_RED), 0);
-    lv_obj_align(crash_label, LV_ALIGN_CENTER, 0, 140);
-    lv_obj_add_flag(crash_label, LV_OBJ_FLAG_CLICKABLE);
-    lv_obj_add_event_cb(crash_label, crash_label_tapped_cb, LV_EVENT_CLICKED, NULL);
-    if (last_crash[0] == 0) lv_obj_add_flag(crash_label, LV_OBJ_FLAG_HIDDEN);
-
-    build_debug_panel();                             /* hidden until you long-press your name */
+    build_debug_panel();                             /* hidden until Settings > Debug */
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
 }
@@ -780,7 +830,7 @@ void app_main(void)
         build_ui();
         esp_lv_adapter_unlock();
     }
-    ESP_LOGI(TAG, "Name screen shown, brightness %u%%", brightness);
+    ESP_LOGI(TAG, "Radar layout shown, range %u nm, brightness %u%%", RANGES_NM[range_idx], brightness);
 
     wifi_start();      /* after the screen exists, so we can show progress */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
