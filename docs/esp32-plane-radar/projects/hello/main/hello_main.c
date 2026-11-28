@@ -10,7 +10,7 @@
 #include <inttypes.h>
 #include <stdio.h>
 #include "freertos/FreeRTOS.h"
-#include "freertos/task.h"
+#include "freertos/task.h"c
 #include "esp_chip_info.h"
 #include "esp_flash.h"
 #include "esp_log.h"
