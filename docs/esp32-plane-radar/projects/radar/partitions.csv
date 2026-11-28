@@ -1,8 +1,9 @@
-# ESP32 Plane Radar partition table (Lesson 06, GJA-1013). Flash is 16 MB.
-# nvs and factory keep the same place and size as the built-in "large app"
-# layout used since Lesson 04, so saved settings survive the change.
+# ESP32 Plane Radar partition table (Lesson 06, GJA-1013; app grown in Lesson 12, GJA-1019).
+# Flash is 16 MB. nvs keeps the same place and size as since Lesson 04, so
+# saved settings survive. Lesson 12 grew factory from 1.5 MB to 3 MB because
+# HTTPS (TLS + certificate bundle) adds about 200 KB; coredump moved after it.
 # Name,     Type, SubType,  Offset,   Size
 nvs,        data, nvs,      0x9000,   0x6000
 phy_init,   data, phy,      0xf000,   0x1000
-factory,    app,  factory,  0x10000,  0x177000
-coredump,   data, coredump, 0x187000, 0x20000
+factory,    app,  factory,  0x10000,  0x300000
+coredump,   data, coredump, 0x310000, 0x20000

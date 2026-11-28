@@ -1,9 +1,10 @@
 /*
- * ESP32 Plane Radar · Ticket 10 (GJA-1017), stage 3: a Recent row: your last four airports, newest first.
+ * ESP32 Plane Radar · Ticket 12 (GJA-1019), stage 2: live traffic on the radar and in the list.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
- * 08 (radar canvas and sweep) and 09 (geo maths, aircraft on the radar).
+ * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar) and
+ * 10 (airport picker).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -26,12 +27,14 @@
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
 #include "freertos/queue.h"
 #include "freertos/task.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "esp_lv_adapter.h"
 #include "lvgl.h"
+#include "adsb.h"                    /* our own module: live traffic from adsb.fi */
 #include "airports.h"                /* our own module: airports to centre on */
 #include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
@@ -563,7 +566,7 @@ static void blips_create(void)
     lv_obj_set_pos(radar_layer, 0, 0);
     lv_obj_set_size(radar_layer, RADAR_SIZE, RADAR_SIZE);
     lv_obj_clear_flag(radar_layer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    for (size_t i = 0; i < traffic_n; i++) {
+    for (size_t i = 0; i < TRAFFIC_MAX; i++) {       /* all 30, so live data can fill them */
         blip_t *b = &blips[i];
         b->box = lv_obj_create(radar_layer);
         lv_obj_remove_style_all(b->box);
@@ -594,9 +597,13 @@ static void blips_place(void)
 {
     if (radar_layer == NULL) return;
     float range = RANGES_NM[range_idx];
+    for (size_t i = traffic_n; i < TRAFFIC_MAX; i++) {
+        lv_obj_add_flag(blips[i].box, LV_OBJ_FLAG_HIDDEN);    /* unused this time round */
+    }
     for (size_t i = 0; i < traffic_n; i++) {
         const aircraft_t *a = &traffic[i];
         blip_t *b = &blips[i];
+        lv_obj_clear_flag(b->box, LV_OBJ_FLAG_HIDDEN);
         bool inside = a->dist_nm <= range;
         int r = inside ? (int)lroundf(a->dist_nm / range * RADAR_R) : RADAR_R;   /* nm -> pixels */
         lv_point_t s;
@@ -670,6 +677,13 @@ static lv_obj_t *button(lv_obj_t *parent, const char *t, int w, int h, lv_event_
     if (label_out) *label_out = l;
     return b;
 }
+
+/* --- Online or not --------------------------------------------------------------
+ * An event group is a set of on/off flags tasks can wait on. NET_ONLINE is
+ * set when Wi-Fi has an IP address and cleared when it drops; the adsb.fi
+ * task sleeps until it is set.                                              */
+static EventGroupHandle_t net_events;
+#define NET_ONLINE BIT0
 
 /* --- Wi-Fi ------------------------------------------------------------------
  * Network name and password come from the project settings
@@ -916,6 +930,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         ESP_LOGI(TAG, "Wi-Fi joined, waiting for an IP address");
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
+        xEventGroupClearBits(net_events, NET_ONLINE);      /* adsb.fi task: pause */
         uint32_t wait = backoff_seconds(retry_count++);
         char text[48];
         snprintf(text, sizeof(text), "Wi-Fi: %s, retry in %" PRIu32 " s", reason_text(d->reason), wait);
@@ -930,6 +945,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         snprintf(text, sizeof(text), "IP " IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "Online: %s (after %" PRIu32 " retries)", text, retry_count);
         retry_count = 0;                                   /* next drop starts at 1 s again */
+        xEventGroupSetBits(net_events, NET_ONLINE);        /* adsb.fi task: go */
         wifi_show(text, lv_palette_main(LV_PALETTE_GREY), false);   /* the clock is the star now */
     }
 }
@@ -1071,6 +1087,7 @@ static void row_clicked_cb(lv_event_t *e)
 /* (Re)draw every row from the traffic table. */
 static void list_show(void)
 {
+    lv_coord_t scroll_y = lv_obj_get_scroll_y(list_rows);   /* keep your place in the list */
     lv_obj_clean(list_rows);                           /* delete the old rows */
     for (size_t i = 0; i < traffic_n; i++) {
         const aircraft_t *a = &traffic[i];
@@ -1093,6 +1110,8 @@ static void list_show(void)
         cell(row, dist, 56, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
     }
     lv_label_set_text_fmt(count_label, "%u aircraft", (unsigned)traffic_n);
+    lv_obj_update_layout(list_rows);
+    lv_obj_scroll_to_y(list_rows, scroll_y, LV_ANIM_OFF);
 }
 
 /* --- Airport picker ----------------------------------------------------------------
@@ -1294,6 +1313,47 @@ static void build_picker(void)
     lv_obj_add_flag(pick_kb, LV_OBJ_FLAG_HIDDEN);
 }
 
+/* --- Live traffic ------------------------------------------------------------------
+ * adsb.c fetches in its own task and posts finished batches to adsb_queue.
+ * Each batch replaces the traffic table; the demo traffic shows only until
+ * the first batch arrives. Your selection follows the aircraft (by its hex
+ * code), not its row number, because the order changes every 5 s.          */
+static QueueHandle_t adsb_queue;
+
+/* Called by the adsb task: where to look. Reading two small values another
+ * task may change is fine here: the worst case is one fetch for the old place. */
+static void adsb_where(double *lat, double *lon, unsigned *range_nm)
+{
+    *lat = centre->lat;
+    *lon = centre->lon;
+    *range_nm = RANGES_NM[range_idx];
+}
+
+/* Runs in the LVGL task: take a batch from the queue (if any). */
+static void adsb_timer_cb(lv_timer_t *t)
+{
+    adsb_batch_t *b;
+    if (xQueueReceive(adsb_queue, &b, 0) != pdTRUE) return;
+    char keep[sizeof(traffic[0].hex)] = "";          /* remember who was selected */
+    if (selected >= 0) memcpy(keep, traffic[selected].hex, sizeof(keep));
+
+    memcpy(traffic, b->ac, b->n * sizeof(aircraft_t));
+    traffic_n = b->n;
+    free(b);                                         /* we own it now: free it */
+    /* The centre may have changed since the fetch began: measure from the current one. */
+    traffic_compute_geometry(traffic, traffic_n, centre->lat, centre->lon);
+    traffic_sort(traffic, traffic_n);
+
+    selected = -1;
+    for (size_t i = 0; keep[0] && i < traffic_n; i++) {
+        if (strcmp(traffic[i].hex, keep) == 0) selected = (int)i;   /* same aircraft, new row */
+    }
+    list_show();
+    blips_place();
+    blips_highlight(selected);
+    detail_show();
+}
+
 /* Settings > Debug opens the Debug panel (defined above, ticket 06). */
 static void debug_open_cb(lv_event_t *e) { lv_obj_clear_flag(debug_panel, LV_OBJ_FLAG_HIDDEN); }
 
@@ -1432,6 +1492,7 @@ static void build_ui(void)
     build_debug_panel();                             /* hidden until Settings > Debug */
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
+    lv_timer_create(adsb_timer_cb, 200, NULL);       /* live traffic: check 5x a second */
 }
 
 void app_main(void)
@@ -1452,6 +1513,8 @@ void app_main(void)
     crash_report_check();                            /* any crash since last time? */
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */
+    adsb_queue = xQueueCreate(2, sizeof(adsb_batch_t *));   /* a pointer per batch */
+    net_events = xEventGroupCreate();
     assert(ui_queue != NULL);
 
     /* Display and touch start-up: unchanged from Waveshare's demo. */
@@ -1490,6 +1553,7 @@ void app_main(void)
     ESP_LOGI(TAG, "Radar layout shown, range %u nm, brightness %u%%", RANGES_NM[range_idx], brightness);
 
     wifi_start();      /* after the screen exists, so we can show progress */
+    adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
     xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
 }

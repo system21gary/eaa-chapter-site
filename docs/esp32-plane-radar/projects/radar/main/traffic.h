@@ -1,6 +1,6 @@
 /*
  * ESP32 Plane Radar · traffic.h: the aircraft table and its helpers.
- * Tickets 07-09 (GJA-1014..1016). One table for every data source (ADS-B now, OGN later),
+ * Tickets 07-12 (GJA-1014..1019). One table for every data source (ADS-B now, OGN later),
  * as the spec asks. For now it is filled with fake "DEMO" traffic around EGBB.
  */
 #pragma once
@@ -29,9 +29,10 @@ typedef struct {
     float    dist_nm;       /* from the radar centre (traffic_compute_geometry) */
     uint16_t bearing_deg;   /* from the radar centre, degrees true              */
     char     squawk[5];     /* transponder code, e.g. "7000"; "" if unknown     */
+    bool     blocked;       /* PIA/LADD privacy: never show the registration    */
 } aircraft_t;
 
-/* Fill 'out' with the demo traffic; returns how many aircraft. */
+/* Fill 'out' with the demo traffic (used until live data arrives); returns how many. */
 size_t traffic_demo(aircraft_t *out, size_t max);
 
 /* Work out every aircraft's distance and bearing from the radar centre. */
