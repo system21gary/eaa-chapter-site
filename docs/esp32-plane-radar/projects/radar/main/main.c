@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 07 (GJA-1014), stage 1: the radar screen layout (four panes + Settings).
+ * ESP32 Plane Radar · Ticket 07 (GJA-1014), stage 2: a flight list from the new traffic module (traffic.c / traffic.h).
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports).
@@ -29,6 +29,7 @@
 #include "nvs_flash.h"
 #include "esp_lv_adapter.h"
 #include "lvgl.h"
+#include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
 
 #if !LV_FONT_MONTSERRAT_48
@@ -665,6 +666,72 @@ static void wifi_start(void)
 }
 
 /* Build the screen. Runs once, with the LVGL lock held. */
+/* --- Flight list -----------------------------------------------------------------
+ * One row per aircraft: callsign, altitude, climb arrow, distance. All rows
+ * share two styles (style_row, style_cell): change a style once and every row
+ * follows, like a shared display attribute.                                  */
+static aircraft_t traffic[TRAFFIC_MAX];
+static size_t traffic_n;
+static lv_style_t style_row, style_cell;
+static lv_obj_t *list_rows, *count_label;
+
+static void list_styles_init(void)
+{
+    lv_style_init(&style_row);
+    lv_style_set_height(&style_row, 32);              /* 20 px text in a 32 px row */
+    lv_style_set_pad_column(&style_row, 4);
+    lv_style_init(&style_cell);
+    lv_style_set_text_font(&style_cell, FONT_PANE);
+    lv_style_set_text_color(&style_cell, lv_color_white());
+}
+
+/* One column of a row: fixed width, so the columns line up like a table. */
+static lv_obj_t *cell(lv_obj_t *row, const char *t, int w, lv_text_align_t align, lv_color_t color)
+{
+    lv_obj_t *c = lv_label_create(row);
+    lv_obj_add_style(c, &style_cell, 0);
+    lv_label_set_long_mode(c, LV_LABEL_LONG_CLIP);
+    lv_label_set_text(c, t);
+    lv_obj_set_width(c, w);
+    lv_obj_set_style_text_align(c, align, 0);
+    lv_obj_set_style_text_color(c, color, 0);
+    return c;
+}
+
+/* A row container: no background, columns side by side, centred vertically. */
+static lv_obj_t *list_row(lv_obj_t *parent)
+{
+    lv_obj_t *row = lv_obj_create(parent);
+    lv_obj_remove_style_all(row);
+    lv_obj_add_style(row, &style_row, 0);
+    lv_obj_set_width(row, LV_PCT(100));
+    lv_obj_set_flex_flow(row, LV_FLEX_FLOW_ROW);
+    lv_obj_set_flex_align(row, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    return row;
+}
+
+/* (Re)draw every row from the traffic table. */
+static void list_show(void)
+{
+    lv_obj_clean(list_rows);                           /* delete the old rows */
+    for (size_t i = 0; i < traffic_n; i++) {
+        const aircraft_t *a = &traffic[i];
+        char alt[12], dist[12];
+        traffic_format_altitude(a, alt, sizeof(alt));
+        snprintf(dist, sizeof(dist), "%.1f", a->dist_nm);
+        int climb = traffic_climb_sign(a);
+
+        lv_obj_t *row = list_row(list_rows);
+        cell(row, a->callsign, 104, LV_TEXT_ALIGN_LEFT, lv_color_white());
+        cell(row, alt, 76, LV_TEXT_ALIGN_RIGHT,
+             a->on_ground ? lv_palette_main(LV_PALETTE_GREY) : lv_color_white());
+        cell(row, climb > 0 ? LV_SYMBOL_UP : climb < 0 ? LV_SYMBOL_DOWN : "", 24, LV_TEXT_ALIGN_CENTER,
+             climb > 0 ? lv_palette_main(LV_PALETTE_GREEN) : lv_palette_main(LV_PALETTE_AMBER));
+        cell(row, dist, 56, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
+    }
+    lv_label_set_text_fmt(count_label, "%u aircraft", (unsigned)traffic_n);
+}
+
 /* Settings > Debug opens the Debug panel (defined above, ticket 06). */
 static void debug_open_cb(lv_event_t *e) { lv_obj_clear_flag(debug_panel, LV_OBJ_FLAG_HIDDEN); }
 
@@ -690,12 +757,20 @@ static void build_ui(void)
     range_ring_label = text(radar, "", FONT_PANE, C_RADAR);
     lv_obj_align(range_ring_label, LV_ALIGN_CENTER, 150, -165);   /* near the outer ring, top right */
 
-    /* ---- Flight list, right top ---- */
+    /* ---- Flight list, right top: a header row, then rows that scroll ---- */
+    list_styles_init();
     lv_obj_t *list = pane(488, 0, 312, 300);
-    lv_obj_t *lt = text(list, "Flights", FONT_BIG, lv_color_white());
-    lv_obj_align(lt, LV_ALIGN_TOP_LEFT, 0, 0);
-    lv_obj_t *lp = text(list, "Fake traffic arrives in stage 2", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
-    lv_obj_align(lp, LV_ALIGN_TOP_LEFT, 0, 40);
+    lv_obj_t *head = list_row(list);
+    cell(head, "Flight", 104, LV_TEXT_ALIGN_LEFT, lv_palette_main(LV_PALETTE_GREY));
+    cell(head, "Alt", 76, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
+    cell(head, "", 24, LV_TEXT_ALIGN_CENTER, lv_palette_main(LV_PALETTE_GREY));
+    cell(head, "nm", 56, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
+    list_rows = lv_obj_create(list);
+    lv_obj_remove_style_all(list_rows);
+    lv_obj_set_size(list_rows, LV_PCT(100), 248);      /* about 8 rows visible; drag to scroll */
+    lv_obj_align(list_rows, LV_ALIGN_TOP_LEFT, 0, 34);
+    lv_obj_set_flex_flow(list_rows, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(list_rows, LV_DIR_VER);
 
     /* ---- Detail pane ---- */
     lv_obj_t *detail = pane(488, 308, 156, 172);
@@ -710,7 +785,7 @@ static void build_ui(void)
     lv_obj_add_flag(local_label, LV_OBJ_FLAG_CLICKABLE);   /* tap: 12 / 24 h */
     lv_obj_add_event_cb(local_label, local_time_tapped_cb, LV_EVENT_CLICKED, NULL);
     zulu_label = text(status, "--:--Z", FONT_BIG, lv_palette_main(LV_PALETTE_AMBER));
-    text(status, "No data yet", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    count_label = text(status, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     lv_obj_t *row = lv_obj_create(status);                 /* two buttons side by side */
     lv_obj_remove_style_all(row);
     lv_obj_set_size(row, LV_PCT(100), LV_SIZE_CONTENT);
@@ -719,6 +794,7 @@ static void build_ui(void)
     button(row, "", 76, 44, range_btn_cb, &range_btn_label);
     gear_btn = button(row, LV_SYMBOL_SETTINGS, 48, 44, settings_open_cb, NULL);
     show_range();
+    list_show();                                           /* fill the list (needs count_label) */
 
     /* ---- Settings panel (hidden): tickets 03-06 live here now ---- */
     settings_panel = lv_obj_create(scr);
@@ -792,6 +868,8 @@ void app_main(void)
     esp_log_level_set(TAG, ESP_LOG_DEBUG);
 
     settings_load();   /* first: read saved settings before building the screen */
+    traffic_n = traffic_demo(traffic, TRAFFIC_MAX);  /* fake traffic until ticket 12 */
+    traffic_sort(traffic, traffic_n);                /* flying first, nearest first  */
     crash_report_check();                            /* any crash since last time? */
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */
