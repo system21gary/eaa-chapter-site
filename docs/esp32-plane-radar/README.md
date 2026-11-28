@@ -17,6 +17,7 @@ open it in any browser, no internet or install needed.
 | 08 Draw the radar: a PSRAM canvas, rings/ticks/compass, a 4 s sweep, frame timing | GJA-1015 | [lesson-08-draw-the-radar.html](lesson-08-draw-the-radar.html) |
 | 09 Traffic on the radar: lat/lon maths (geo.c), icons along track, altitude colours, edge dots, radar/list selection | GJA-1016 | [lesson-09-traffic-on-the-radar.html](lesson-09-traffic-on-the-radar.html) |
 | 10 Airport picker: corner code button, presets, typed ICAO/IATA codes, confirm by name, Recent, re-centre | GJA-1017 | [lesson-10-airport-picker.html](lesson-10-airport-picker.html) |
+| 11 Live ADS-B on the desktop: adsb.fi v3 (nm!), parsing, privacy, checking against adsb.fi's own distances | GJA-1018 | [lesson-11-live-adsb-desktop.html](lesson-11-live-adsb-desktop.html) |
 
 ## Firmware projects
 
@@ -24,6 +25,7 @@ open it in any browser, no internet or install needed.
 |---|---|---|
 | hello: first program (greeting, chip facts, countdown) | GJA-1008 | [projects/hello](projects/hello) |
 | radar: the Plane Radar firmware, starting as Waveshare's unchanged 4.3B LVGL v8 demo (tag `skeleton-v0`) | GJA-1008 onwards | [projects/radar](projects/radar) |
+| adsb-desktop: Node.js prototype of the ADS-B feed (no packages; Node 18+) | GJA-1018 | [projects/adsb-desktop](projects/adsb-desktop) |
 
 Open each project folder on its own in VS Code (File, Open Folder) so the ESP-IDF extension recognises it.
 

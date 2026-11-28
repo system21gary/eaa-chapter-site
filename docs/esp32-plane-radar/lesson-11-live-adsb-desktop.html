@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 11 · Live ADS-B on the desktop: adsb.fi, parsing, checking · GJA-1018</title>
+<style>
+:root{--scale:1;--bg:#07111f;--card:#10223b;--card2:#152b49;--ink:#f2f6fb;--ink2:#c3d0e0;--mute:#8fa3bb;--line:#25405f;
+  --go:#3dffa2;--go-dim:#1f8f5c;--amber:#ffc94a;--sky:#5cc8ff;--rose:#ff6b7d;--violet:#b69bff;--shadow:0 10px 40px rgba(0,0,0,.45);--r:18px}
+:root.light{--bg:#f4f7fb;--card:#fff;--card2:#eef3fa;--ink:#0b1626;--ink2:#2b3d55;--mute:#51647d;--line:#c7d4e4;
+  --go:#0a8f57;--go-dim:#7fcfa9;--amber:#a86a00;--sky:#0067b3;--rose:#c3223a;--violet:#5b3fc4;--shadow:0 10px 30px rgba(20,40,80,.12)}
+*{box-sizing:border-box}
+html{font-size:calc(19px * var(--scale));scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+h2{font-size:2rem;line-height:1.15;margin:0 0 .5em}h3{font-size:1.3rem;margin:0 0 .5em;line-height:1.2}p{margin:0 0 1em}
+code,kbd{font-family:"Cascadia Code",Consolas,Menlo,monospace}
+code{background:var(--card2);border-radius:6px;padding:.05em .35em;font-size:.92em;overflow-wrap:anywhere}
+kbd{background:var(--card2);border:1px solid var(--line);border-bottom-width:3px;border-radius:7px;padding:.02em .4em;font-size:.88em;white-space:nowrap}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px;border-radius:6px}
+.top{position:fixed;inset:0 0 auto 0;z-index:50;display:flex;align-items:center;gap:.8rem;padding:.55rem 1rem;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top b{display:flex;align-items:center;gap:.5rem}.top .dot{width:.7rem;height:.7rem;border-radius:50%;background:var(--go);box-shadow:0 0 10px var(--go);animation:pulse 2s infinite}
+.top .tools{margin-left:auto;display:flex;gap:.4rem}.top .tools button{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:.2rem .65rem;font-weight:800}
+.prog{position:absolute;left:0;bottom:-1px;height:4px;width:0;background:linear-gradient(90deg,var(--go),var(--sky))}
+@keyframes pulse{50%{opacity:.35}}
+section{padding:5.5rem 1.3rem 2.5rem}.wrap{max-width:1150px;margin:0 auto}
+.eyebrow{display:inline-block;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:.78rem;color:var(--go);border:1px solid var(--go-dim);padding:.15rem .65rem;border-radius:99px;margin-bottom:.9rem}
+.lead{font-size:1.18rem;color:var(--ink2);max-width:50rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.3rem 1.4rem;box-shadow:var(--shadow)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:1.1rem}
+@media(max-width:900px){.grid2,.grid3{grid-template-columns:1fr}}
+.grid2>*,.grid3>*{min-width:0}
+.btn{background:var(--go);color:#04140c;border:0;border-radius:13px;padding:.55rem 1.1rem;font-weight:900;box-shadow:0 6px 20px color-mix(in srgb,var(--go) 35%,transparent);transition:transform .15s}
+:root.light .btn{color:#fff}.btn:hover{transform:translateY(-2px)}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--line);box-shadow:none}
+.box{border-radius:14px;padding:.9rem 1.1rem;margin:1rem 0}
+.box.see{background:color-mix(in srgb,var(--go) 10%,var(--card));border-left:6px solid var(--go)}
+.box.warn{background:color-mix(in srgb,var(--rose) 10%,var(--card));border-left:6px solid var(--rose)}
+.box.tip{background:color-mix(in srgb,var(--amber) 10%,var(--card));border-left:6px solid var(--amber)}
+.box p:last-child{margin:0}
+.copy{display:flex;align-items:center;gap:.5rem;background:#050b14;color:#e5edf7;border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;margin:.4rem 0;font-family:Consolas,monospace;font-size:.95rem}
+.copy span{flex:1;overflow-wrap:anywhere}.copy button{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.1rem .6rem;font-size:.8rem;font-weight:800;font-family:"Segoe UI",sans-serif}
+.reveal{opacity:0;transform:translateY(30px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}.d1{transition-delay:.12s}.d2{transition-delay:.24s}
+/* hero + device mock */
+#hero{min-height:92vh;display:flex;align-items:center}
+#hero .wrap{display:grid;grid-template-columns:1fr 1.1fr;gap:2rem;align-items:center}
+@media(max-width:950px){#hero .wrap{grid-template-columns:1fr}}
+.title{font-size:clamp(2.1rem,4.6vw,3.5rem);font-weight:900;line-height:1.05;margin:.2rem 0 .5rem}
+.grad{background:linear-gradient(90deg,var(--go),var(--sky));-webkit-background-clip:text;background-clip:text;color:transparent}
+.device{background:#1a1d22;border:3px solid #3a3f48;border-radius:22px;padding:14px;box-shadow:0 30px 50px rgba(0,0,0,.5);animation:floaty 6s ease-in-out infinite}
+@keyframes floaty{50%{transform:translateY(-8px)}}
+.lcd{position:relative;aspect-ratio:800/480;background:#000;border-radius:6px;overflow:hidden;container-type:inline-size;font-family:"Montserrat","Segoe UI",sans-serif;user-select:none}
+.lcd .nm{position:absolute;left:0;right:0;top:31%;text-align:center;color:#fff;font-weight:600;font-size:6cqw;letter-spacing:.01em;opacity:0;transform:translateY(12px);transition:.8s}
+.lcd .sb{position:absolute;left:0;right:0;top:47%;text-align:center;color:#4caf50;font-size:3cqw;opacity:0;transition:.8s .2s}
+.lcd .boot{position:absolute;left:3%;top:6%;color:#9e9e9e;font-size:3cqw;opacity:0;transition:.6s}
+.lcd .off{position:absolute;right:3%;top:5%;width:25%;height:13.3%;background:#2196f3;border-radius:1.2cqw;color:#fff;font-size:3cqw;display:grid;place-items:center;cursor:pointer;opacity:0;transition:.6s,transform .1s}
+.lcd .off:active{transform:scale(.95)}
+.lcd .row{position:absolute;left:3.7%;right:3%;bottom:7.5%;display:flex;align-items:center;gap:2.5%;color:#fff;font-size:3cqw;opacity:0;transition:.6s}
+.lcd .row input{flex:0 0 47.5%;accent-color:#2196f3;height:3cqw}
+.lcd .dim{position:absolute;inset:0;background:#000;pointer-events:none;opacity:0;transition:opacity .15s}
+.lcd .dark{position:absolute;inset:0;background:#000;display:none;place-items:center;color:#333;font-size:2.4cqw;cursor:pointer}
+.lcd.s1 .nm,.lcd.s1 .sb{opacity:1;transform:none}
+.lcd.s2 .off,.lcd.s2 .row{opacity:1}.lcd.s3 .boot{opacity:1}
+.stagebtns{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem}
+.stagebtns button{background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:12px;padding:.4rem .8rem;font-weight:800}
+.stagebtns button.on{border-color:var(--go);background:color-mix(in srgb,var(--go) 15%,var(--card))}
+.mocknote{color:var(--mute);font-size:.85rem;margin-top:.5rem}
+/* concept cards */
+.cc{position:relative}.cc .ic{font-size:1.7rem;font-weight:900;color:var(--go);font-family:Consolas,monospace}
+.cc .rpg{color:var(--amber);font-weight:700;font-size:.92rem;margin-top:.4rem}
+/* sdkconfig animation */
+.trap{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:.8rem;align-items:center;margin-top:1rem}
+@media(max-width:900px){.trap{grid-template-columns:1fr}}
+.file{background:var(--card2);border:2px solid var(--line);border-radius:14px;padding:.8rem;font-family:Consolas,monospace;font-size:.82rem;min-height:7.5rem;transition:.4s;position:relative}
+.file b{font-family:"Segoe UI",sans-serif;display:block;font-size:.95rem;margin-bottom:.3rem}
+.file.hl{border-color:var(--go)}.file.bad{border-color:var(--rose)}.file.gone{opacity:.25;filter:grayscale(1)}
+.file .nl{color:var(--go);font-weight:700}
+.arrow{font-size:1.8rem;color:var(--mute);text-align:center}
+#trapMsg{min-height:3em;margin-top:.8rem;font-weight:700}
+/* stages */
+.tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.2rem 0}
+.tabs button{background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:14px;padding:.55rem 1rem;font-weight:800;text-align:left}
+.tabs button small{display:block;font-weight:600;color:var(--mute);font-size:.78rem}
+.tabs button.on{border-color:var(--go);background:color-mix(in srgb,var(--go) 14%,var(--card))}
+.tabs button.ok::after{content:" ✓";color:var(--go)}
+.stage{display:none}.stage.on{display:block;animation:fadeup .5s}
+@keyframes fadeup{from{opacity:0;transform:translateY(14px)}}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps li{counter-increment:s;position:relative;padding:.15rem 0 .9rem 3.1rem}
+.steps li::before{content:counter(s);position:absolute;left:0;top:.05rem;width:2.2rem;height:2.2rem;border-radius:50%;display:grid;place-items:center;background:var(--card2);border:2px solid var(--go);font-weight:900}
+.codebar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.6rem 0}
+.codebar .legend{margin-left:auto;color:var(--mute);font-size:.85rem}
+.codebar .legend i{display:inline-block;width:.9rem;height:.9rem;background:color-mix(in srgb,var(--go) 30%,transparent);border-left:3px solid var(--go);vertical-align:middle;margin-right:.3rem}
+.code{background:#050b14;color:#dfe7f2;border:1px solid var(--line);border-radius:14px;font-family:Consolas,Menlo,monospace;font-size:.86rem;max-height:34rem;overflow:auto;padding:.5rem 0}
+.code div{white-space:pre;padding:0 1rem 0 0;min-height:1.35em;display:flex}
+.code div .n{flex:none;width:3rem;text-align:right;padding-right:.8rem;color:#4c5d74;user-select:none}
+.code div.new{background:rgba(61,255,162,.12);border-left:3px solid #3dffa2}
+.code div:not(.new){border-left:3px solid transparent}
+.code .c{color:#7d93ad}.code .k{color:#ff8fd8}.code .s{color:#ffd479}
+.check{display:flex;align-items:center;gap:.6rem;font-weight:800;margin-top:1rem;cursor:pointer}
+.check input{width:1.35rem;height:1.35rem;accent-color:var(--go)}
+.term{background:#02070e;color:#d6e2ef;font-family:Consolas,monospace;border-radius:12px;padding:.8rem 1rem;font-size:.86rem;border:1px solid #1d3350;white-space:pre-wrap}
+.term .g{color:#40e08a}
+/* NVS animation */
+.nvs{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1rem}
+@media(max-width:900px){.nvs{grid-template-columns:1fr}}
+.kv{font-family:Consolas,monospace;display:grid;grid-template-columns:auto 1fr auto;gap:.3rem .8rem;align-items:center}
+.kv .v{font-weight:900;color:var(--go);transition:transform .3s}
+.kv .v.bump{transform:scale(1.5)}
+.ram{opacity:1;transition:opacity .5s}.ram.wiped{opacity:.15}
+.flash{display:inline-block;padding:.1rem .5rem;border-radius:8px;font-weight:900;font-size:.8rem}
+.done li{margin:.35rem 0}
+.q{margin-bottom:1rem}.q .opts{display:grid;gap:.5rem;margin-top:.6rem}
+.q .opt{text-align:left;background:var(--card2);color:var(--ink);border:2px solid var(--line);border-radius:12px;padding:.6rem .9rem;font-weight:600}
+.q .opt.right{border-color:var(--go);background:color-mix(in srgb,var(--go) 22%,var(--card))}
+.q .opt.wrong{border-color:var(--rose);background:color-mix(in srgb,var(--rose) 20%,var(--card))}
+.q .why{display:none;margin-top:.6rem;color:var(--ink2)}.q.done .why{display:block}
+footer{text-align:center;color:var(--mute);font-size:.85rem;padding:1rem 1rem 3rem}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}.reveal{opacity:1;transform:none}}
+</style>
+<style>
+.lcd .clk{position:absolute;left:0;right:0;text-align:center;font-size:6cqw;font-weight:600;cursor:pointer}
+.lcd .cap{position:absolute;left:7.5%;color:#9e9e9e;font-size:3cqw}
+.lcd .dt{position:absolute;left:0;right:0;top:62%;text-align:center;color:#9e9e9e;font-size:3cqw}
+.lcd .ipl{position:absolute;left:0;right:0;top:71%;text-align:center;color:#9e9e9e;font-size:3cqw}
+.lcd .nm2{position:absolute;left:0;right:0;top:5%;text-align:center;color:#fff;font-size:3cqw}
+.lcd .sb2{position:absolute;left:0;right:0;top:11.5%;text-align:center;color:#4caf50;font-size:3cqw}
+.lcd .zb{position:absolute;right:3%;bottom:6.5%;width:21%;height:12.5%;background:#2196f3;border-radius:1.2cqw;color:#fff;font-size:3cqw;display:grid;place-items:center;cursor:pointer}
+.lcd .nite{position:absolute;right:5%;top:21%;color:#ffc107;font-size:3cqw;display:none}
+.lcd .row2{position:absolute;left:3.7%;bottom:7.5%;display:flex;align-items:center;gap:1.2cqw;color:#fff;font-size:3cqw}
+.lcd .row2 .bar{width:37.5cqw;height:3cqw;background:#2196f3;border-radius:2cqw}
+.lcd .shade{position:absolute;inset:0;background:#000;pointer-events:none;transition:opacity 1.2s}
+.tzbox{font-family:Consolas,monospace;font-size:1.25rem;display:flex;flex-wrap:wrap;gap:.2rem;margin:.6rem 0}
+.tzbox span{padding:.25rem .45rem;border-radius:8px;background:var(--card2);border:2px solid var(--line);cursor:pointer;transition:.2s}
+.tzbox span.on{border-color:var(--go);background:color-mix(in srgb,var(--go) 18%,var(--card))}
+#tzExplain{min-height:3.2em;font-size:1.05rem}
+.fmt{display:grid;grid-template-columns:auto 1fr auto;gap:.35rem .9rem;align-items:center;font-size:.98rem}
+.fmt code{font-size:1rem}.fmt .out{font-family:Consolas,monospace;color:var(--go);font-weight:700}
+.epoch{font-family:Consolas,monospace;font-size:clamp(1.4rem,4vw,2.4rem);font-weight:900;color:var(--sky);letter-spacing:.04em}
+</style>
+
+
+
+
+
+</head>
+<body>
+<style>
+#hero .wrap{display:block;min-width:0;width:100%}
+.termx{background:#02070e;color:#d6e2ef;font-family:Consolas,Menlo,monospace;border-radius:14px;padding:1rem 1.1rem;font-size:.84rem;border:1px solid #1d3350;white-space:pre;overflow-x:auto;min-height:14rem;box-shadow:0 30px 50px rgba(0,0,0,.45)}
+.termx .p{color:#8ab4ff}.termx .h{color:#ffc94a}.termx .g{color:#40e08a}.termx .r{color:#ff6b7d}.termx .d{color:#7d93ad}
+.urlb{font-family:Consolas,monospace;font-size:1.05rem;background:#050b14;color:#e5edf7;border:1px solid var(--line);border-radius:12px;padding:.8rem 1rem;overflow-wrap:anywhere}
+.urlb .v{color:#3dffa2;font-weight:800}.urlb .n{color:#ffc94a;font-weight:800}
+.ctl{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin:.6rem 0}
+.ctl select,.ctl input{font:inherit;padding:.35rem .6rem;border-radius:10px;border:2px solid var(--line);background:var(--card2);color:var(--ink)}
+.json{font-family:Consolas,monospace;font-size:.95rem;line-height:1.7;background:#050b14;color:#dfe7f2;border-radius:12px;padding:.8rem 1rem;border:1px solid var(--line)}
+.json span.k{cursor:pointer;border-bottom:2px dotted var(--amber);color:#9cdcfe}
+.json span.k.on{background:rgba(255,201,74,.25)}
+#jsonExplain{min-height:4em;font-size:1.05rem}
+.flow{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem;font-weight:800;margin:.8rem 0}
+.flow span{background:var(--card);border:2px solid var(--line);border-radius:12px;padding:.4rem .8rem}
+.flow i{color:var(--go);font-style:normal}
+.proof{display:grid;grid-template-columns:1fr 1fr;gap:1rem}
+@media(max-width:900px){.proof{grid-template-columns:1fr}}
+</style>
+<div class="top"><b><span class="dot"></span>Lesson 11 · Live ADS-B, on the desktop</b>
+  <div class="tools"><button id="sm" aria-label="Smaller text">A−</button><button id="bg" aria-label="Bigger text">A+</button><button id="th" aria-label="Light or dark">◐</button></div>
+  <div class="prog" id="prog"></div></div>
+
+<section id="hero" style="min-height:auto;padding-top:6rem"><div class="wrap">
+  <span class="eyebrow">GJA-1018 · Ticket 11 of 26 · about 1 hour</span>
+  <h1 class="title">Real aircraft, <span class="grad">real data</span></h1>
+  <p class="lead">Your spec's golden rule: <b>never debug an API and a microcontroller at the same time</b>. So the live feed is proved on your PC first, in Node, your home turf. A ~180-line program fetches adsb.fi, turns each record into the radar's fields with the same maths as the board, and checks every distance against adsb.fi's own figure.</p>
+  <div class="flow"><span>adsb.fi</span><i>→</i><span>JSON</span><i>→</i><span>parse</span><i>→</i><span>geo maths</span><i>→</i><span>sort + format</span><i>→</i><span>the radar's list</span></div>
+  <div class="termx" id="term" aria-label="Terminal replay"></div>
+  <div class="stagebtns"><button id="replay">↻ Replay</button></div>
+  <div class="mocknote">Replay of the offline run on the made-up test file. On the live feed I got 9 real aircraft round EGBB, and our distances matched adsb.fi's own within 0.05 nm.</div>
+</div></section>
+
+<section id="ideas"><div class="wrap">
+  <span class="eyebrow reveal">Part 1 · Where the data comes from</span>
+  <h2 class="reveal">ADS-B in one minute</h2>
+  <div class="grid3">
+    <div class="card cc reveal"><div class="ic">📡</div><h3>Aircraft broadcast</h3><p>Every second or so, an ADS-B transponder (like N40CQ's) broadcasts its <b>position, altitude, speed and identity</b> on 1090 MHz. No radar needed: the aircraft says where it is.</p></div>
+    <div class="card cc reveal d1"><div class="ic">🏠</div><h3>Volunteers listen</h3><p>Thousands of hobby receivers pick those up and feed an <b>aggregator</b>. adsb.fi is one, run by volunteers, free for personal non-commercial use, at most <b>1 request per second</b>.</p></div>
+    <div class="card cc reveal d2"><div class="ic">🌐</div><h3>We ask by area</h3><p>One web request: "everything within N nautical miles of this point". The answer is JSON. The board will do exactly this every 5 seconds.</p></div>
+  </div>
+
+  <h2 class="reveal" style="margin-top:2.2rem">The request</h2>
+  <div class="card reveal">
+    <div class="ctl"><label>Centre <select id="uC"></select></label><label>Display range <select id="uR"><option>10</option><option selected>25</option><option>50</option><option>100</option></select> nm</label></div>
+    <div class="urlb" id="url"></div>
+    <p style="margin-top:.8rem">The spec asks for <b>1.25 × the display range</b>, so aircraft just outside the circle still exist (they become the red edge dots).</p>
+  </div>
+  <div class="proof" style="margin-top:1rem">
+    <div class="card reveal" style="border-left:6px solid var(--rose)"><h3>A correction you should know about</h3><p>Your handoff said <code>dist</code> is in <b>kilometres</b>. It isn't: it's <b>nautical miles</b> (max 250). adsb.fi's own README says so, and I measured it: asking for <b>10</b> returned aircraft out to <b>10.0 nm</b> (18.5 km). In km, nothing could be beyond 5.4 nm.</p><p>Fixed in Jira (epic, [11], [12]) and noted for the board code. Exactly why we test on the desktop first.</p></div>
+    <div class="card reveal d1"><h3>The rules we follow</h3><ul style="margin:0;padding-left:1.2rem"><li>Personal, non-commercial use.</li><li>Cite adsb.fi with a link (the program prints it; the radar will show it).</li><li>≤ 1 request per second: we ask every <b>5 s</b>.</li><li>On errors, back off: 10, 20, 40, 60 s.</li><li>Don't republish their data: live captures stay on your PC (<code>captures/</code> is git-ignored). The test file in the repo is made up.</li></ul></div>
+  </div>
+
+  <h2 class="reveal" style="margin-top:2.2rem">Anatomy of one record (tap a field)</h2>
+  <div class="card reveal"><div class="json" id="json"></div><div id="jsonExplain" style="margin-top:.8rem">Tap a field name.</div></div>
+</div></section>
+
+<section id="build"><div class="wrap">
+  <span class="eyebrow reveal">Part 2 · Do it</span>
+  <h2 class="reveal">Run it on your PC</h2>
+  <div class="card reveal"><ol class="steps">
+    <li><b>Approve</b> this task in CoderFlow, then <b>Pull</b>. The program is already in the repo: <code>docs/esp32-plane-radar/projects/adsb-desktop/</code>.</li>
+    <li>In VS Code's Explorer, right-click the <code>adsb-desktop</code> folder → <b>Open in Integrated Terminal</b>.</li>
+    <li>Check Node: <div class="copy"><span>node --version</span><button data-copy="node --version">Copy</button></div> Anything v18 or newer is fine (you have nvm, so you likely do).</li>
+    <li><b>Offline first</b> (no network): <div class="copy"><span>node adsb.mjs --file fixtures/synthetic.json</span><button data-copy="node adsb.mjs --file fixtures/synthetic.json">Copy</button></div> You should see exactly the replay at the top: GND, the 7700 EMERGENCY, "Blocked" (twice), the hex code for the record with no callsign, and "+1 without position".</li>
+    <li><b>Live, once:</b> <div class="copy"><span>node adsb.mjs --once</span><button data-copy="node adsb.mjs --once">Copy</button></div> Real traffic round Birmingham. The right-hand column (Δnm) should stay under about 0.1.</li>
+    <li><b>Check against a live map.</b> Pick 5 aircraft and find them on a map you trust (the adsb.fi map at globe.adsb.fi, Flightradar24, or ForeFlight). Callsign, altitude and position (distance and bearing from EGBB) should agree. Note anything odd.</li>
+    <li><b>Live, continuous:</b> <code>node adsb.mjs</code>: a new list every 5 s. Watch arrivals descend. <kbd>Ctrl</kbd>+<kbd>C</kbd> to stop.</li>
+    <li><b>Save three captures</b> for later testing: <code>node adsb.mjs --save</code> for about 15 s, then <kbd>Ctrl</kbd>+<kbd>C</kbd>. They land in <code>captures/</code> and stay on your PC (Source Control won't list them).</li>
+    <li>Bonus: <code>node adsb.mjs KALB 50</code>: live Albany traffic from Solihull.</li>
+    <li><b>Tell me</b> what you found in step 6. I'll record it on GJA-1018.</li></ol></div>
+  <div class="box tip reveal"><p><b>Nothing to commit this time</b> unless you change the code. If you want to experiment (another column, a different sort), go ahead and commit it: it's your desktop tool.</p></div>
+  <div class="box warn reveal"><p><b>"fetch is not defined"?</b> Your Node is older than 18: run <code>nvm install --lts</code> then <code>nvm use</code> the version it prints. <b>"HTTP 429"?</b> You asked too fast (two copies running?): stop one; the program backs off by itself.</p></div>
+
+  <h2 class="reveal" style="margin-top:2rem">The code, section by section</h2>
+  <div class="grid3">
+    <div class="card cc reveal"><h3>parseAircraft()</h3><p>One record → the radar's fields. Handles <code>"ground"</code>, missing reg/type, no position, privacy flags. This becomes C in ticket 12.</p></div>
+    <div class="card cc reveal d1"><h3>geoFlat() and friends</h3><p>Line for line the same as <code>geo.c</code> and <code>traffic.c</code>. If the desktop and adsb.fi agree, the board will too.</p></div>
+    <div class="card cc reveal d2"><h3>The loop</h3><p>Fetch, show, wait 5 s. On failure double the wait (max 60 s) and say <b>STALE</b> after 15 s without data, as the radar will.</p></div>
+  </div>
+  <div class="codebar" style="margin-top:1rem"><button class="btn" data-copyfile="js">Copy adsb.mjs</button><button class="btn ghost" data-dlfile="js">Download</button></div>
+  <div class="code" id="fjs"></div>
+</div></section>
+
+<section id="check"><div class="wrap">
+  <span class="eyebrow reveal">Finish line</span>
+  <h2 class="reveal">GJA-1018 is done when…</h2>
+  <ul class="done card reveal"><li>The program runs offline and live on your PC.</li><li>Five aircraft checked against a live map: they match.</li><li>Three live captures saved on your PC for ticket 12's tests.</li></ul>
+  <h2 class="reveal" style="margin-top:2rem">Quick check</h2>
+  <div id="qz"></div>
+  <div class="card reveal" id="score" style="font-weight:900;font-size:1.3rem">Score: 0 / 5</div>
+</div></section>
+<footer>Lesson 11 for GJA-1018 · adsb.mjs run here offline and live (9 aircraft round EGBB, distances within 0.05 nm of adsb.fi's own) and through a simulated outage (back-off, STALE) · Data: adsb.fi (https://adsb.fi)</footer>
+
+<script id="files" type="application/json">{"js": "#!/usr/bin/env node\n/*\n * ESP32 Plane Radar \u00b7 desktop ADS-B prototype (ticket 11, GJA-1018).\n *\n * Prove the data feed on the PC before the board ever touches it:\n * fetch adsb.fi, turn each record into the radar's aircraft fields, work out\n * distance and bearing with the SAME formula as geo.c, and print the list\n * the radar would show. adsb.fi also reports its own distance/direction\n * (dst/dir), so every line checks our maths against an independent source.\n *\n *   node adsb.mjs                    live around EGBB, 25 nm, every 5 s\n *   node adsb.mjs KALB 50            another centre and range (nm)\n *   node adsb.mjs --once             one fetch, then stop\n *   node adsb.mjs --save             also keep each raw response in captures/\n *   node adsb.mjs --file fixtures/synthetic.json    parse a saved file, no network\n *\n * Data: adsb.fi open data (https://adsb.fi). Personal, non-commercial use;\n * the public API allows at most 1 request per second. We ask every 5 s.\n * No packages needed: Node 18 or newer has fetch() built in.\n */\nimport { mkdirSync, readFileSync, writeFileSync } from 'node:fs';\n\nconst API = process.env.ADSB_API ?? 'https://opendata.adsb.fi/api/v3';   /* override only for testing */\nconst POLL_S = 5;                    /* spec: poll every 5 seconds          */\nconst STALE_S = 15;                  /* spec: STALE after 15 s with no data */\nconst TRANSITION_ALT_FT = 6000;      /* same as traffic.h (UK; confirm in the AIP) */\nconst UA = 'esp32-plane-radar-prototype/1.0';\n\n/* The same airports as airports.c. */\nconst AIRPORTS = {\n  EGBB: [52.453899, -1.748030], BHX: [52.453899, -1.748030],\n  EGNX: [52.831100, -1.328060], EGBO: [52.517502, -2.259440],\n  EGBW: [52.189353, -1.614089], EGBJ: [51.894199, -2.167220],\n  KALB: [42.748299, -73.801697], '4B0': [42.560699, -73.833900], '5B2': [43.051300, -73.861198],\n};\n\n/* ---------- geo.c, line for line ---------- */\nconst DEG2RAD = Math.PI / 180;\nfunction geoFlat(lat0, lon0, lat, lon) {\n  const east = (lon - lon0) * 60 * Math.cos(lat0 * DEG2RAD);\n  const north = (lat - lat0) * 60;\n  let b = Math.atan2(east, north) / DEG2RAD;\n  if (b < 0) b += 360;\n  return { dist: Math.hypot(east, north), bearing: Math.round(b) % 360 };\n}\n\n/* ---------- one adsb.fi record -> the radar's aircraft fields ---------- */\nconst PIA = 4, LADD = 8;             /* dbFlags bits: privacy programmes */\n\n/* What to call it on screen. A privacy-blocked aircraft whose callsign IS its\n * registration (common for private jets: \"N12345\") would reveal the tail, so\n * it becomes \"Blocked\". Otherwise: callsign, else registration, else hex. */\nfunction callsignFor(a, blocked) {\n  const flight = (a.flight ?? '').trim();\n  if (blocked) return flight && flight !== a.r ? flight : 'Blocked';\n  return flight || a.r || a.hex || '?';\n}\nexport function parseAircraft(a, lat0, lon0) {\n  if (typeof a.lat !== 'number' || typeof a.lon !== 'number') return null;   /* no position: can't plot */\n  const ground = a.alt_baro === 'ground';            /* GOTCHA: a string, not a number */\n  const blocked = ((a.dbFlags ?? 0) & (PIA | LADD)) !== 0;\n  const { dist, bearing } = geoFlat(lat0, lon0, a.lat, a.lon);\n  return {\n    hex: a.hex ?? '',\n    callsign: callsignFor(a, blocked),\n    reg: blocked ? 'Blocked' : (a.r ?? ''),           /* never guess a blocked tail */\n    type: a.t ?? '',\n    lat: a.lat, lon: a.lon,\n    alt: ground ? 0 : (typeof a.alt_baro === 'number' ? a.alt_baro : null),\n    ground,\n    gs: Math.round(a.gs ?? 0),\n    track: Math.round(a.track ?? 0),\n    vrate: a.baro_rate ?? a.geom_rate ?? 0,\n    squawk: a.squawk ?? '',\n    blocked,\n    dist, bearing,\n    apiDist: a.dst, apiDir: a.dir,                    /* adsb.fi's own figures, to compare */\n    seenPos: a.seen_pos ?? 0,\n  };\n}\n\n/* ---------- traffic.c, line for line ---------- */\nfunction formatAltitude(a) {\n  if (a.ground) return 'GND';\n  if (a.alt === null) return '?';\n  if (a.alt > TRANSITION_ALT_FT) return 'FL' + String(Math.floor((a.alt + 50) / 100)).padStart(3, '0');\n  if (a.alt >= 1000) return `${Math.floor(a.alt / 1000)},${String(a.alt % 1000).padStart(3, '0')}`;\n  return String(a.alt);\n}\nconst climbSign = a => (a.ground ? 0 : a.vrate > 300 ? 1 : a.vrate < -300 ? -1 : 0);\nconst isEmergency = a => ['7500', '7600', '7700'].includes(a.squawk);\nconst sortRadar = list => list.sort((x, y) => (x.ground !== y.ground ? (x.ground ? 1 : -1) : x.dist - y.dist));\n\n/* ---------- print the list the radar would show ---------- */\nfunction show(raw, centre, label, rangeNm, extra) {\n  const records = raw.ac ?? raw.aircraft ?? [];\n  const list = sortRadar(records.map(a => parseAircraft(a, ...centre)).filter(Boolean));\n  const noPos = records.length - list.length;          /* can't be plotted: no lat/lon yet */\n  const ageS = raw.now ? (Date.now() - raw.now) / 1000 : null;\n  console.log(`\\nadsb.fi \u00b7 ${label} ${centre[0].toFixed(4)},${centre[1].toFixed(4)} \u00b7 range ${rangeNm} nm` +\n    ` (fetch ${Math.ceil(rangeNm * 1.25)} nm) \u00b7 ${list.length} aircraft${noPos ? ` (+${noPos} without position)` : ''}${extra ? ' \u00b7 ' + extra : ''}` +\n    (ageS !== null ? ` \u00b7 data age ${ageS.toFixed(1)} s` : ''));\n  console.log('Flight   Reg       Type  Alt     \u2195   GS  Trk   Dist  Brg | adsb.fi  dst   dir |  \u0394nm');\n  let worst = 0;\n  for (const a of list) {\n    const arrow = ['\u25bc', ' ', '\u25b2'][climbSign(a) + 1];\n    const mark = isEmergency(a) ? `  EMERGENCY ${a.squawk}` : a.blocked ? '  (privacy-blocked)' : '';\n    let cmp = '                 |      ';\n    if (typeof a.apiDist === 'number') {\n      const d = Math.abs(a.dist - a.apiDist);\n      worst = Math.max(worst, d);\n      cmp = `        ${a.apiDist.toFixed(1).padStart(5)} ${String(Math.round(a.apiDir ?? 0)).padStart(3, '0')}  | ${d.toFixed(2).padStart(5)}`;\n    }\n    console.log(`${a.callsign.padEnd(8)} ${a.reg.padEnd(9)} ${a.type.padEnd(4)}  ${formatAltitude(a).padStart(6)}  ${arrow} ` +\n      `${String(a.gs).padStart(4)} ${String(a.track).padStart(3, '0')}  ${a.dist.toFixed(1).padStart(5)}  ${String(a.bearing).padStart(3, '0')} |${cmp}${mark}`);\n  }\n  if (list.length && worst > 0) console.log(`Largest difference from adsb.fi's own distance: ${worst.toFixed(2)} nm`);\n  console.log('Data: adsb.fi (https://adsb.fi), personal non-commercial use.');\n  return list;\n}\n\n/* ---------- live loop with polite back-off ---------- */\nasync function main() {\n  const args = process.argv.slice(2);\n  const flag = f => args.includes(f);\n  const fileIdx = args.indexOf('--file');\n  const plain = args.filter((a, i) => !a.startsWith('--') && i !== fileIdx + 1);\n  const code = (plain[0] ?? 'EGBB').toUpperCase();\n  const centre = AIRPORTS[code];\n  if (!centre) { console.error(`Unknown code ${code}. Known: ${Object.keys(AIRPORTS).join(' ')}`); process.exit(1); }\n  const rangeNm = Number(plain[1] ?? 25);\n\n  if (fileIdx >= 0) {                                  /* offline: parse a saved response */\n    show(JSON.parse(readFileSync(args[fileIdx + 1], 'utf8')), centre, code, rangeNm, `file ${args[fileIdx + 1]}`);\n    return;\n  }\n  const url = `${API}/lat/${centre[0]}/lon/${centre[1]}/dist/${Math.ceil(rangeNm * 1.25)}`;   /* dist is in nm */\n  let delayS = POLL_S, lastGood = 0;\n  for (;;) {\n    const t0 = Date.now();\n    try {\n      const res = await fetch(url, { headers: { 'User-Agent': UA } });\n      if (res.status === 429) throw new Error('HTTP 429 too many requests');\n      if (!res.ok) throw new Error(`HTTP ${res.status}`);\n      const raw = await res.json();\n      lastGood = Date.now();\n      delayS = POLL_S;                                  /* success: back to every 5 s */\n      show(raw, centre, code, rangeNm, `fetched in ${((Date.now() - t0) / 1000).toFixed(2)} s`);\n      if (flag('--save')) {\n        mkdirSync('captures', { recursive: true });\n        const name = `captures/${code}_${new Date().toISOString().replace(/[:.]/g, '-')}.json`;\n        writeFileSync(name, JSON.stringify(raw, null, 1));\n        console.log(`Saved ${name}`);\n      }\n    } catch (err) {\n      delayS = Math.min(delayS * 2, 60);                /* back off: 10, 20, 40, 60 s */\n      const stale = lastGood ? (Date.now() - lastGood) / 1000 > STALE_S : true;\n      console.log(`\\n${stale ? 'STALE \u00b7 ' : ''}${err.message}. Next try in ${delayS} s.`);\n    }\n    if (flag('--once')) break;\n    await new Promise(r => setTimeout(r, delayS * 1000));\n  }\n}\nmain();\n", "out": "adsb.fi \u00b7 EGBB 52.4539,-1.7480 \u00b7 range 25 nm (fetch 32 nm) \u00b7 6 aircraft (+1 without position) \u00b7 file fixtures/synthetic.json \u00b7 data age 100.0 s\nFlight   Reg       Type  Alt     \u2195   GS  Trk   Dist  Brg | adsb.fi  dst   dir |  \u0394nm\nEZY12AB  G-EZAA    A319   4,500  \u25b2  210 110    6.1  109 |          6.1 109  |  0.00\n406a99                    1,700      88 270    6.2  296 |          6.2 297  |  0.00\nBCS44    G-OBMS    B752   FL095  \u25bc  290 200   13.4  022 |         13.4 022  |  0.00  EMERGENCY 7700\nBlocked  Blocked   C56X   FL310     410 085   15.5  055 |         15.5 055  |  0.00  (privacy-blocked)\nRYR4KM   EI-DCL    B738   FL350     460 045   28.3  033 |         28.3 033  |  0.00\nEXS3NE   G-JZHB    B738     GND      12 330    0.3  303 |          0.3 303  |  0.00\nLargest difference from adsb.fi's own distance: 0.00 nm\nData: adsb.fi (https://adsb.fi), personal non-commercial use."}</script>
+<script>
+(() => {
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep=ms=>new Promise(r=>setTimeout(r,reduce?10:ms));
+const st={get(k,d){try{return JSON.parse(localStorage.getItem('esp32l11.'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('esp32l11.'+k,JSON.stringify(v))}catch(e){}}};
+let scale=st.get('scale',1);const ap=()=>document.documentElement.style.setProperty('--scale',scale);ap();
+$('#bg').onclick=()=>{scale=Math.min(1.5,+(scale+.1).toFixed(2));ap();st.set('scale',scale)};
+$('#sm').onclick=()=>{scale=Math.max(.8,+(scale-.1).toFixed(2));ap();st.set('scale',scale)};
+if(st.get('light',false))document.documentElement.classList.add('light');
+$('#th').onclick=()=>st.set('light',document.documentElement.classList.toggle('light'));
+addEventListener('scroll',()=>{const h=document.documentElement;$('#prog').style.width=(h.scrollTop/(h.scrollHeight-h.clientHeight)*100)+'%'},{passive:true});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.12});
+const watch=()=>$$('.reveal:not(.in)').forEach(e=>io.observe(e)); watch();
+const flash=(el,txt)=>{const o=el.textContent;el.textContent=txt;setTimeout(()=>el.textContent=o,1600)};
+$$('[data-copy]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(b.dataset.copy);flash(b,'Copied ✓')}catch(e){flash(b,'Select + copy')}});
+const F=JSON.parse($('#files').textContent);
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+/* ---------- terminal replay (real output of the offline run) ---------- */
+let gen=0;
+async function replay(){ const g=++gen, t=$('#term'); t.innerHTML='';
+  const cmd='PS …\\adsb-desktop> node adsb.mjs --file fixtures/synthetic.json';
+  const pl=document.createElement('div'); pl.className='p'; t.appendChild(pl); for(const ch of cmd){ if(g!==gen) return; pl.textContent+=ch; await sleep(18); }
+  await sleep(300);
+  for(const line of F.out.split('\n')){ if(g!==gen) return; const d=document.createElement('div');
+    d.className= line.startsWith('Flight')?'h': /EMERGENCY/.test(line)?'r': /Blocked/.test(line)?'h': /^Data|^Largest/.test(line)?'d': /^adsb/.test(line)?'g':'';
+    d.textContent=line||' '; t.appendChild(d); await sleep(160); } }
+$('#replay').onclick=replay; replay();
+
+/* ---------- URL builder ---------- */
+const AP={EGBB:[52.453899,-1.74803],EGNX:[52.8311,-1.32806],KALB:[42.748299,-73.801697],'5B2':[43.0513,-73.861198]};
+$('#uC').innerHTML=Object.keys(AP).map(k=>`<option>${k}</option>`).join('');
+function url(){ const c=AP[$('#uC').value], r=+$('#uR').value, d=Math.ceil(r*1.25);
+  $('#url').innerHTML=`https://opendata.adsb.fi/api/v3/lat/<span class="v">${c[0]}</span>/lon/<span class="v">${c[1]}</span>/dist/<span class="n">${d}</span><br><span style="color:#7d93ad">↑ ${r} nm × 1.25 = ${(r*1.25).toFixed(2)}, rounded up to ${d} nm</span>`; }
+$('#uC').onchange=url; $('#uR').onchange=url; url();
+
+/* ---------- one record, explained ---------- */
+const REC=[['hex','"406a10"','The aircraft\'s permanent 24-bit ICAO address (its "Mode S code"). Never changes, even when the callsign does. Our key for the aircraft table.'],
+ ['flight','"BCS44   "','The callsign the crew set, <b>padded with spaces</b> to 8 characters. We trim it. GA often sends the registration here.'],
+ ['r','"G-OBMS"','Registration (tail), from adsb.fi\'s database, not from the aircraft. Present for about 99% of aircraft.'],
+ ['t','"B752"','ICAO type code, from the same database. Full names ("Boeing 757-200") come from hexdb in ticket 14.'],
+ ['alt_baro','9500','Pressure altitude in feet. <b>GOTCHA:</b> on the ground it is the <b>string "ground"</b>, not a number. Code that assumes a number crashes here.'],
+ ['gs','290','Ground speed, knots.'],['track','200','Track over the ground, degrees true. Points our triangle.'],
+ ['baro_rate','-704','Climb (+) or descent (−), feet per minute. Some aircraft only send geom_rate: we use that as a fallback.'],
+ ['squawk','"7700"','Transponder code. 7500 / 7600 / 7700 = hijack / radio failure / emergency: shown in red.'],
+ ['dbFlags','8','Bit flags. <b>4 = PIA, 8 = LADD</b>: owners who asked not to be tracked publicly. We show "Blocked" and never the tail, not even when the callsign is the tail.'],
+ ['lat, lon','52.66, -1.61','Position. Some records arrive without one (just detected): we can\'t plot those, so we count and skip them.'],
+ ['dst, dir','13.416, 21.6','adsb.fi\'s own distance (nm) and direction from the point we asked about. Not needed by the radar, but a free independent check of our maths.'],
+ ['seen_pos','0.2','Seconds since the last position. The board will use this to dead-reckon smoothly between polls (ticket 13).']];
+$('#json').innerHTML='{<br>'+REC.map((r,i)=>`&nbsp;&nbsp;<span class="k" data-i="${i}">"${r[0]}"</span>: ${esc(r[1])},`).join('<br>')+'<br>&nbsp;&nbsp;…<br>}';
+$$('#json .k').forEach(k=>k.onclick=()=>{ $$('#json .k').forEach(x=>x.classList.remove('on')); k.classList.add('on'); $('#jsonExplain').innerHTML=REC[+k.dataset.i][2]; });
+
+/* ---------- code ---------- */
+function hl(line){ let h=esc(line);
+  if(/^\s*(\/\*|\*|\/\/)/.test(line)) return '<span class="c">'+h+'</span>';
+  h=h.replace(/('[^']*'|`[^`]*`)/g,'<span class="s">$1</span>');
+  h=h.replace(/\b(const|let|function|return|if|else|for|await|async|import|export|from|try|catch|throw|new|of)\b/g,'<span class="k">$1</span>');
+  h=h.replace(/(\/\*.*\*\/)\s*$/,'<span class="c">$1</span>'); return h; }
+const lines=F.js.split('\n'); if(lines[lines.length-1]==='') lines.pop();
+$('#fjs').innerHTML=lines.map((l,i)=>`<div><span class="n">${i+1}</span><span>${hl(l)||' '}</span></div>`).join('');
+const dl=(text,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type:'text/plain'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),2000)};
+$$('[data-copyfile]').forEach(b=>b.onclick=async()=>{try{await navigator.clipboard.writeText(F.js);flash(b,'Copied ✓')}catch(e){flash(b,'Use Download')}});
+$$('[data-dlfile]').forEach(b=>b.onclick=()=>dl(F.js,'adsb.mjs'));
+
+/* ---------- quiz ---------- */
+const Q=[
+ ['What unit is dist in the adsb.fi v3 request?',['Kilometres','Nautical miles','Statute miles'],1,'Nautical miles, max 250. The handoff said km; a 10 nm request proved otherwise.'],
+ ['Display range 50 nm. What dist do we ask for?',['50','63','93'],1,'50 × 1.25 = 62.5, rounded up to 63.'],
+ ['alt_baro is "ground". What does the radar show?',['0','GND','A crash'],1,'It is a string, not a number: handle it before treating it as feet.'],
+ ['A LADD-blocked jet broadcasts callsign N12345, which is its registration. We show…',['N12345','Blocked','Nothing at all'],1,'Showing the callsign would reveal the tail the owner asked to hide.'],
+ ['Why every 5 s, when adsb.fi allows 1 per second?',['The board is slow','Be a good guest of a free volunteer service; 5 s is plenty for a radar','The data only changes every 5 s'],1,'And back off further on errors.'],
+];
+let score=0;
+$('#qz').innerHTML=Q.map((q,i)=>`<div class="card q reveal" data-i="${i}"><h3>${i+1}. ${q[0]}</h3><div class="opts">${q[1].map((o,j)=>`<button class="opt" data-j="${j}">${o}</button>`).join('')}</div><div class="why"></div></div>`).join(''); watch();
+$$('.q').forEach(qe=>{const q=Q[+qe.dataset.i]; qe.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{ if(qe.classList.contains('done'))return; qe.classList.add('done'); const ok=+b.dataset.j===q[2];
+  b.classList.add(ok?'right':'wrong'); qe.querySelectorAll('.opt')[q[2]].classList.add('right'); if(ok)score++;
+  qe.querySelector('.why').innerHTML=(ok?'<b style="color:var(--go)">✓ Correct.</b> ':'<b style="color:var(--rose)">Not quite.</b> ')+q[3]; $('#score').textContent=`Score: ${score} / ${Q.length}`; })});
+})();
+</script>
+</body>
+</html>
