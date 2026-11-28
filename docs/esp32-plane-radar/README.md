@@ -10,6 +10,7 @@ open it in any browser, no internet or install needed.
 | 01a Install and configure the ESP-IDF extension (v5.5.2) | GJA-1008 | [lesson-01a-install-esp-idf.html](lesson-01a-install-esp-idf.html) |
 | 01b Git for this project, plus the "wrong repo" fix | GJA-1008 | [lesson-01b-git-basics.html](lesson-01b-git-basics.html) |
 | 03 Make it yours: name on screen, Screen off, brightness remembered in NVS | GJA-1010 | [lesson-03-make-it-yours.html](lesson-03-make-it-yours.html) |
+| 04 Get online: Wi-Fi, FreeRTOS tasks, a UI message queue, reconnecting with backoff | GJA-1011 | [lesson-04-get-online.html](lesson-04-get-online.html) |
 
 ## Firmware projects
 

@@ -201,6 +201,7 @@ footer{text-align:center;color:var(--mute);font-size:.85rem;padding:1rem 1rem 3r
       <li>Commit: <b>+</b> on both files, message <code>Show my name on screen</code>, Commit.</li></ol>
     <div class="box see"><p><b>You should see:</b> black screen, <b>Gary Jones</b> in big white letters, "ESP32 Plane Radar" in green below. Monitor: <code>I (…) radar: Name screen shown</code>.</p></div>
     <div class="box warn"><p><b>Error "Font Montserrat 48 is off"?</b> That is my message, on purpose. The old sdkconfig is still there: delete it and build again.</p></div>
+    <div class="box warn"><p><b>Dozens of "Error: unknown opcode" lines</b> (<code>ee.get_gpio_in</code>, <code>st.qr</code>, <code>rur.accx_0</code>) and the failing command starts with <code>xtensa-esp32-elf-gcc</code>, not <code>xtensa-esp32<b>s3</b>-elf-gcc</code>? The build folder was set up for the wrong chip. Click the chip name in the status bar and choose <b>esp32s3</b> (it cleans the build folder and rebuilds sdkconfig from the defaults), then build again. Your main.c is not the problem.</p></div>
     <div class="codebar"><button class="btn" data-copycode="1">Copy Stage 1 main.c</button><button class="btn ghost" data-dl="1">Download</button><span class="legend"><i></i>new or changed vs the Waveshare demo</span></div>
     <div class="code" id="code1"></div>
     <label class="check"><input type="checkbox" data-done="1"> Stage 1 works and is committed</label>
