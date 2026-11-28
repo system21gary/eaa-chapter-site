@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 10 (GJA-1017), stage 1: an airport picker: tap the code, pick, confirm, re-centre.
+ * ESP32 Plane Radar · Ticket 10 (GJA-1017), stage 2: type any code (ICAO or IATA) on a big on-screen keyboard.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -1100,6 +1100,7 @@ static void list_show(void)
  * NAME is shown first, so a slip of the finger changes nothing until you tap
  * Switch. Then the radar, list and detail all re-centre on it.             */
 static lv_obj_t *picker, *pick_confirm_row, *pick_name, *centre_chip_label;
+static lv_obj_t *pick_presets, *pick_type_row, *pick_ta, *pick_msg, *pick_kb;
 static const airport_t *pick_pending;              /* chosen, not yet confirmed */
 
 /* Move the whole radar to a new centre. */
@@ -1131,9 +1132,53 @@ static void pick_open_cb(lv_event_t *e)
 {
     pick_pending = NULL;
     lv_obj_add_flag(pick_confirm_row, LV_OBJ_FLAG_HIDDEN);
+    lv_label_set_text(pick_msg, "");
     lv_obj_clear_flag(picker, LV_OBJ_FLAG_HIDDEN);
 }
-static void pick_close_cb(lv_event_t *e)   { lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN); }
+/* Typing mode: hide the preset buttons, show the code box and the keyboard. */
+static void pick_typing(bool on)
+{
+    if (on) {
+        lv_obj_add_flag(pick_presets, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(pick_kb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(pick_type_row, LV_OBJ_FLAG_HIDDEN);
+        lv_textarea_set_text(pick_ta, "");
+        lv_label_set_text(pick_msg, "3 or 4 letters: ICAO (EGBB) or IATA (BHX)");
+        lv_obj_add_flag(pick_confirm_row, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_clear_flag(pick_presets, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(pick_kb, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(pick_type_row, LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+static void pick_type_cb(lv_event_t *e) { pick_typing(true); }
+
+/* The keyboard's tick (READY) or close (CANCEL) key. */
+static void pick_kb_cb(lv_event_t *e)
+{
+    lv_event_code_t code = lv_event_get_code(e);
+    if (code == LV_EVENT_CANCEL) {
+        pick_typing(false);
+        return;
+    }
+    if (code != LV_EVENT_READY) return;
+    const char *typed = lv_textarea_get_text(pick_ta);
+    const airport_t *a = airport_find(typed);
+    if (a) {
+        pick_typing(false);
+        pick_offer(a);                                     /* name first, then Switch */
+    } else {
+        lv_label_set_text_fmt(pick_msg, "\"%s\" isn't in the small table yet (ticket 18 adds them all)", typed);
+        ESP_LOGW(TAG, "Unknown airport code \"%s\"", typed);
+    }
+}
+
+static void pick_close_cb(lv_event_t *e)
+{
+    pick_typing(false);
+    lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN);
+}
 static void pick_switch_cb(lv_event_t *e)
 {
     if (pick_pending) centre_set(pick_pending);
@@ -1181,8 +1226,20 @@ static void build_picker(void)
     lv_obj_set_style_pad_row(picker, 14, 0);
     text(picker, "Choose the radar's centre", FONT_BIG, lv_color_white());
 
-    lv_obj_t *presets = flex_row(picker);
-    for (size_t i = 0; i < airport_preset_count(); i++) pick_chip(presets, airport_preset(i));
+    pick_presets = flex_row(picker);
+    for (size_t i = 0; i < airport_preset_count(); i++) pick_chip(pick_presets, airport_preset(i));
+    button(pick_presets, "Type a code", 200, 52, pick_type_cb, NULL);
+
+    pick_type_row = flex_row(picker);                       /* the code box + a hint */
+    pick_ta = lv_textarea_create(pick_type_row);
+    lv_textarea_set_one_line(pick_ta, true);
+    lv_textarea_set_max_length(pick_ta, 4);
+    lv_textarea_set_accepted_chars(pick_ta, "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789");
+    lv_obj_set_width(pick_ta, 160);
+    lv_obj_set_style_text_font(pick_ta, FONT_BIG, 0);
+    pick_msg = text(pick_type_row, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    lv_obj_set_width(pick_msg, 470);
+    lv_obj_add_flag(pick_type_row, LV_OBJ_FLAG_HIDDEN);       /* shown only while typing */
 
     pick_confirm_row = flex_row(picker);                        /* hidden until you pick */
     pick_name = text(pick_confirm_row, "", FONT_BIG, lv_palette_main(LV_PALETTE_GREEN));
@@ -1192,6 +1249,16 @@ static void build_picker(void)
 
     button(picker, "Close", 140, 52, pick_close_cb, NULL);
     lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN);
+
+    /* A big keyboard across the bottom of the screen (on top of the picker). */
+    pick_kb = lv_keyboard_create(lv_scr_act());
+    lv_keyboard_set_mode(pick_kb, LV_KEYBOARD_MODE_TEXT_UPPER);
+    lv_keyboard_set_textarea(pick_kb, pick_ta);
+    lv_obj_set_size(pick_kb, 800, 240);
+    lv_obj_align(pick_kb, LV_ALIGN_BOTTOM_MID, 0, 0);
+    lv_obj_set_style_text_font(pick_kb, FONT_BIG, 0);
+    lv_obj_add_event_cb(pick_kb, pick_kb_cb, LV_EVENT_ALL, NULL);
+    lv_obj_add_flag(pick_kb, LV_OBJ_FLAG_HIDDEN);
 }
 
 /* Settings > Debug opens the Debug panel (defined above, ticket 06). */
