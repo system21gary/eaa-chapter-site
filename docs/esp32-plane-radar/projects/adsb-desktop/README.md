@@ -1,4 +1,4 @@
-# adsb-desktop (tickets 11 and 14, GJA-1018 and GJA-1021)
+# adsb-desktop (tickets 11, 14 and 15: GJA-1018, GJA-1021, GJA-1022)
 
 Desktop prototype of the radar's ADS-B feed. Prove the data on the PC first;
 the board gets the same logic in ticket 12.
@@ -55,3 +55,27 @@ node routes.mjs --max 25         # look up more aircraft (default 12)
   one that doesn't, no route, a GA callsign and a privacy-blocked aircraft.
 
 Data: hexdb.io (https://hexdb.io), free; please keep requests light.
+
+## Movements (ticket 15): `movements.mjs`
+
+ADS-B has no "landed" or "took off" messages. `movements.mjs` replays saved
+polls through the same state machine as the board's
+`radar/main/movements.c` and prints the Movements board: what is arriving,
+and the last 8 arrivals and departures.
+
+```
+node movements.mjs fixtures/movements-synthetic.json --trace   # made-up scenarios, no network
+node adsb.mjs EGBB 50 --save          # record (Ctrl+C after 30-60 minutes)
+node movements.mjs captures --routes --trace                   # replay it, with routes
+```
+
+- EGBB elevation 339 ft and transition altitude 6,000 ft, from the UK AIP
+  (EGBB AD 2, AIRAC 26 Nov 2026).
+- "Lost" means no **new** position for 30 s: adsb.fi keeps repeating the
+  last position (with `seen_pos` counting up) for about a minute after the
+  receivers lose an aircraft. At Birmingham, arrivals are lost about 0.7 nm
+  out and are not reported on the ground, so most landings are "ARR~"
+  (inferred).
+- `fixtures/movements-synthetic.json` is made-up data: six scenarios (seen
+  landing, lost on final, departure from the ground, first seen after
+  take-off, a go-around, a privacy-blocked jet).
