@@ -5,6 +5,7 @@
  * The screen stays dark: this program never touches it.
  *
  * Based on ESP-IDF's get-started/hello_world example (CC0-1.0).
+ * change hello greeting to "Hello Handsome!" (CC0-1.0).
  */
 #include <inttypes.h>
 #include <stdio.h>
@@ -19,7 +20,7 @@ static const char *TAG = "hello";
 
 void app_main(void)
 {
-    ESP_LOGI(TAG, "Hello Gary!");
+    ESP_LOGI(TAG, "Hello Handsome!");
 
     /* Chip facts: proves we are really talking to the ESP32-S3. */
     esp_chip_info_t chip;
