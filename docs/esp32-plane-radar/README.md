@@ -19,6 +19,7 @@ open it in any browser, no internet or install needed.
 | 10 Airport picker: corner code button, presets, typed ICAO/IATA codes, confirm by name, Recent, re-centre | GJA-1017 | [lesson-10-airport-picker.html](lesson-10-airport-picker.html) |
 | 11 Live ADS-B on the desktop: adsb.fi v3 (nm!), parsing, privacy, checking against adsb.fi's own distances | GJA-1018 | [lesson-11-live-adsb-desktop.html](lesson-11-live-adsb-desktop.html) |
 | 12 Live ADS-B on the board: HTTPS background task, cJSON parser, queue hand-off, live list and radar, STALE, adsb.fi credit, bigger app partition | GJA-1019 | [lesson-12-live-adsb-on-board.html](lesson-12-live-adsb-on-board.html) |
+| 13 Smooth motion: measure repainted pixels, fix the sweep (3x less repainting), dead reckoning, sweep glow, 3-minute trails, label turns | GJA-1020 | [lesson-13-smooth-motion.html](lesson-13-smooth-motion.html) |
 
 ## Firmware projects
 

@@ -281,9 +281,14 @@ table.nums td:last-child{font-family:Consolas,monospace;text-align:right}
       <li><b>Add the new lines to the end of <code>sdkconfig.defaults</code></b> (radar folder; shown in the file picker, changed lines highlighted). Three settings: HTTPS buffers in PSRAM; ordinary memory requests (LVGL's screen objects and the rest) prefer PSRAM; and Wi-Fi/TCP buffers may use PSRAM. Without them the board's internal RAM is full (Settings shows <b>RAM 1 KB free</b>) and no connection can open. Then <b>delete the file <code>sdkconfig</code></b> (no extension) in the radar folder so the new default is used: the lesson 03 trap.</li>
       <li>Paste the Stage 1 <code>main.c</code>, save, build. The size line should say about <b>53% free</b>. If it still says 3%, the old partition file is in use: check you saved it in the radar folder.</li>
       <li><b>Flash</b> (the normal Flash button writes the new partition table too), then <b>Monitor</b>. After Wi-Fi connects, every 5 s:
-        <div class="term" style="margin-top:.5rem">I (9120) adsb: 23 aircraft within 32 nm (0 blocked), 18342 bytes in 812 ms
-I (9180) radar: Live batch: 23 aircraft, nearest EZY45LK at 3.2 nm</div>
-        Your numbers will differ. The screen still shows the demo traffic: Stage 1 only logs.</li>
+        <div class="term" style="margin-top:.5rem;white-space:pre-wrap;overflow-wrap:anywhere">I (12866) adsb: Wi-Fi is up, first fetch: https://opendata.adsb.fi/api/v3/lat/52.453899/lon/-1.748030/dist/13
+I (13672) esp-x509-crt-bundle: Certificate validated
+I (14310) adsb: Connected to adsb.fi: HTTPS certificate checked
+I (54917) adsb: 6 aircraft within 32 nm (0 blocked), 4358 bytes in 58 ms
+I (54970) radar: Live batch: 6 aircraft, nearest QTR98L at 18.5 nm
+I (80391) adsb: 37 aircraft within 63 nm (0 blocked), 22228 bytes in 94 ms
+I (80492) radar: Live batch: 30 aircraft, nearest QTR98L at 18.9 nm</div>
+        These are real lines from the first board run (a Saturday evening at Birmingham). The first fetch takes about 1.5 s (the secure handshake), then about 50 to 150 ms because the connection is kept open. <b>"0 aircraft within 13 nm"</b> at the 10 nm range is normal when it's quiet. 37 received but 30 shown is the nearest-30 rule. The screen still shows the demo traffic: Stage 1 only logs. Settings → memory should show internal RAM around <b>25 to 30 KB free</b>.</li>
       <li>Commit the ten files (<code>sdkconfig</code> is never committed): <code>Fetch adsb.fi in a background task</code>.</li></ol>
     <div class="box warn"><p><b>If the log says something else:</b><br>
       <b>Fetch failed: ESP_ERR_HTTP_CONNECT</b>: no route to the internet (Wi-Fi connected but the router has no internet, or DNS failed). It retries after 10, 20, 40, 60 s.<br>
