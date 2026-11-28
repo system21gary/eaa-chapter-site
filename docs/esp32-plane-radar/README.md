@@ -8,12 +8,14 @@ open it in any browser, no internet or install needed.
 |---|---|---|
 | 01 Welcome to ESP32: code, compile, install and test | GJA-1008 | [lesson-01-welcome-to-esp32.html](lesson-01-welcome-to-esp32.html) |
 | 01a Install and configure the ESP-IDF extension (v5.5.2) | GJA-1008 | [lesson-01a-install-esp-idf.html](lesson-01a-install-esp-idf.html) |
+| 01b Git for this project, plus the "wrong repo" fix | GJA-1008 | [lesson-01b-git-basics.html](lesson-01b-git-basics.html) |
 
 ## Firmware projects
 
 | Project | Jira | Folder |
 |---|---|---|
 | hello: first program (greeting, chip facts, countdown) | GJA-1008 | [projects/hello](projects/hello) |
+| radar: the Plane Radar firmware, starting as Waveshare's unchanged 4.3B LVGL v8 demo (tag `skeleton-v0`) | GJA-1008 onwards | [projects/radar](projects/radar) |
 
 Open each project folder on its own in VS Code (File, Open Folder) so the ESP-IDF extension recognises it.
 
