@@ -2,6 +2,8 @@
 build/
 sdkconfig
 sdkconfig.old
+# Your Wi-Fi name and password (see Lesson 06). Never commit this.
+sdkconfig.secrets
 managed_components/
 dependencies.lock
 # Per-PC editor settings (Windows and container paths differ)

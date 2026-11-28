@@ -118,14 +118,14 @@ endmenu
 menu "Plane Radar"
 
     config RADAR_WIFI_SSID
-        string ""
+        string "Wi-Fi network name (SSID)"
         default ""
         help
             Your Wi-Fi network name. Saved in sdkconfig, which Git ignores,
             so it never reaches GitHub. Leave empty to run without Wi-Fi.
 
     config RADAR_WIFI_PASSWORD
-        string ""
+        string "Wi-Fi password"
         default ""
         help
             Saved in sdkconfig (ignored by Git). Never put it in

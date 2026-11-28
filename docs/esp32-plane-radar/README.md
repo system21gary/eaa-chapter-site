@@ -11,6 +11,8 @@ open it in any browser, no internet or install needed.
 | 01b Git for this project, plus the "wrong repo" fix | GJA-1008 | [lesson-01b-git-basics.html](lesson-01b-git-basics.html) |
 | 03 Make it yours: name on screen, Screen off, brightness remembered in NVS | GJA-1010 | [lesson-03-make-it-yours.html](lesson-03-make-it-yours.html) |
 | 04 Get online: Wi-Fi, FreeRTOS tasks, a UI message queue, reconnecting with backoff | GJA-1011 | [lesson-04-get-online.html](lesson-04-get-online.html) |
+| 05 Side quest: a Zulu + local desk clock (SNTP, time zones, 12/24 h, night mode) | GJA-1012 | [lesson-05-desk-clock.html](lesson-05-desk-clock.html) |
+| 06 Debug like a pro: log levels, memory report, crash and watchdog demos, core dumps, Git habits | GJA-1013 | [lesson-06-debug-like-a-pro.html](lesson-06-debug-like-a-pro.html) |
 
 ## Firmware projects
 
