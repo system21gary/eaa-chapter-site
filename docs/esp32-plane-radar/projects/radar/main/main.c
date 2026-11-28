@@ -1,11 +1,12 @@
 /*
- * ESP32 Plane Radar · Ticket 03 (GJA-1010), stage 1: your name on screen.
+ * ESP32 Plane Radar · Ticket 03 (GJA-1010), stage 2: name + Screen off button + brightness slider.
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
  */
 #include <assert.h>
 
+#include "driver/i2c.h"
 #include "esp_log.h"
 #include "esp_lv_adapter.h"
 #include "lvgl.h"
@@ -16,6 +17,66 @@
 #endif
 
 static const char *TAG = "radar";
+
+/* --- Backlight -------------------------------------------------------------
+ * On this board the backlight is a plain on/off switch: pin EXIO2 of the CH422G
+ * IO-expander chip, reached over I2C (address 0x38 sets its output pins).
+ * 0x1E = EXIO1..EXIO4 high (backlight on). 0x1A = the same with EXIO2 low (off).
+ * Values match Waveshare's waveshare_rgb_lcd_backlight_on().                  */
+#define CH422G_OUTPUT_ADDR  0x38
+#define CH422G_BL_ON        0x1E
+#define CH422G_BL_OFF       0x1A
+
+static void backlight_set(bool on)
+{
+    uint8_t v = on ? CH422G_BL_ON : CH422G_BL_OFF;
+    esp_err_t err = i2c_master_write_to_device(I2C_MASTER_NUM, CH422G_OUTPUT_ADDR, &v, 1,
+                                               pdMS_TO_TICKS(I2C_MASTER_TIMEOUT_MS));
+    ESP_LOGI(TAG, "Backlight %s (%s)", on ? "on" : "off", esp_err_to_name(err));
+}
+
+/* --- Brightness, done in software -------------------------------------------
+ * The light cannot dim, so we lay a see-through black sheet over the whole
+ * picture on LVGL's "top layer". It is not clickable, so touches pass through. */
+static lv_obj_t *dim_sheet;     /* the black sheet                       */
+static lv_obj_t *pct_label;     /* shows "70%"                           */
+static lv_obj_t *wake_catcher;  /* full-screen tap target while screen off */
+static uint8_t brightness = 100; /* 20..100 percent                       */
+
+static void apply_brightness(uint8_t pct)
+{
+    brightness = pct;
+    lv_obj_set_style_bg_opa(dim_sheet, (lv_opa_t)((100 - pct) * 255 / 100), 0);
+    lv_label_set_text_fmt(pct_label, "%u%%", pct);
+}
+
+static void slider_changed_cb(lv_event_t *e)
+{
+    lv_obj_t *slider = lv_event_get_target(e);
+    apply_brightness((uint8_t)lv_slider_get_value(slider));
+}
+
+static void wake_cb(lv_event_t *e)
+{
+    lv_obj_add_flag(wake_catcher, LV_OBJ_FLAG_HIDDEN);
+    backlight_set(true);
+}
+
+static void screen_off_cb(lv_event_t *e)
+{
+    backlight_set(false);
+    lv_obj_clear_flag(wake_catcher, LV_OBJ_FLAG_HIDDEN);   /* next tap anywhere wakes it */
+}
+
+/* A plain full-screen object with no border, padding or rounded corners. */
+static lv_obj_t *full_screen_layer(lv_obj_t *parent)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_size(o, LV_PCT(100), LV_PCT(100));
+    lv_obj_set_style_bg_color(o, lv_color_black(), 0);
+    return o;
+}
 
 /* Build the screen. Runs once, with the LVGL lock held. */
 static void build_ui(void)
@@ -35,6 +96,46 @@ static void build_ui(void)
     lv_obj_set_style_text_font(sub, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(sub, lv_palette_main(LV_PALETTE_GREEN), 0);
     lv_obj_align_to(sub, name, LV_ALIGN_OUT_BOTTOM_MID, 0, 16);
+
+    /* Brightness row along the bottom: label, slider, percentage. */
+    lv_obj_t *bl = lv_label_create(scr);
+    lv_label_set_text(bl, "Brightness");
+    lv_obj_set_style_text_font(bl, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(bl, lv_color_white(), 0);
+    lv_obj_align(bl, LV_ALIGN_BOTTOM_LEFT, 30, -50);
+
+    lv_obj_t *slider = lv_slider_create(scr);
+    lv_slider_set_range(slider, 20, 100);            /* never fully black */
+    lv_slider_set_value(slider, brightness, LV_ANIM_OFF);
+    lv_obj_set_size(slider, 380, 24);
+    lv_obj_align(slider, LV_ALIGN_BOTTOM_LEFT, 190, -54);
+    lv_obj_add_event_cb(slider, slider_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
+
+    pct_label = lv_label_create(scr);
+    lv_obj_set_style_text_font(pct_label, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(pct_label, lv_color_white(), 0);
+    lv_obj_align(pct_label, LV_ALIGN_BOTTOM_LEFT, 600, -50);
+
+    /* Screen off button, top right. */
+    lv_obj_t *btn = lv_btn_create(scr);
+    lv_obj_set_size(btn, 200, 64);
+    lv_obj_align(btn, LV_ALIGN_TOP_RIGHT, -24, 24);
+    lv_obj_add_event_cb(btn, screen_off_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *btn_txt = lv_label_create(btn);
+    lv_label_set_text(btn_txt, "Screen off");
+    lv_obj_set_style_text_font(btn_txt, &lv_font_montserrat_24, 0);
+    lv_obj_center(btn_txt);
+
+    /* Top layer: the dimming sheet (touches pass through) ... */
+    dim_sheet = full_screen_layer(lv_layer_top());
+    lv_obj_clear_flag(dim_sheet, LV_OBJ_FLAG_CLICKABLE);
+    /* ... and the hidden wake-up catcher (catches the first tap when dark). */
+    wake_catcher = full_screen_layer(lv_layer_top());
+    lv_obj_set_style_bg_opa(wake_catcher, LV_OPA_TRANSP, 0);
+    lv_obj_add_flag(wake_catcher, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(wake_catcher, wake_cb, LV_EVENT_CLICKED, NULL);
+
+    apply_brightness(brightness);
 }
 
 void app_main(void)
@@ -72,5 +173,5 @@ void app_main(void)
         build_ui();
         esp_lv_adapter_unlock();
     }
-    ESP_LOGI(TAG, "Name screen shown");
+    ESP_LOGI(TAG, "Name screen shown, brightness %u%%", brightness);
 }
