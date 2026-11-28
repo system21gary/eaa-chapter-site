@@ -1941,7 +1941,7 @@ static void build_picker(void)
 
     pick_presets = flex_row(picker);
     for (size_t i = 0; i < airport_preset_count(); i++) pick_chip(pick_presets, airport_preset(i));
-    button(pick_presets, "Type a code", 200, 52, pick_type_cb, NULL);
+    button(pick_presets, "Type a code", 160, 52, pick_type_cb, NULL);   /* 160: 9 presets still fit 2 rows */
 
     pick_recent_row = flex_row(picker);                     /* "Recent" + up to 4 buttons */
     text(pick_recent_row, "Recent", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
