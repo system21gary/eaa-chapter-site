@@ -20,6 +20,7 @@ open it in any browser, no internet or install needed.
 | 11 Live ADS-B on the desktop: adsb.fi v3 (nm!), parsing, privacy, checking against adsb.fi's own distances | GJA-1018 | [lesson-11-live-adsb-desktop.html](lesson-11-live-adsb-desktop.html) |
 | 12 Live ADS-B on the board: HTTPS background task, cJSON parser, queue hand-off, live list and radar, STALE, adsb.fi credit, bigger app partition | GJA-1019 | [lesson-12-live-adsb-on-board.html](lesson-12-live-adsb-on-board.html) |
 | 13 Smooth motion: measure repainted pixels, fix the sweep (3x less repainting), dead reckoning, sweep glow, 3-minute trails, label turns | GJA-1020 | [lesson-13-smooth-motion.html](lesson-13-smooth-motion.html) |
+| 14 Routes, honestly: hexdb.io lookups (desktop prototype, then the board), a cache, a fit check against position, two-page detail pane | GJA-1021 | [lesson-14-routes.html](lesson-14-routes.html) |
 
 ## Firmware projects
 
@@ -27,7 +28,7 @@ open it in any browser, no internet or install needed.
 |---|---|---|
 | hello: first program (greeting, chip facts, countdown) | GJA-1008 | [projects/hello](projects/hello) |
 | radar: the Plane Radar firmware, starting as Waveshare's unchanged 4.3B LVGL v8 demo (tag `skeleton-v0`) | GJA-1008 onwards | [projects/radar](projects/radar) |
-| adsb-desktop: Node.js prototype of the ADS-B feed (no packages; Node 18+) | GJA-1018 | [projects/adsb-desktop](projects/adsb-desktop) |
+| adsb-desktop: Node.js prototypes: the ADS-B feed (adsb.mjs) and route lookups (routes.mjs); no packages, Node 18+ | GJA-1018, GJA-1021 | [projects/adsb-desktop](projects/adsb-desktop) |
 
 Open each project folder on its own in VS Code (File, Open Folder) so the ESP-IDF extension recognises it.
 
