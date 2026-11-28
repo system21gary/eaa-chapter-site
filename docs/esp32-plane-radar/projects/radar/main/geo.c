@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · geo.c. Ticket 09 (GJA-1016).
+ * ESP32 Plane Radar · geo.c. Tickets 09 and 13 (GJA-1016, GJA-1020).
  */
 #include "geo.h"
 
@@ -31,4 +31,13 @@ void geo_great_circle(double lat0, double lon0, double lat, double lon,
     if (b < 0) b += 360.0;
     *dist_nm = (float)(2 * asin(sqrt(h)) * EARTH_NM);
     *bearing_deg = (float)b;
+}
+
+/* geo_flat backwards: north and east parts of the move, then back to degrees. */
+void geo_move(double lat, double lon, float track_deg, float dist_nm,
+              double *lat2, double *lon2)
+{
+    double t = track_deg * DEG2RAD;
+    *lat2 = lat + dist_nm * cos(t) / 60.0;
+    *lon2 = lon + dist_nm * sin(t) / (60.0 * cos(lat * DEG2RAD));
 }

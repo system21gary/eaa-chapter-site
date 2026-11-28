@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 13 (GJA-1020), stage 2: one sweep object that redraws only the box it moved through.
+ * ESP32 Plane Radar · Ticket 13 (GJA-1020), stage 4: fading 3-minute trails; crowded labels take turns.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -36,6 +36,7 @@
 #include "lvgl.h"
 #include "adsb.h"                    /* our own module: live traffic from adsb.fi */
 #include "airports.h"                /* our own module: airports to centre on */
+#include "geo.h"                     /* our own module: positions, distances */
 #include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
 
@@ -347,8 +348,9 @@ static const airport_t *centre;
 static lv_obj_t *radar_canvas;
 static lv_color_t *radar_buf;
 
-/* A point 'r' pixels from the centre at compass bearing 'deg'. */
-static void radar_point(int r, float deg, lv_point_t *p)
+/* A point 'r' pixels from the centre at compass bearing 'deg'.
+ * (Ticket 13: r may have a fraction, for aircraft gliding a pixel at a time.) */
+static void radar_point(float r, float deg, lv_point_t *p)
 {
     float a = deg * (float)M_PI / 180.0f;
     p->x = RADAR_CX + (lv_coord_t)lroundf(r * sinf(a));
@@ -454,6 +456,8 @@ static void refr_monitor_cb(lv_disp_drv_t *drv, uint32_t ms, uint32_t px)
     refr_px += px;                               /* add up; the report divides by frames */
 }
 
+static void blips_glow(int64_t now, bool sweep_running);   /* with the aircraft, below */
+
 /* Run the sweep only when it is switched on AND someone can see it. */
 static void sweep_update_running(void)
 {
@@ -466,6 +470,7 @@ static void sweep_update_running(void)
         if (run) lv_timer_resume(sweep_timer);
         else     lv_timer_pause(sweep_timer);
     }
+    blips_glow(esp_timer_get_time(), run);       /* no sweep: every aircraft bright */
     stats_since = esp_timer_get_time();          /* fresh statistics after a change */
     frames = 0;
     frame_us_total = frame_us_max = 0;
@@ -530,6 +535,7 @@ static void sweep_timer_cb(lv_timer_t *t)
     box.x2 += 3;
     box.y2 += 3;
     lv_obj_invalidate_area(sweep_obj, &box);            /* repaint only this box   */
+    blips_glow(t0, true);                               /* light up what it passed */
     lv_refr_now(NULL);                         /* draw this frame now, so we can time it */
     int64_t us = esp_timer_get_time() - t0;
 
@@ -554,20 +560,47 @@ static void sweep_timer_cb(lv_timer_t *t)
 /* The aircraft table (traffic.h): used by the radar below and the list further down. */
 static aircraft_t traffic[TRAFFIC_MAX];
 static size_t traffic_n;
+static int selected = -1;                       /* index into traffic[], -1 = none */
 
 /* --- Aircraft on the radar ----------------------------------------------------------
  * Each aircraft is a small box holding a triangle (pointing along its track),
  * a callsign label, and a red dot used instead when it is beyond the range.
  * The boxes live in a transparent 480 x 480 layer over the canvas and sweep,
- * which also clips anything that would spill into the list pane.            */
+ * which also clips anything that would spill into the list pane.
+ *
+ * Ticket 13:
+ *  - An aircraft KEEPS its blip from one update to the next (matched by its
+ *    hex code), even though the list re-sorts every 5 s. Only newcomers and
+ *    leavers change blips.
+ *  - A blip changes only what changed (position, colour, text, ...). Every
+ *    change makes LVGL repaint that spot, and with more than 32 spots in one
+ *    frame LVGL gives up and repaints the whole screen.
+ *  - Between updates each aircraft glides along its track (dead reckoning).
+ *  - The sweep lights each aircraft up as it passes; it dims over 2 seconds. */
 #define BLIP_C 15                                 /* icon centre inside its box */
 #define BLIP_W 150                                /* box width: icon + callsign  */
+#define DR_MAX_S 15                               /* never guess further ahead than STALE */
 typedef struct {
     lv_obj_t  *box, *icon, *label, *dot;
     lv_point_t pts[4];                            /* triangle, closed: lv_line keeps a pointer */
+    char       hex[7];                            /* which aircraft it shows; "" = free */
+    int        ac;                                /* where that aircraft is in traffic[]; -1 = none */
+    /* What is on the screen now, so that only changes are made: */
+    bool       shown, fresh, inside, flip, sel;
+    lv_coord_t x, y;
+    float      brg;                               /* its bearing on screen, for the glow */
+    int        track;
+    uint32_t   col;
+    char       text[sizeof(traffic[0].callsign)];
+    uint8_t    glow;                              /* 0 bright, 1 fading, 2 dim */
+    int64_t    lit_us;                            /* when the sweep last passed over it */
+    lv_coord_t tw;                                /* callsign width in pixels */
+    bool       crowded, label_on;                 /* label hidden to avoid an overlap? */
+    uint8_t    waits;                             /* turns its label has waited */
 } blip_t;
 static blip_t blips[TRAFFIC_MAX];
 static lv_obj_t *radar_layer;
+static int64_t fix_us;              /* when the current positions arrived; 0 = demo (no gliding) */
 
 /* Colour by altitude (the spec, from mianos/adsb-monitor). Emergencies win. */
 static lv_color_t altitude_color(const aircraft_t *a)
@@ -598,17 +631,370 @@ static void select_aircraft(int idx);          /* declared here, defined further
 
 static void blip_clicked_cb(lv_event_t *e)
 {
-    select_aircraft((int)(intptr_t)lv_event_get_user_data(e));
+    const blip_t *b = &blips[(int)(intptr_t)lv_event_get_user_data(e)];
+    if (b->ac >= 0) select_aircraft(b->ac);
+}
+
+/* Where is this aircraft now? Its last report, moved on along its track at
+ * its ground speed for as long as the report is old: the time since it
+ * arrived, plus how old it already was then (pos_age_s). Demo traffic and
+ * aircraft on the ground stay put.                                        */
+static void dr_position(const aircraft_t *a, int64_t now, double *lat, double *lon)
+{
+    *lat = a->lat;
+    *lon = a->lon;
+    if (fix_us == 0 || a->on_ground || a->gs_kt == 0) return;
+    float secs = (now - fix_us) / 1e6f + a->pos_age_s;
+    if (secs > DR_MAX_S) secs = DR_MAX_S;
+    geo_move(a->lat, a->lon, a->track_deg, a->gs_kt * secs / 3600.0f, lat, lon);   /* knots x hours = nm */
 }
 
 /* The selected aircraft gets a blue box behind it and a thicker outline. */
-static void blips_highlight(int sel)
+static void blip_select_state(blip_t *b)
 {
-    for (size_t i = 0; i < traffic_n && radar_layer; i++) {
-        bool on = (int)i == sel;
-        lv_obj_set_style_bg_opa(blips[i].box, on ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-        lv_obj_set_style_line_width(blips[i].icon, on ? 4 : 3, 0);
-        if (on) lv_obj_move_foreground(blips[i].box);  /* on top of its neighbours */
+    bool sel = b->ac >= 0 && b->ac == selected;
+    if (!b->fresh && sel == b->sel) return;
+    lv_obj_set_style_bg_opa(b->box, sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    lv_obj_set_style_line_width(b->icon, sel ? 4 : 3, 0);
+    if (sel) lv_obj_move_foreground(b->box);      /* on top of its neighbours */
+    b->sel = sel;
+}
+
+/* --- Trails ------------------------------------------------------------------------
+ * A breadcrumb trail behind each aircraft: where it was over the last 3
+ * minutes, one point every 10 s, fading with age (the spec). Trails are kept
+ * by hex code, in PSRAM, so an aircraft keeps its trail when the list
+ * re-sorts; a trail is forgotten 60 s after its aircraft was last seen.
+ * Each trail is three lines: older (faint), newer, and a short tip from the
+ * newest point to where the aircraft is now. Mostly only the tip changes.
+ * Lesson from the sweep: an lv_line's area runs from its own top-left corner
+ * to its furthest point, so each line is placed AT the corner of its points,
+ * with the points measured from there. LVGL then repaints just that box. */
+#define TRAIL_POINTS    18                        /* 3 minutes ...          */
+#define TRAIL_STEP_S    10                        /* ... one point every 10 s */
+#define TRAIL_SLOTS     40                        /* more than 30: aircraft come and go */
+#define TRAIL_FORGET_S  60                        /* spec: forget after 60 s unseen */
+#define TRAIL_PIECE_MAX (TRAIL_POINTS / 2 + 1)
+typedef struct {
+    char    hex[7];                               /* "" = free */
+    uint8_t n;                                    /* points stored, oldest first */
+    int64_t added_us, seen_us;
+    double  lat[TRAIL_POINTS], lon[TRAIL_POINTS];
+} trail_t;
+typedef struct {
+    lv_obj_t  *line;
+    lv_point_t pts[TRAIL_PIECE_MAX];              /* lv_line keeps a pointer: kept here */
+    uint8_t    n;                                 /* 0 = hidden */
+    lv_coord_t x, y;
+    uint32_t   col;
+    lv_opa_t   opa;
+} trail_piece_t;
+static trail_t *trails;                           /* TRAIL_SLOTS, in PSRAM */
+static trail_piece_t (*trail_lines)[3];           /* 3 per blip, in PSRAM */
+
+static trail_t *trail_find(const char *hex)
+{
+    for (int k = 0; trails && hex[0] && k < TRAIL_SLOTS; k++) {
+        if (strcmp(trails[k].hex, hex) == 0) return &trails[k];
+    }
+    return NULL;
+}
+
+/* A new batch arrived: every aircraft adds a point if its last is 10 s old;
+ * trails of aircraft not seen for 60 s are forgotten.                     */
+static void trails_update(int64_t now)
+{
+    if (trails == NULL) return;
+    for (size_t i = 0; i < traffic_n; i++) {
+        const aircraft_t *a = &traffic[i];
+        trail_t *t = trail_find(a->hex);
+        if (t == NULL) {                          /* new: a free slot, or the stalest one */
+            t = &trails[0];
+            for (int k = 0; k < TRAIL_SLOTS; k++) {
+                if (trails[k].hex[0] == '\0') {
+                    t = &trails[k];
+                    break;
+                }
+                if (trails[k].seen_us < t->seen_us) t = &trails[k];
+            }
+            memset(t, 0, sizeof(*t));
+            memcpy(t->hex, a->hex, sizeof(t->hex));
+        }
+        t->seen_us = now;
+        if (t->n > 0 && now - t->added_us < TRAIL_STEP_S * 1000000LL) continue;
+        if (t->n == TRAIL_POINTS) {               /* full: the oldest point drops off */
+            memmove(t->lat, t->lat + 1, (TRAIL_POINTS - 1) * sizeof(double));
+            memmove(t->lon, t->lon + 1, (TRAIL_POINTS - 1) * sizeof(double));
+            t->n--;
+        }
+        t->lat[t->n] = a->lat;
+        t->lon[t->n] = a->lon;
+        t->n++;
+        t->added_us = now;
+    }
+    for (int k = 0; k < TRAIL_SLOTS; k++) {
+        if (trails[k].hex[0] && now - trails[k].seen_us > TRAIL_FORGET_S * 1000000LL) {
+            trails[k].hex[0] = '\0';
+            trails[k].n = 0;
+        }
+    }
+}
+
+/* Where (lat, lon) is on the radar, in pixels; false if beyond the range. */
+static bool radar_xy(double lat, double lon, lv_point_t *p)
+{
+    float dist, brg;
+    geo_flat(centre->lat, centre->lon, lat, lon, &dist, &brg);
+    float range = RANGES_NM[range_idx];
+    radar_point(LV_MIN(dist, range) / range * RADAR_R, brg, p);
+    return dist <= range;
+}
+
+/* Set one trail line to these screen points (hide it if fewer than 2),
+ * changing only what changed.                                            */
+static void trail_piece_set(trail_piece_t *tp, const lv_point_t *p, int n, lv_color_t col, lv_opa_t opa)
+{
+    if (n < 2) {
+        if (tp->n) {
+            lv_obj_add_flag(tp->line, LV_OBJ_FLAG_HIDDEN);
+            tp->n = 0;
+        }
+        return;
+    }
+    lv_coord_t x = p[0].x, y = p[0].y;           /* the box's top-left corner ... */
+    for (int i = 1; i < n; i++) {
+        x = LV_MIN(x, p[i].x);
+        y = LV_MIN(y, p[i].y);
+    }
+    x -= 2;                                       /* ... with room for the line's width */
+    y -= 2;
+    lv_point_t rel[TRAIL_PIECE_MAX];
+    for (int i = 0; i < n; i++) {
+        rel[i].x = p[i].x - x;                    /* points measured from the corner */
+        rel[i].y = p[i].y - y;
+    }
+    if (n != tp->n || x != tp->x || y != tp->y || memcmp(rel, tp->pts, n * sizeof(lv_point_t)) != 0) {
+        if (tp->n == 0) lv_obj_clear_flag(tp->line, LV_OBJ_FLAG_HIDDEN);
+        memcpy(tp->pts, rel, n * sizeof(lv_point_t));
+        lv_obj_set_pos(tp->line, x, y);
+        lv_line_set_points(tp->line, tp->pts, n);
+        tp->n = n;
+        tp->x = x;
+        tp->y = y;
+    }
+    if (lv_color_to32(col) != tp->col) {
+        lv_obj_set_style_line_color(tp->line, col, 0);
+        tp->col = lv_color_to32(col);
+    }
+    if (opa != tp->opa) {
+        lv_obj_set_style_line_opa(tp->line, opa, 0);
+        tp->opa = opa;
+    }
+}
+
+/* Draw blip s's trail up to 'now_pt' (where the aircraft is drawn now).
+ * Only the part inside the range ring is drawn; none for edge dots.      */
+static void trail_show(int s, const lv_point_t *now_pt, bool inside, lv_color_t col)
+{
+    if (trail_lines == NULL) return;
+    const trail_t *t = (inside && blips[s].ac >= 0) ? trail_find(blips[s].hex) : NULL;
+    lv_point_t q[TRAIL_POINTS];
+    int m = 0;                                    /* points inside the ring, oldest first */
+    if (t) {
+        int j = t->n;
+        while (j > 0 && radar_xy(t->lat[j - 1], t->lon[j - 1], &q[j - 1])) j--;   /* newest back */
+        m = t->n - j;
+        memmove(q, q + j, m * sizeof(lv_point_t));
+    }
+    int half = (m - 1) / 2;                       /* older: 0..half, newer: half..m-1 */
+    trail_piece_set(&trail_lines[s][0], q, m >= 2 ? half + 1 : 0, col, LV_OPA_30);
+    trail_piece_set(&trail_lines[s][1], q + half, m >= 2 ? m - half : 0, col, LV_OPA_50);
+    lv_point_t tip[2];
+    if (m >= 1) {
+        tip[0] = q[m - 1];
+        tip[1] = *now_pt;
+    }
+    trail_piece_set(&trail_lines[s][2], tip, m >= 1 ? 2 : 0, col, LV_OPA_50);
+}
+
+static void trails_create(void)
+{
+    trails = heap_caps_calloc(TRAIL_SLOTS, sizeof(trail_t), MALLOC_CAP_SPIRAM);
+    trail_lines = heap_caps_calloc(TRAFFIC_MAX, sizeof(*trail_lines), MALLOC_CAP_SPIRAM);
+    if (trails == NULL || trail_lines == NULL) {
+        ESP_LOGE(TAG, "No PSRAM for trails: running without them");
+        free(trails);
+        free(trail_lines);
+        trails = NULL;
+        trail_lines = NULL;
+        return;
+    }
+    for (int s = 0; s < TRAFFIC_MAX; s++) {
+        for (int k = 0; k < 3; k++) {
+            lv_obj_t *l = lv_line_create(radar_layer);   /* before the blips: underneath them */
+            lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE);
+            lv_obj_add_flag(l, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_set_style_line_width(l, 2, 0);
+            lv_obj_set_style_line_rounded(l, true, 0);
+            trail_lines[s][k].line = l;
+        }
+    }
+}
+
+/* The label is shown when the aircraft is inside the ring and not crowded out. */
+static void blip_label_state(blip_t *b)
+{
+    bool on = b->inside && !b->crowded;
+    if (!b->fresh && on == b->label_on) return;
+    if (on) lv_obj_clear_flag(b->label, LV_OBJ_FLAG_HIDDEN);
+    else    lv_obj_add_flag(b->label, LV_OBJ_FLAG_HIDDEN);
+    b->label_on = on;
+}
+
+/* Show blip 's' where its aircraft is now (or hide it if it is free),
+ * changing only what changed.                                              */
+static void blip_show(int s, int64_t now)
+{
+    blip_t *b = &blips[s];
+    if (radar_layer == NULL) return;
+    if (b->ac < 0) {
+        if (b->shown) {
+            lv_obj_add_flag(b->box, LV_OBJ_FLAG_HIDDEN);
+            b->shown = false;
+        }
+        trail_show(s, NULL, false, lv_color_black());   /* and its trail */
+        return;
+    }
+    const aircraft_t *a = &traffic[b->ac];
+    double lat, lon;
+    float dist, brg;
+    dr_position(a, now, &lat, &lon);
+    geo_flat(centre->lat, centre->lon, lat, lon, &dist, &brg);
+    float range = RANGES_NM[range_idx];
+    bool inside = dist <= range;
+    lv_point_t p;
+    radar_point(inside ? dist / range * RADAR_R : RADAR_R, brg, &p);   /* nm -> pixels */
+    b->brg = brg;
+
+    bool flip = p.x > RADAR_SIZE - BLIP_W;       /* near the right edge: label on the left */
+    int icon_x = flip ? BLIP_W - 2 * BLIP_C : 0; /* icon's place inside the box */
+    if (b->fresh || flip != b->flip) {
+        lv_obj_set_pos(b->icon, icon_x, 0);
+        lv_obj_set_pos(b->dot, icon_x + BLIP_C - 5, BLIP_C - 5);
+        lv_obj_set_pos(b->label, flip ? 0 : 2 * BLIP_C + 2, 3);
+        lv_obj_set_style_text_align(b->label, flip ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
+        b->flip = flip;
+    }
+    lv_coord_t x = p.x - icon_x - BLIP_C, y = p.y - BLIP_C;
+    if (b->fresh || x != b->x || y != b->y) {    /* most of the time: only this */
+        lv_obj_set_pos(b->box, x, y);
+        b->x = x;
+        b->y = y;
+    }
+    if (b->fresh || inside != b->inside) {
+        if (inside) {
+            lv_obj_clear_flag(b->icon, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(b->dot, LV_OBJ_FLAG_HIDDEN);
+        } else {                                   /* beyond range: red dot on the edge */
+            lv_obj_add_flag(b->icon, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(b->dot, LV_OBJ_FLAG_HIDDEN);
+        }
+        b->inside = inside;
+    }
+    blip_label_state(b);
+    if (inside) {
+        lv_color_t col = altitude_color(a);
+        if (b->fresh || a->track_deg != b->track) {
+            icon_points(b->pts, a->track_deg);
+            lv_line_set_points(b->icon, b->pts, 4);
+            b->track = a->track_deg;
+        }
+        if (b->fresh || lv_color_to32(col) != b->col) {
+            lv_obj_set_style_line_color(b->icon, col, 0);
+            lv_obj_set_style_text_color(b->label, col, 0);
+            b->col = lv_color_to32(col);
+        }
+        if (b->fresh || strcmp(a->callsign, b->text) != 0) {
+            lv_label_set_text(b->label, a->callsign);
+            strlcpy(b->text, a->callsign, sizeof(b->text));
+            lv_point_t size;                       /* its width, for the overlap check */
+            lv_txt_get_size(&size, a->callsign, FONT_PANE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+            b->tw = size.x;
+        }
+    }
+    trail_show(s, &p, inside, altitude_color(a));
+    blip_select_state(b);
+    if (!b->shown) {
+        lv_obj_clear_flag(b->box, LV_OBJ_FLAG_HIDDEN);
+        b->shown = true;
+    }
+    b->fresh = false;
+}
+
+/* Give every aircraft in traffic[] a blip. Aircraft already on the radar keep
+ * theirs (same hex code), whatever their new place in the list; newcomers
+ * take a free blip; blips of aircraft that have gone become free.          */
+static void blips_assign(void)
+{
+    bool has_blip[TRAFFIC_MAX] = { false };
+    for (int s = 0; s < TRAFFIC_MAX; s++) {
+        blip_t *b = &blips[s];
+        b->ac = -1;
+        for (size_t i = 0; b->hex[0] && i < traffic_n; i++) {
+            if (!has_blip[i] && strcmp(traffic[i].hex, b->hex) == 0) {
+                b->ac = (int)i;                    /* same aircraft, maybe a new row */
+                has_blip[i] = true;
+                break;
+            }
+        }
+        if (b->ac < 0) b->hex[0] = '\0';           /* it has gone: the blip is free */
+    }
+    int s = 0;
+    for (size_t i = 0; i < traffic_n; i++) {
+        if (has_blip[i]) continue;
+        while (s < TRAFFIC_MAX && blips[s].ac >= 0) s++;   /* the next free blip */
+        if (s == TRAFFIC_MAX) break;                       /* can't happen: 30 and 30 */
+        blip_t *b = &blips[s];
+        b->ac = (int)i;
+        memcpy(b->hex, traffic[i].hex, sizeof(b->hex));
+        b->fresh = true;                           /* a different aircraft: set everything */
+        b->glow = UINT8_MAX;
+        b->lit_us = 0;
+        b->crowded = false;
+        b->waits = 0;
+    }
+}
+
+/* Selection changed: update the (at most two) blips whose state differs. */
+static void blips_highlight(void)
+{
+    for (int s = 0; s < TRAFFIC_MAX && radar_layer; s++) {
+        if (blips[s].shown) blip_select_state(&blips[s]);
+    }
+}
+
+/* The sweep lights an aircraft up as it passes over it; it dims over 2 s.
+ * Called every sweep frame. Only blips whose step changes are touched: a
+ * spot or two per frame.                                                  */
+static const lv_opa_t GLOW_OPA[] = { LV_OPA_COVER, LV_OPA_80, LV_OPA_60 };
+
+static void blips_glow(int64_t now, bool sweep_running)
+{
+    for (int s = 0; s < TRAFFIC_MAX && radar_layer; s++) {
+        blip_t *b = &blips[s];
+        if (!b->shown) continue;
+        uint8_t g = 0;                             /* no sweep, or selected: always bright */
+        if (sweep_running && !b->sel) {
+            float behind = fmodf(sweep_deg - b->brg + 360.0f, 360.0f);  /* degrees since the beam passed */
+            if (behind < SWEEP_STEP_DEG) b->lit_us = now;               /* it just did */
+            int64_t age = now - b->lit_us;
+            g = age < 1000000 ? 0 : age < 2000000 ? 1 : 2;
+        }
+        if (g == b->glow) continue;
+        lv_obj_set_style_line_opa(b->icon, GLOW_OPA[g], 0);
+        lv_obj_set_style_text_opa(b->label, GLOW_OPA[g], 0);
+        lv_obj_set_style_bg_opa(b->dot, GLOW_OPA[g], 0);
+        b->glow = g;
     }
 }
 
@@ -619,13 +1005,17 @@ static void blips_create(void)
     lv_obj_set_pos(radar_layer, 0, 0);
     lv_obj_set_size(radar_layer, RADAR_SIZE, RADAR_SIZE);
     lv_obj_clear_flag(radar_layer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-    for (size_t i = 0; i < TRAFFIC_MAX; i++) {       /* all 30, so live data can fill them */
+    trails_create();                                  /* first, so trails sit under the aircraft */
+    for (int i = 0; i < TRAFFIC_MAX; i++) {          /* all 30, so live data can fill them */
         blip_t *b = &blips[i];
+        b->ac = -1;
+        b->fresh = true;
+        b->glow = UINT8_MAX;
         b->box = lv_obj_create(radar_layer);
         lv_obj_remove_style_all(b->box);
         lv_obj_set_size(b->box, BLIP_W, 2 * BLIP_C);
         lv_obj_clear_flag(b->box, LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(b->box, LV_OBJ_FLAG_CLICKABLE);       /* tap the aircraft or its label */
+        lv_obj_add_flag(b->box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);  /* hidden until used */
         lv_obj_add_event_cb(b->box, blip_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
         lv_obj_set_style_radius(b->box, 6, 0);
         lv_obj_set_style_bg_color(b->box, lv_palette_darken(LV_PALETTE_BLUE, 3), 0);
@@ -645,45 +1035,80 @@ static void blips_create(void)
     }
 }
 
-/* Put every aircraft in its place for the current range. */
+/* Everything again, e.g. after the range or the centre changed. */
 static void blips_place(void)
 {
     if (radar_layer == NULL) return;
-    float range = RANGES_NM[range_idx];
-    for (size_t i = traffic_n; i < TRAFFIC_MAX; i++) {
-        lv_obj_add_flag(blips[i].box, LV_OBJ_FLAG_HIDDEN);    /* unused this time round */
+    blips_assign();
+    int64_t now = esp_timer_get_time();
+    for (int s = 0; s < TRAFFIC_MAX; s++) {
+        blips[s].fresh = true;
+        blip_show(s, now);
     }
-    for (size_t i = 0; i < traffic_n; i++) {
-        const aircraft_t *a = &traffic[i];
-        blip_t *b = &blips[i];
-        lv_obj_clear_flag(b->box, LV_OBJ_FLAG_HIDDEN);
-        bool inside = a->dist_nm <= range;
-        int r = inside ? (int)lroundf(a->dist_nm / range * RADAR_R) : RADAR_R;   /* nm -> pixels */
-        lv_point_t s;
-        radar_point(r, a->bearing_deg, &s);
-        /* Near the right edge the callsign would be cut off: put it on the left. */
-        bool flip = s.x > RADAR_SIZE - BLIP_W;
-        int icon_x = flip ? BLIP_W - 2 * BLIP_C : 0;        /* icon's place inside the box */
-        lv_obj_set_pos(b->box, s.x - icon_x - BLIP_C, s.y - BLIP_C);
-        lv_obj_set_pos(b->icon, icon_x, 0);
-        lv_obj_set_pos(b->dot, icon_x + BLIP_C - 5, BLIP_C - 5);
-        lv_obj_set_pos(b->label, flip ? 0 : 2 * BLIP_C + 2, 3);
-        lv_obj_set_style_text_align(b->label, flip ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
-        if (inside) {
-            lv_color_t col = altitude_color(a);
-            icon_points(b->pts, a->track_deg);
-            lv_line_set_points(b->icon, b->pts, 4);
-            lv_obj_set_style_line_color(b->icon, col, 0);
-            lv_label_set_text(b->label, a->callsign);
-            lv_obj_set_style_text_color(b->label, col, 0);
-            lv_obj_clear_flag(b->icon, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(b->label, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(b->dot, LV_OBJ_FLAG_HIDDEN);
-        } else {                                   /* beyond range: red dot on the edge */
-            lv_obj_add_flag(b->icon, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(b->label, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(b->dot, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* Gliding: every 100 ms, the next 3 blips move to where their aircraft is now.
+ * Each blip moves once a second, and each refresh has only a few changed
+ * spots (LVGL redraws every 30 ms). A blip whose pixel position hasn't
+ * changed costs nothing: at 100 nm range a jet moves a pixel every 3 s.   */
+#define MOTION_TICK_MS  100
+#define MOTION_PER_TICK 3
+
+static void motion_timer_cb(lv_timer_t *t)
+{
+    static int next;
+    int64_t now = esp_timer_get_time();
+    for (int k = 0; k < MOTION_PER_TICK; k++) {
+        blip_show(next, now);
+        next = (next + 1) % TRAFFIC_MAX;
+    }
+}
+
+/* Labels that would overlap take turns (the spec: label-collision cycling).
+ * Every 3 s: the selected aircraft's label first, then the others, those that
+ * have waited longest first. A label that would overlap one already placed is
+ * hidden this time, and so gets priority next time.                       */
+#define DECLUTTER_MS 3000
+
+static bool areas_overlap(const lv_area_t *a, const lv_area_t *b)
+{
+    return a->x1 <= b->x2 && b->x1 <= a->x2 && a->y1 <= b->y2 && b->y1 <= a->y2;
+}
+
+static void declutter_timer_cb(lv_timer_t *t)
+{
+    int order[TRAFFIC_MAX], n = 0;
+    for (int s = 0; s < TRAFFIC_MAX; s++) {
+        if (blips[s].shown && blips[s].inside) order[n++] = s;
+    }
+    for (int i = 1; i < n; i++) {                  /* sort: selected, then longest wait */
+        int s = order[i], j = i;
+        int key = blips[s].sel ? 1000 : blips[s].waits;
+        while (j > 0 && (blips[order[j - 1]].sel ? 1000 : blips[order[j - 1]].waits) < key) {
+            order[j] = order[j - 1];
+            j--;
         }
+        order[j] = s;
+    }
+    lv_area_t placed[TRAFFIC_MAX];
+    int np = 0;
+    for (int k = 0; k < n; k++) {
+        blip_t *b = &blips[order[k]];
+        lv_area_t r;                               /* where its text is on the screen */
+        r.x1 = b->x + (b->flip ? (BLIP_W - 2 * BLIP_C - 4) - b->tw : 2 * BLIP_C + 2);
+        r.y1 = b->y + 3;
+        r.x2 = r.x1 + b->tw + 2;                   /* + a 2 px gap */
+        r.y2 = r.y1 + 24;
+        bool clash = false;
+        for (int j = 0; j < np && !clash; j++) clash = areas_overlap(&r, &placed[j]);
+        b->crowded = clash;
+        if (clash) {
+            if (b->waits < UINT8_MAX) b->waits++;
+        } else {
+            b->waits = 0;
+            placed[np++] = r;
+        }
+        blip_label_state(b);
     }
 }
 
@@ -1050,7 +1475,6 @@ static void wifi_start(void)
  * follows, like a shared display attribute.                                  */
 static lv_style_t style_row, style_cell;
 static lv_obj_t *list_rows, *count_label;
-static int selected = -1;                               /* index into traffic[], -1 = none */
 static lv_obj_t *d_call, *d_reg, *d_alt, *d_speed, *d_where, *d_hint;   /* detail pane lines */
 
 static void list_styles_init(void)
@@ -1127,7 +1551,7 @@ static void select_aircraft(int idx)
     if (selected >= 0 && (uint32_t)selected < n) {
         lv_obj_scroll_to_view(lv_obj_get_child(list_rows, selected), LV_ANIM_ON);
     }
-    blips_highlight(selected);
+    blips_highlight();
     ESP_LOGI(TAG, "Selected: %s", selected >= 0 ? traffic[selected].callsign : "none");
     detail_show();
 }
@@ -1208,7 +1632,7 @@ static void centre_set(const airport_t *a)
     selected = -1;
     radar_draw_background();
     blips_place();
-    blips_highlight(-1);
+    blips_highlight();
     list_show();
     detail_show();
     lv_label_set_text(centre_chip_label, a->code);
@@ -1445,9 +1869,11 @@ static void adsb_timer_cb(lv_timer_t *t)
     for (size_t i = 0; keep[0] && i < traffic_n; i++) {
         if (strcmp(traffic[i].hex, keep) == 0) selected = (int)i;   /* same aircraft, new row */
     }
+    fix_us = last_data_us;                           /* positions are "now": glide on from here */
+    blips_assign();                                  /* same aircraft, same blip; the glide moves them */
+    trails_update(last_data_us);                     /* a breadcrumb every 10 s */
     list_show();
-    blips_place();
-    blips_highlight(selected);
+    blips_highlight();
     detail_show();
     data_status_show();
 }
@@ -1593,6 +2019,8 @@ static void build_ui(void)
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
     lv_timer_create(adsb_timer_cb, 200, NULL);       /* live traffic: check 5x a second */
+    lv_timer_create(motion_timer_cb, MOTION_TICK_MS, NULL);   /* gliding: 3 blips every 100 ms */
+    lv_timer_create(declutter_timer_cb, DECLUTTER_MS, NULL);  /* crowded labels take turns */
 }
 
 void app_main(void)
@@ -1656,4 +2084,4 @@ void app_main(void)
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
     xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
-} 
+}
