@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 12 (GJA-1019), stage 2: live traffic on the radar and in the list.
+ * ESP32 Plane Radar · Ticket 12 (GJA-1019), stage 3: honest status: data age, STALE, credit, fetch now on change.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -413,6 +413,9 @@ static void radar_draw_background(void)
     lv_canvas_draw_line(radar_canvas, v, 2, &cross);
     lv_canvas_draw_text(radar_canvas, RADAR_CX + 10, RADAR_CY + 4, 80, &lbl, centre->code);
 
+    lbl.color = lv_palette_main(LV_PALETTE_GREY);           /* adsb.fi's terms: credit them */
+    lv_canvas_draw_text(radar_canvas, 6, RADAR_SIZE - 26, 160, &lbl, "Data: adsb.fi");
+
     lv_obj_invalidate(radar_canvas);                        /* tell LVGL to repaint it */
     ESP_LOGI(TAG, "Radar background drawn for %u nm in %" PRId64 " ms",
              RANGES_NM[range_idx], (esp_timer_get_time() - t0) / 1000);
@@ -639,6 +642,7 @@ static void show_range(void)
     lv_label_set_text_fmt(range_btn_label, "%u nm", RANGES_NM[range_idx]);
     radar_draw_background();                                 /* ring distances change with range */
     blips_place();                                           /* and so does where everyone sits */
+    adsb_refresh_now();                                      /* and the fetch radius: ask now */
 }
 
 static void range_btn_cb(lv_event_t *e)           /* tap: next range, remember it */
@@ -1109,7 +1113,6 @@ static void list_show(void)
              climb > 0 ? lv_palette_main(LV_PALETTE_GREEN) : lv_palette_main(LV_PALETTE_AMBER));
         cell(row, dist, 56, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
     }
-    lv_label_set_text_fmt(count_label, "%u aircraft", (unsigned)traffic_n);
     lv_obj_update_layout(list_rows);
     lv_obj_scroll_to_y(list_rows, scroll_y, LV_ANIM_OFF);
 }
@@ -1159,6 +1162,7 @@ static void centre_set(const airport_t *a)
     list_show();
     detail_show();
     lv_label_set_text(centre_chip_label, a->code);
+    adsb_refresh_now();                                      /* fetch the new area straight away */
     ESP_LOGI(TAG, "Centre: %s, %s (%.4f, %.4f)", a->code, a->name, a->lat, a->lon);
 }
 
@@ -1319,6 +1323,42 @@ static void build_picker(void)
  * the first batch arrives. Your selection follows the aircraft (by its hex
  * code), not its row number, because the order changes every 5 s.          */
 static QueueHandle_t adsb_queue;
+#define STALE_S 15                         /* spec: STALE after 15 s without data */
+static int64_t last_data_us;               /* when the last live batch arrived (0 = demo) */
+static lv_obj_t *adsb_info_label;          /* Settings: details of the last fetch */
+
+/* Status pane line: "8/30  3s" (8 inside the range ring, 30 shown, data 3 s
+ * old), or red "STALE 20s" after 15 s without data, or "DEMO" before any.
+ * After 60 s without data the aircraft are cleared: better an empty radar
+ * than a confident picture that is a minute out of date.                 */
+#define DROP_S 60
+static void data_status_show(void)
+{
+    if (last_data_us == 0) {
+        lv_label_set_text_fmt(count_label, "%u ac  DEMO", (unsigned)traffic_n);
+        lv_obj_set_style_text_color(count_label, lv_palette_main(LV_PALETTE_GREY), 0);
+        return;
+    }
+    unsigned age = (unsigned)((esp_timer_get_time() - last_data_us) / 1000000);
+    if (age > DROP_S && traffic_n > 0) {
+        traffic_n = 0;                                   /* too old to trust: clear */
+        selected = -1;
+        list_show();
+        blips_place();
+        detail_show();
+    }
+    if (age > STALE_S) {
+        lv_label_set_text_fmt(count_label, "STALE %us", age);
+        lv_obj_set_style_text_color(count_label, lv_palette_main(LV_PALETTE_RED), 0);
+        return;
+    }
+    unsigned in_range = 0;
+    for (size_t i = 0; i < traffic_n; i++) {
+        if (traffic[i].dist_nm <= RANGES_NM[range_idx]) in_range++;
+    }
+    lv_label_set_text_fmt(count_label, "%u/%u  %us", in_range, (unsigned)traffic_n, age);
+    lv_obj_set_style_text_color(count_label, lv_palette_main(LV_PALETTE_GREY), 0);
+}
 
 /* Called by the adsb task: where to look. Reading two small values another
  * task may change is fine here: the worst case is one fetch for the old place. */
@@ -1333,7 +1373,14 @@ static void adsb_where(double *lat, double *lon, unsigned *range_nm)
 static void adsb_timer_cb(lv_timer_t *t)
 {
     adsb_batch_t *b;
-    if (xQueueReceive(adsb_queue, &b, 0) != pdTRUE) return;
+    if (xQueueReceive(adsb_queue, &b, 0) != pdTRUE) {
+        data_status_show();                          /* keep the age ticking */
+        return;
+    }
+    last_data_us = esp_timer_get_time();
+    lv_label_set_text_fmt(adsb_info_label, "adsb.fi: %u of %u aircraft shown, %u blocked, %u KB in %u ms",
+                          (unsigned)b->n, (unsigned)b->received, (unsigned)b->blocked,
+                          (unsigned)((b->bytes + 512) / 1024), (unsigned)b->fetch_ms);
     char keep[sizeof(traffic[0].hex)] = "";          /* remember who was selected */
     if (selected >= 0) memcpy(keep, traffic[selected].hex, sizeof(keep));
 
@@ -1352,6 +1399,7 @@ static void adsb_timer_cb(lv_timer_t *t)
     blips_place();
     blips_highlight(selected);
     detail_show();
+    data_status_show();
 }
 
 /* Settings > Debug opens the Debug panel (defined above, ticket 06). */
@@ -1469,6 +1517,7 @@ static void build_ui(void)
     lv_obj_t *boots = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     lv_label_set_text_fmt(boots, "Boot #%" PRIu32, boot_count);
     mem_label    = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    adsb_info_label = text(settings_panel, "adsb.fi: waiting for Wi-Fi", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     night_label  = text(settings_panel, "Night mode on", FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
     lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
     crash_label  = text(settings_panel, last_crash, FONT_PANE, lv_palette_main(LV_PALETTE_RED));
@@ -1555,5 +1604,5 @@ void app_main(void)
     wifi_start();      /* after the screen exists, so we can show progress */
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
-    xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL); 
+    xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
 }
