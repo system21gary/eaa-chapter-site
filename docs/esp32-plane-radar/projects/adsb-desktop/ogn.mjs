@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * ESP32 Plane Radar · OGN prototype (ticket 16, GJA-1023).
+ * ESP32 Plane Radar · OGN prototype (tickets 16 and 17, GJA-1023 and GJA-1024).
  *
  * The Open Glider Network: ground receivers pick up FLARM (gliders, tugs),
  * OGN trackers, PilotAware and more, and publish them as APRS text lines on
@@ -13,6 +13,9 @@
  *   node ogn.mjs EGBB --save          also save every line in captures/ (Git ignores it)
  *   node ogn.mjs --file fixtures/ogn-sample.txt      read a saved capture, no network
  *   node ogn.mjs --anonymise captures/x.txt out.txt  replace aircraft addresses (to share)
+ *   node ogn.mjs --at -36.55,146.00 --km 150     anywhere else (latitude,longitude)
+ *   node ogn.mjs EGBB --minutes 10 --ddb             ticket 17: also ask the Devices Database
+ *                                                    who each one is, and apply the privacy rules
  *
  * Rules (OGN wiki): aprs.glidernet.org port 14580; always use a range filter
  * (r/lat/lon/km: KILOMETRES); the server sends "#" keep-alives about every
@@ -20,6 +23,7 @@
  * minute, reconnect. Respect opt-outs: never show aircraft whose owners said
  * "don't track" in the OGN Devices Database (ticket 17 checks that).
  */
+import { pathToFileURL } from 'node:url';
 import net from 'node:net';
 import { createReadStream, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';
 
@@ -75,8 +79,33 @@ export function parseLine(line) {
   return a;
 }
 
+/* ---------- privacy and naming: the same rules as ogn_present() in ogn_parse.c ---------- */
+const TYPE_WORD = t => ({ 1: 'Glider', 2: 'Tug', 3: 'Heli', 8: 'Powered', 9: 'Jet' })[t] ?? 'Aircraft';
+/* id: undefined = the DDB hasn't answered; null = not registered; else its entry. */
+export function present(b, id) {
+  if (b.notrack || b.stealth) return null;                         /* never shown */
+  if (b.tocall === 'OGADSB') return { label: b.callsign || b.address, named: true };   /* public ADS-B */
+  if (id === undefined) return null;                               /* not until the DDB has answered */
+  if (id && id.tracked !== 'Y') return null;                       /* "don't track me" */
+  if (id && id.identified === 'Y') return { label: id.cn || id.registration || b.address, named: true };
+  return { label: TYPE_WORD(b.type), named: false };               /* shown, not named */
+}
+
+/* Ask the DDB about these addresses, 10 at a time, one request every 2 s. */
+export async function askDDB(addresses) {
+  const out = new Map();
+  for (let i = 0; i < addresses.length; i += 10) {
+    const batch = addresses.slice(i, i + 10);
+    const res = await fetch('https://ddb.glidernet.org/download/?j=1&device_id=' + batch.join(','), { headers: { 'User-Agent': 'esp32-plane-radar-prototype/1.0' } });
+    const j = await res.json();
+    for (const a of batch) out.set(a, j.devices.find(d => d.device_id === a) ?? null);   /* missing = not registered */
+    if (i + 10 < addresses.length) await new Promise(r => setTimeout(r, 2000));
+  }
+  return out;
+}
+
 /* ---------- summary ---------- */
-function summary(lines) {
+function summary(lines, ddb) {
   const rx = new Map(), ac = new Map(); let server = 0, other = 0;
   for (const l of lines) {
     const p = parseLine(l);
@@ -95,7 +124,9 @@ function summary(lines) {
   for (const [n, r] of [...rx].sort()) console.log(`  ${n.padEnd(10)} ${r.lat != null ? `${r.lat.toFixed(3)}, ${r.lon.toFixed(3)}, ${r.alt_ft} ft` : '(no position beacon)'.padEnd(28)}  ${(r.version ?? '').padEnd(12)} aircraft heard here: ${r.heard}${r.acfts ? `  (its own count, last hour: ${r.acfts})` : ''}`);
   console.log(`\nAIRCRAFT (${ac.size})`);
   for (const [k, e] of [...ac].sort((a, b) => b[1].n - a[1].n)) {
-    console.log(`  ${k.padEnd(7)} ${String(e.tocall).padEnd(7)} ${(TYPES[e.type] ?? '?').padEnd(11)} ${(ADDR[e.addrType] ?? '?').padEnd(6)} ${String(e.alt).padStart(6)} ft  ${(e.callsign ?? '').padEnd(9)} ${String(e.n).padStart(4)} beacons via ${[...e.receivers].join(', ')}`);
+    let shows = '';
+    if (ddb) { const p = present(e.last, ddb.get(k)); shows = p ? `shows "${p.label}"${p.named ? '' : ' (unnamed)'}` : 'NOT SHOWN'; }
+    console.log(`  ${k.padEnd(7)} ${String(e.tocall).padEnd(7)} ${(TYPES[e.type] ?? '?').padEnd(11)} ${(ADDR[e.addrType] ?? '?').padEnd(6)} ${String(e.alt).padStart(6)} ft  ${(e.callsign ?? '').padEnd(9)} ${String(e.n).padStart(4)} beacons via ${[...e.receivers].join(', ')}  ${shows}`);
   }
 }
 
@@ -114,8 +145,8 @@ function anonymise(text) {
 }
 
 /* ---------- live ---------- */
-function live(site, km, minutes, save) {
-  const [lat, lon] = SITES[site] ?? SITES.EGBB;
+function live(site, km, minutes, save, withDDB) {
+  const [lat, lon] = SITES[site] ?? site.split(',').map(Number);
   const filter = `r/${lat}/${lon}/${km}`;
   const lines = [], file = save ? `captures/ogn-${site}-${new Date().toISOString().replace(/[:.]/g, '-')}.txt` : null;
   if (file) mkdirSync('captures', { recursive: true });
@@ -137,11 +168,23 @@ function live(site, km, minutes, save) {
   };
   connect();
   const tick = setInterval(() => {
-    if (Date.now() >= stopAt) { clearInterval(tick); sock.destroy(); summary(lines); if (file) console.log(`\nSaved: ${file}`); process.exit(0); }
+    if (Date.now() >= stopAt) { clearInterval(tick); sock.destroy(); finish(lines, file, withDDB); }
     if (Date.now() - lastHeard > 60000) { console.log('# nothing for a minute: reconnecting'); lastHeard = Date.now(); sock.destroy(); }
   }, 1000);
   setInterval(() => sock.writable && sock.write('# esp32-plane-radar-prototype keepalive\r\n'), 240000);   /* ours, every 4 minutes */
-  process.on('SIGINT', () => { summary(lines); if (file) console.log(`\nSaved: ${file}`); process.exit(0); });
+  process.on('SIGINT', () => finish(lines, file, withDDB));
+}
+
+async function finish(lines, file, withDDB) {
+  let ddb = null;
+  if (withDDB) {
+    const addrs = [...new Set(lines.map(parseLine).filter(p => p.kind === 'aircraft' && p.address && p.tocall !== 'OGADSB').map(p => p.address))];
+    console.log(`\nAsking the OGN Devices Database about ${addrs.length} addresses (only ones heard)...`);
+    try { ddb = await askDDB(addrs); } catch (e) { console.log('DDB lookup failed: ' + e.message + ' (so nothing would be shown)'); ddb = new Map(); }
+  }
+  summary(lines, ddb);
+  if (file) console.log(`\nSaved: ${file}`);
+  process.exit(0);
 }
 
 function main() {
@@ -149,7 +192,7 @@ function main() {
   const opt = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : null; };
   if (a.includes('--anonymise')) { const [inF, outF] = [opt('--anonymise'), a[a.indexOf('--anonymise') + 2]]; writeFileSync(outF, anonymise(readFileSync(inF, 'utf8'))); console.log(`Written ${outF}`); return; }
   if (opt('--file')) { summary(readFileSync(opt('--file'), 'utf8').split('\n').filter(Boolean).map(l => l.replace(/^\d+\.\d+ /, ''))); return; }
-  const site = (a.find(x => !x.startsWith('--') && isNaN(x) && x !== opt('--minutes') && x !== opt('--km')) ?? 'EGBB').toUpperCase();
-  live(site, Number(opt('--km') ?? 80), Number(opt('--minutes') ?? 0), a.includes('--save'));
+  const site = opt('--at') ?? (a.find(x => !x.startsWith('--') && isNaN(x) && x !== opt('--minutes') && x !== opt('--km')) ?? 'EGBB').toUpperCase();
+  live(site, Number(opt('--km') ?? 80), Number(opt('--minutes') ?? 0), a.includes('--save'), a.includes('--ddb'));
 }
-if (process.argv[1]?.endsWith('ogn.mjs')) main();
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main();   /* only when run, not when imported */

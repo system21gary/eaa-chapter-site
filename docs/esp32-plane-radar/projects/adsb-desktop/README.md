@@ -1,4 +1,4 @@
-# adsb-desktop (tickets 11, 14, 15 and 16: GJA-1018, GJA-1021 to GJA-1023)
+# adsb-desktop (tickets 11, 14 to 17: GJA-1018, GJA-1021 to GJA-1024)
 
 Desktop prototype of the radar's ADS-B feed. Prove the data on the PC first;
 the board gets the same logic in ticket 12.
@@ -91,7 +91,17 @@ node ogn.mjs --file fixtures/ogn-sample.txt   # offline: a real capture, anonymi
 node ogn.mjs EGBB --minutes 10 --save         # live: 80 km around Birmingham, saved to captures/
 node ogn.mjs 5B2 --minutes 15                 # Saratoga County (check for the "5B2" receiver)
 node ogn.mjs --anonymise captures/x.txt out.txt   # make a capture safe to share
+node ogn.mjs EGBB --minutes 10 --ddb          # ticket 17: who are they? (the Devices Database)
+node ogn.mjs --at -34.4,147.0 --km 300 --minutes 4 --ddb   # anywhere (latitude,longitude)
 ```
+
+- Ticket 17, privacy (the same rules as the board's `ogn_present()`): a
+  no-tracking or stealth bit means never shown; the Devices Database (DDB)
+  must answer first; `tracked=N` means never shown; `identified=N` or not
+  registered means shown without a name ("Glider"); otherwise the
+  competition number, else the registration, else the address. OGADSB lines
+  are ordinary ADS-B (public). `--ddb` asks only about addresses heard, 10
+  per request, one request every 2 s; the 4.9 MB DDB is never downloaded.
 
 - Server `aprs.glidernet.org`, port 14580. Read-only login (`pass -1`);
   filter `r/lat/lon/km`, in **kilometres**. The server sends "#" keep-alives

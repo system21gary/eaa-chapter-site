@@ -16,6 +16,7 @@
  * captures/routes-cache.json, which Git ignores), at most one a second.
  * Data: adsb.fi (https://adsb.fi) and hexdb.io (https://hexdb.io).
  */
+import { pathToFileURL } from 'node:url';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const ADSB = 'https://opendata.adsb.fi/api/v3';
@@ -140,6 +141,6 @@ async function main() {
   console.log('A route is shown only if it fits: within 50 nm of the line (5% of its length on long flights), no more than 50 nm past either end.');
 }
 
-if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith('routes.mjs')) {
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {   /* only when run, not when imported */
   main().catch(e => { console.error('Error:', e.message); process.exit(1); });
 }

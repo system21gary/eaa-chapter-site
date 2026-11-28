@@ -16,6 +16,7 @@
  * "Lost" = no NEW position for 30 s: adsb.fi repeats the last position (with
  * seen_pos counting up) for about a minute after losing an aircraft.
  */
+import { pathToFileURL } from 'node:url';
 import { existsSync, readdirSync, readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { callsignOk, parseRoute, fits } from './routes.mjs';
@@ -153,4 +154,4 @@ async function main() {
   console.log('\n~ = inferred: lost from view on short final, not seen on the ground.');
 }
 
-if (process.argv[1]?.endsWith('movements.mjs')) main().catch(e => { console.error('Error:', e.message); process.exit(1); });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) main().catch(e => { console.error('Error:', e.message); process.exit(1); });   /* only when run */
