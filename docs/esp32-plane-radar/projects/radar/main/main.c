@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 17 (GJA-1024), stage 2: gliders from the Open Glider Network, merged in.
+ * ESP32 Plane Radar · Ticket 17 (GJA-1024), stage 3: choose the source (ADS-B, OGN, Both); OGN status in Settings.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -77,6 +77,7 @@ static uint8_t zone_idx;         /* which time zone, saved as "tz"       */
 static uint8_t clock_12h;        /* 1 = 12-hour clock, saved as "h12"    */
 static uint8_t range_idx = 1;    /* index into RANGES_NM, saved as "range" */
 static uint8_t sweep_on = 1;     /* 1 = sweep turning, saved as "sweep"   */
+static uint8_t source = ADSB_SOURCE_BOTH;   /* ticket 17: saved as "src"     */
 
 /* How dark the sheet is. Separate from 'brightness' so night mode can dim
  * the screen without forgetting your daytime setting.                       */
@@ -118,6 +119,7 @@ static void settings_load(void)
     nvs_get_u8(h, "h12", &clock_12h);           /* missing on first boot: 24-hour      */
     nvs_get_u8(h, "range", &range_idx);         /* missing on first boot: 25 nm        */
     nvs_get_u8(h, "sweep", &sweep_on);          /* missing on first boot: sweep on     */
+    nvs_get_u8(h, "src", &source);              /* missing on first boot: Both         */
     nvs_get_u32(h, "boots", &boot_count);       /* missing on first boot: stays 0 */
     boot_count++;
     nvs_set_u32(h, "boots", boot_count);
@@ -2000,6 +2002,8 @@ static void adsb_where(double *lat, double *lon, unsigned *range_nm)
     *range_nm = RANGES_NM[range_idx];
 }
 
+static void ogn_info_show(void);                   /* with the Source button, below */
+
 /* Runs in the LVGL task: take a batch from the queue (if any). */
 static void adsb_timer_cb(lv_timer_t *t)
 {
@@ -2014,9 +2018,11 @@ static void adsb_timer_cb(lv_timer_t *t)
         return;
     }
     last_data_us = esp_timer_get_time();
-    lv_label_set_text_fmt(adsb_info_label, "adsb.fi: %u of %u aircraft shown, %u blocked, %u KB in %u ms",
-                          (unsigned)b->n, (unsigned)b->received, (unsigned)b->blocked,
+    if (source == ADSB_SOURCE_OGN) lv_label_set_text(adsb_info_label, "adsb.fi: off (source OGN)");
+    else lv_label_set_text_fmt(adsb_info_label, "adsb.fi: %u of %u aircraft shown (%u from OGN), %u blocked, %u KB in %u ms",
+                          (unsigned)b->n, (unsigned)b->received, (unsigned)b->from_ogn, (unsigned)b->blocked,
                           (unsigned)((b->bytes + 512) / 1024), (unsigned)b->fetch_ms);
+    ogn_info_show();                                 /* ticket 17 */
     char keep[sizeof(traffic[0].hex)] = "";          /* remember who was selected */
     if (selected >= 0) memcpy(keep, traffic[selected].hex, sizeof(keep));
 
@@ -2049,6 +2055,44 @@ static void adsb_timer_cb(lv_timer_t *t)
     for (size_t i = 0; i < traffic_n; i++) {         /* ticket 14: routes for everyone shown */
         if (!traffic[i].blocked) routes_want(traffic[i].callsign, false);   /* known ones cost nothing */
     }
+}
+
+/* --- Source: ADS-B, OGN or Both (ticket 17) ----------------------------------------- */
+static const char *SOURCE_NAMES[] = { "ADS-B", "OGN", "Both" };
+static lv_obj_t *source_btn_label, *ogn_info_label;
+
+static void source_btn_cb(lv_event_t *e)          /* tap: next source, remembered */
+{
+    source = (source + 1) % 3;
+    lv_label_set_text_fmt(source_btn_label, "Source: %s", SOURCE_NAMES[source]);
+    adsb_set_source(source);
+    settings_save_u8("src", source);
+    ESP_LOGI(TAG, "Source: %s", SOURCE_NAMES[source]);
+}
+
+/* Settings: how OGN is doing, and is the receiver named like the field
+ * (e.g. "EGBB", "5B2") still talking? The spec asks for a warning after
+ * 30 minutes of silence.                                                 */
+#define RX_QUIET_US (30 * 60 * 1000000LL)
+static void ogn_info_show(void)
+{
+    if (ogn_info_label == NULL) return;
+    if (source == ADSB_SOURCE_ADSB) {
+        lv_label_set_text(ogn_info_label, "OGN: off (source ADS-B)");
+        lv_obj_set_style_text_color(ogn_info_label, lv_palette_main(LV_PALETTE_GREY), 0);
+        return;
+    }
+    ogn_status_t st;
+    ogn_status(&st);
+    char rx[48];
+    int64_t now = esp_timer_get_time();
+    bool quiet = st.watched_rx_us == 0 ? now > RX_QUIET_US : now - st.watched_rx_us > RX_QUIET_US;
+    if (st.watched_rx_us == 0) snprintf(rx, sizeof(rx), "receiver %s not heard", st.watched_rx);
+    else snprintf(rx, sizeof(rx), "receiver %s heard %u min ago", st.watched_rx,
+                  (unsigned)((now - st.watched_rx_us) / 60000000LL));
+    lv_label_set_text_fmt(ogn_info_label, "OGN: %s, %u shown, %u held back; %s",
+                          st.connected ? "connected" : "connecting", (unsigned)st.shown, (unsigned)st.hidden, rx);
+    lv_obj_set_style_text_color(ogn_info_label, quiet ? lv_palette_main(LV_PALETTE_AMBER) : lv_palette_main(LV_PALETTE_GREY), 0);
 }
 
 /* Settings > Debug opens the Debug panel (defined above, ticket 06). */
@@ -2187,6 +2231,9 @@ static void build_ui(void)
     button(brow2, "Screen off", 150, 52, screen_off_cb, NULL);
     button(brow2, "Debug", 110, 52, debug_open_cb, NULL);
     button(brow2, sweep_on ? "Sweep on" : "Sweep off", 140, 52, sweep_btn_cb, &sweep_btn_label);
+    char src_text[24];
+    snprintf(src_text, sizeof(src_text), "Source: %s", SOURCE_NAMES[source <= 2 ? source : 2]);
+    button(brow2, src_text, 190, 52, source_btn_cb, &source_btn_label);
 
     date_label   = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     wifi_label   = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
@@ -2195,6 +2242,8 @@ static void build_ui(void)
     lv_label_set_text_fmt(boots, "Boot #%" PRIu32, boot_count);
     mem_label    = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     adsb_info_label = text(settings_panel, "adsb.fi: waiting for Wi-Fi", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    ogn_info_label = text(settings_panel, "OGN: starting", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    lv_obj_set_width(ogn_info_label, LV_PCT(100));                  /* long: wraps */
     night_label  = text(settings_panel, "Night mode on", FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
     lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
     crash_label  = text(settings_panel, last_crash, FONT_PANE, lv_palette_main(LV_PALETTE_RED));
@@ -2285,7 +2334,7 @@ void app_main(void)
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     routes_start(net_events, NET_ONLINE);                         /* so does this one */
     ogn_start(net_events, NET_ONLINE);                            /* ticket 17: gliders (and the DDB) */
-    adsb_set_source(ADSB_SOURCE_BOTH);                            /* stage 2: ADS-B and OGN together */
+    adsb_set_source(source <= ADSB_SOURCE_BOTH ? source : ADSB_SOURCE_BOTH);   /* as saved */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
     xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
 }
