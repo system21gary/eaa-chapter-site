@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 18 (GJA-1025), stage 2: the chosen airport and Recent survive a reboot (NVS).
+ * ESP32 Plane Radar · Ticket 18 (GJA-1025), stage 3: Movements can watch another airport (hold the tab); the log is kept.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -103,6 +103,10 @@ static uint32_t boot_count;
 /* Ticket 18: airports are saved by their code ("EGBB"), never by their place
  * in the table: a new table (tools/make_airports.py) may move them.      */
 static char saved_centre[8], saved_recent[24];       /* read at boot */
+static char saved_watched[8];                        /* the Movements airport, "wch" */
+static uint8_t linked = 1;                           /* 1: Movements follows the centre, "lnk" */
+static const airport_t *watched;                     /* the airport Movements watches */
+static void watched_set(const airport_t *a);         /* below, with the picker */
 
 static void settings_load(void)
 {
@@ -133,6 +137,9 @@ static void settings_load(void)
     nvs_get_str(h, "ctr", saved_centre, &len);
     len = sizeof(saved_recent);
     nvs_get_str(h, "rec", saved_recent, &len);
+    len = sizeof(saved_watched);
+    nvs_get_str(h, "wch", saved_watched, &len);
+    nvs_get_u8(h, "lnk", &linked);
     nvs_get_u32(h, "boots", &boot_count);       /* missing on first boot: stays 0 */
     boot_count++;
     nvs_set_u32(h, "boots", boot_count);
@@ -1596,6 +1603,10 @@ static void moves_show(void)
     if (!mv_live)  { moves_text(moves_view, "Live data only", grey);               return; }
     if (!mv_clock) { moves_text(moves_view, "Waiting for the network clock", grey); return; }
 
+    char head[48];                                          /* ticket 18: which airport */
+    if (watched && watched != centre) snprintf(head, sizeof(head), "At %s (radar: %s)%s", watched->code, centre->code, linked ? "" : ", held");
+    else snprintf(head, sizeof(head), "At %s", watched ? watched->code : "?");
+    moves_text(moves_view, head, blue);
     moves_text(moves_view, "Arriving", grey);
     if (mv_arr_n == 0) moves_text(moves_view, "  none right now", grey);
     for (size_t i = 0; i < mv_arr_n; i++) {
@@ -1623,8 +1634,10 @@ static void moves_show(void)
         snprintf(line, sizeof(line), "%02d:%02dZ %02d:%02d %s%s %s", z.tm_hour, z.tm_min, l.tm_hour, l.tm_min,
                  e->arrival ? "ARR" : "DEP", e->inferred ? "~" : "", e->callsign);
         moves_text(moves_view, line, e->arrival ? lv_palette_main(LV_PALETTE_GREEN) : lv_palette_main(LV_PALETTE_CYAN));
-        snprintf(line, sizeof(line), "  %s %s%s%s", e->tail, e->type,
-                 e->other_end[0] ? (e->arrival ? " from " : " to ") : "", e->other_end);
+        bool elsewhere = watched && strcmp(e->field, watched->code) != 0;   /* logged at another airport */
+        snprintf(line, sizeof(line), "  %s %s%s%s%s%s", e->tail, e->type,
+                 e->other_end[0] ? (e->arrival ? " from " : " to ") : "", e->other_end,
+                 elsewhere ? " at " : "", elsewhere ? e->field : "");
         moves_text(moves_view, line, grey);
     }
 }
@@ -1645,6 +1658,16 @@ static void tabs_show(bool moves)
 }
 static void tab_flights_cb(lv_event_t *e) { tabs_show(false); }
 static void tab_moves_cb(lv_event_t *e)   { tabs_show(true); }
+
+/* Hold the Movements tab: unlink (keep watching this airport) or link again. */
+static void tab_moves_held_cb(lv_event_t *e)
+{
+    linked = !linked;
+    settings_save_u8("lnk", linked);
+    if (linked) watched_set(centre);
+    ESP_LOGI(TAG, "Movements %s: watching %s", linked ? "linked to the radar" : "held", watched->code);
+    tabs_show(true);
+}
 
 static lv_obj_t *tab(lv_obj_t *parent, const char *t, int x, lv_event_cb_t cb)
 {
@@ -1830,6 +1853,20 @@ static void recent_show(void)
 }
 
 /* Move the whole radar to a new centre. */
+/* The airport the Movements board watches (ticket 18). Normally the radar's
+ * centre ("linked"); hold the Movements tab to keep watching this one while
+ * the radar moves elsewhere. The log is kept, each event tagged.         */
+static void moves_show(void);
+
+static void watched_set(const airport_t *a)
+{
+    if (a == watched) return;
+    watched = a;
+    adsb_watch(a);                                          /* the board starts afresh; the log stays */
+    settings_save_str("wch", a->code);
+    moves_show();
+}
+
 /* Recent as text, "KALB,5B2,EGNX", for NVS. */
 static void recent_save(void)
 {
@@ -1856,7 +1893,9 @@ static void centre_set(const airport_t *a)
     list_show();
     detail_show();
     lv_label_set_text(centre_chip_label, a->code);
-    adsb_watch(a);                                           /* movements: watch the new field (fetches now) */
+    ogn_watch(a);                                            /* ticket 18: gliders follow the radar */
+    if (linked) watched_set(a);                              /* Movements follows too, unless unlinked */
+    adsb_refresh_now();                                      /* fetch the new area straight away */
     ESP_LOGI(TAG, "Centre: %s, %s (%.4f, %.4f)", a->code, a->name, a->lat, a->lon);
 }
 
@@ -2190,6 +2229,7 @@ static void build_ui(void)
     lv_obj_t *list = pane(488, 0, 312, 300);
     tab_flights = tab(list, "Flights", 0, tab_flights_cb);
     tab_moves   = tab(list, "Movements", 152, tab_moves_cb);
+    lv_obj_add_event_cb(tab_moves, tab_moves_held_cb, LV_EVENT_LONG_PRESSED, NULL);   /* ticket 18 */
     flights_view = lv_obj_create(list);
     lv_obj_remove_style_all(flights_view);
     lv_obj_set_size(flights_view, LV_PCT(100), 244);
@@ -2344,6 +2384,8 @@ void app_main(void)
     traffic_n = traffic_demo(traffic, TRAFFIC_MAX);  /* fake traffic until ticket 12 */
     centre = airport_find(saved_centre);             /* ticket 18: where you left it ... */
     if (centre == NULL) centre = airport_find("EGBB");   /* ... or Birmingham the first time */
+    watched = linked ? centre : airport_find(saved_watched);   /* Movements: linked, or held elsewhere */
+    if (watched == NULL) watched = centre;
     char *save = NULL;                                /* Recent: "KALB,5B2" -> buttons */
     size_t nr = 0;
     for (char *code = strtok_r(saved_recent, ",", &save); code && nr < RECENT_MAX; code = strtok_r(NULL, ",", &save)) {
@@ -2399,7 +2441,8 @@ void app_main(void)
     ESP_LOGI(TAG, "Radar layout shown, range %u nm, brightness %u%%", RANGES_NM[range_idx], brightness);
 
     wifi_start();      /* after the screen exists, so we can show progress */
-    adsb_watch(centre);                                           /* ticket 15: arrivals/departures here */
+    adsb_watch(watched);                                          /* ticket 15: arrivals/departures here */
+    ogn_watch(centre);                                            /* ticket 18: gliders around the radar */
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     routes_start(net_events, NET_ONLINE);                         /* so does this one */
     ogn_start(net_events, NET_ONLINE);                            /* ticket 17: gliders (and the DDB) */

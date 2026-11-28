@@ -1,6 +1,6 @@
 /*
  * ESP32 Plane Radar · movements.h: arrivals and departures, inferred.
- * Ticket 15 (GJA-1022). Pure C: no LVGL, no network, so it is tested on a
+ * Tickets 15 and 18 (GJA-1022, GJA-1025). Pure C: no LVGL, no network, so it is tested on a
  * desktop against real recorded traffic before it runs on the board.
  *
  * ADS-B has no "landed" or "took off" messages: we infer them from height,
@@ -34,6 +34,7 @@
 #define MV_TRACK_MAX   64        /* aircraft followed at once            */
 #define MV_LOG_MAX     8         /* events kept: the spec shows the last 8 */
 #define MV_ARRIVING_MAX 8        /* rows in the "Arriving" list           */
+#define MV_DEPARTING_MAX 3       /* rows in the "Departing" list (Gary: 3) */
 
 typedef struct {                 /* the airfield being watched */
     char  icao[5];
@@ -64,9 +65,12 @@ typedef struct {
     bool   arrival;              /* true ARR, false DEP                      */
     bool   inferred;             /* "~": lost from view, not seen landing     */
     char   callsign[9], tail[10], type[34], other_end[5];   /* other_end "" if unknown */
+    char   field[5];             /* where it happened ("EGBB"): the log is kept
+                                  * when the airport changes (ticket 18)         */
 } mv_event_t;
 
 typedef struct {
+    char   hex[7];               /* which aircraft (ticket 18: tap the row)   */
     char   callsign[9];
     bool   likely;               /* "Likely arrival" (no route needed)        */
     float  dist_nm;
@@ -74,7 +78,8 @@ typedef struct {
     char   from[5];              /* origin ICAO if the route is known, else "" */
 } mv_arriving_t;
 
-/* Start afresh (e.g. after changing airport). */
+/* Start afresh at a (new) airport. The aircraft are forgotten; the log of
+ * events is kept, each tagged with its airport (ticket 18).               */
 void mv_reset(const mv_field_t *field);
 
 /* Feed one poll: every aircraft seen, and the time (UTC seconds). */
@@ -85,6 +90,18 @@ size_t mv_events(mv_event_t *out, size_t max);
 
 /* Aircraft arriving now, soonest first; returns how many. */
 size_t mv_arriving(mv_arriving_t *out, size_t max);
+
+typedef struct {                 /* ticket 18: aircraft that have just left */
+    char   hex[7];
+    char   callsign[9];
+    char   to[5];                /* destination ICAO if the route is known, else "" */
+    float  dist_nm;              /* from the field                           */
+    int32_t alt_ft;
+} mv_departing_t;
+
+/* Aircraft that departed and are still within 25 nm, newest departure
+ * first, at most 'max' (older ones are knocked off). Returns how many.   */
+size_t mv_departing(mv_departing_t *out, size_t max);
 
 /* For tests and the log: what state is this aircraft in? */
 mv_state_t mv_state_of(const char *hex);

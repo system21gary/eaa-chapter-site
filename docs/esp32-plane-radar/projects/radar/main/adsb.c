@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · adsb.c. Tickets 12, 15 and 17 (GJA-1019, GJA-1022, GJA-1024).
+ * ESP32 Plane Radar · adsb.c. Tickets 12, 15, 17 and 18 (GJA-1019, GJA-1022, GJA-1024, GJA-1025).
  */
 #include "adsb.h"
 
@@ -17,6 +17,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
+#include "geo.h"
 #include "ogn.h"
 #include "routes.h"
 
@@ -51,10 +52,10 @@ static void movements_step(const aircraft_t *all, size_t n, mv_input_t *in, char
     if (w == NULL) return;
     if (w != field) {                        /* a new airfield: start afresh */
         mv_field_t f = { .lat = w->lat, .lon = w->lon, .elev_ft = w->elev_ft };
-        strlcpy(f.icao, w->icao, sizeof(f.icao));
+        strlcpy(f.icao, w->code, sizeof(f.icao));        /* the code we show ("4B0" has no ICAO) */
         mv_reset(&f);
         field = w;
-        ESP_LOGI(TAG, "Movements: watching %s (elevation %d ft)", w->icao, w->elev_ft);
+        ESP_LOGI(TAG, "Movements: watching %s (elevation %d ft)", w->code, w->elev_ft);
     }
     time_t now = time(NULL);
     if (now < CLOCK_OK) {                    /* events need the real time */
@@ -65,7 +66,9 @@ static void movements_step(const aircraft_t *all, size_t n, mv_input_t *in, char
     size_t k = 0;
     for (size_t i = 0; i < n; i++) {
         const aircraft_t *a = &all[i];
-        if (a->dist_nm > MOVEMENTS_NM) continue;   /* all[] was measured from the field */
+        float to_field, brg;                        /* ticket 18: the field may not be the centre */
+        geo_flat(w->lat, w->lon, a->lat, a->lon, &to_field, &brg);
+        if (to_field > MOVEMENTS_NM) continue;
         if (a->source == AC_SOURCE_OGN) continue;  /* ticket 17: the board is about ADS-B traffic */
         route_t r;
         bool known = false;
@@ -87,6 +90,7 @@ static void movements_step(const aircraft_t *all, size_t n, mv_input_t *in, char
     mv_update(in, k, now);
     b->movements_ready = true;
     b->n_arriving = mv_arriving(b->arriving, MV_ARRIVING_MAX);
+    b->n_departing = mv_departing(b->departing, MV_DEPARTING_MAX);   /* ticket 18 */
     b->n_events = mv_events(b->events, MV_LOG_MAX);
     for (size_t i = 0; i < b->n_events; i++) {     /* new events are at the front */
         const mv_event_t *e = &b->events[i];
@@ -160,6 +164,13 @@ static void adsb_task(void *arg)
         where(&lat, &lon, &range_nm);
         unsigned dist_nm = (range_nm * 5 + 3) / 4;        /* 1.25 x range, rounded up. NAUTICAL MILES */
         if (dist_nm < MOVEMENTS_NM) dist_nm = MOVEMENTS_NM; /* ticket 15: arrivals from 50 nm */
+        const airport_t *wf = watched;                     /* ticket 18: a held field away from the centre */
+        if (wf) {                                          /* fetch far enough to cover it too */
+            float d, brg;
+            geo_flat(lat, lon, wf->lat, wf->lon, &d, &brg);
+            unsigned need = (unsigned)d + MOVEMENTS_NM + 1;
+            if (need > dist_nm) dist_nm = need > 250 ? 250 : need;   /* adsb.fi's limit: 250 nm */
+        }
         uint8_t mode = source_mode;
 
         bool ok = false;
@@ -274,8 +285,7 @@ void adsb_start(EventGroupHandle_t net, EventBits_t online_bit, QueueHandle_t ou
 void adsb_watch(const airport_t *field)
 {
     watched = field;                         /* one pointer: the task picks it up next poll */
-    ogn_watch(field);                        /* ticket 17: OGN listens around the same field */
-    adsb_refresh_now();
+    adsb_refresh_now();                      /* (ticket 18: OGN follows the radar's centre instead) */
 }
 
 void adsb_set_source(uint8_t mode)

@@ -38,6 +38,8 @@ typedef struct {
     bool     movements_ready;    /* false until the network clock is set      */
     mv_arriving_t arriving[MV_ARRIVING_MAX];
     size_t   n_arriving;
+    mv_departing_t departing[MV_DEPARTING_MAX];   /* ticket 18 */
+    size_t   n_departing;
     mv_event_t events[MV_LOG_MAX];   /* newest first */
     size_t   n_events;
 } adsb_batch_t;
@@ -61,5 +63,7 @@ void adsb_refresh_now(void);
 void adsb_set_source(uint8_t mode);
 
 /* Ticket 15: watch this airfield for arrivals and departures (normally the
- * radar's centre). Changing it starts the Movements board afresh.        */
+ * radar's centre). Changing it starts the Movements board afresh (the
+ * log is kept). Ticket 18: the fetch widens to cover it if it isn't the
+ * centre (up to adsb.fi's 250 nm); OGN follows the centre (ogn_watch).  */
 void adsb_watch(const airport_t *field);

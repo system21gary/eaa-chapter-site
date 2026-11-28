@@ -15,6 +15,7 @@
 #define LIKELY_DEG     30.0f     /* heading within 30 degrees of the field */
 #define LIKELY_POLLS   2
 #define LIKELY_GONE_NM 20.0f     /* ... until it is clearly elsewhere     */
+#define DEPART_GONE_NM 25.0f     /* ticket 18: Departing until 25 nm out  */
 #define GROUND_NM      3.0f      /* on the ground within 3 nm = at the field */
 #define LOST_NM        2.0f      /* lost within 2 nm ...                  */
 #define LOST_AGL_FT    500       /* ... below 500 ft ...                  */
@@ -34,6 +35,8 @@ typedef struct {
     uint8_t    likely_polls;
     float      dist_nm;
     int        agl_ft;
+    int32_t    alt_ft;           /* for the Departing list               */
+    time_t     departed;         /* when it departed (newest first)      */
     uint16_t   gs_kt;
     time_t     seen;
 } track_t;
@@ -81,6 +84,7 @@ static void log_event(const track_t *t, bool arrival, bool inferred, time_t when
     copy(e->tail, sizeof(e->tail), t->tail);
     copy(e->type, sizeof(e->type), t->type);
     copy(e->other_end, sizeof(e->other_end), arrival ? t->from : t->to);
+    copy(e->field, sizeof(e->field), field.icao);
     if (log_n < MV_LOG_MAX) log_n++;
 }
 
@@ -88,9 +92,7 @@ void mv_reset(const mv_field_t *f)
 {
     field = *f;
     if (tracks == NULL) tracks = calloc(MV_TRACK_MAX, sizeof(track_t));
-    if (tracks) memset(tracks, 0, MV_TRACK_MAX * sizeof(track_t));
-    memset(log_, 0, sizeof(log_));
-    log_n = 0;
+    if (tracks) memset(tracks, 0, MV_TRACK_MAX * sizeof(track_t));   /* the log is kept (ticket 18) */
 }
 
 static track_t *find(const char *hex, bool create, time_t now)
@@ -138,10 +140,12 @@ void mv_update(const mv_input_t *ac, size_t n, time_t now)
         /* Departures ---------------------------------------------------- */
         if (is_new && !a->on_ground && agl < DEP_FIRST_AGL && dist <= DEP_FIRST_NM && route_here_from) {
             t->state = MV_DEPARTED;                               /* first seen just after take-off */
+            t->departed = now;
             log_event(t, false, false, now);
         } else if (t->at_field && !a->on_ground && climbing && dist <= GROUND_NM && t->state != MV_DEPARTED) {
             t->state = MV_DEPARTED;                               /* on the ground here, now climbing away */
             t->at_field = false;
+            t->departed = now;
             log_event(t, false, false, now);
         }
 
@@ -169,7 +173,8 @@ void mv_update(const mv_input_t *ac, size_t n, time_t now)
                              && (dist <= ARRIVING_NM || eta_min <= ARRIVING_MIN);
                 t->state = arriving ? MV_ARRIVING : MV_NONE;
             }
-        } else if (!a->on_ground && (t->state == MV_LANDED || t->state == MV_DEPARTED) && dist > LIKELY_GONE_NM) {
+        } else if (!a->on_ground && ((t->state == MV_LANDED && dist > LIKELY_GONE_NM)
+                                     || (t->state == MV_DEPARTED && dist > DEPART_GONE_NM))) {
             t->state = MV_NONE;                                   /* long gone: ready for next time */
         }
 
@@ -178,6 +183,7 @@ void mv_update(const mv_input_t *ac, size_t n, time_t now)
         t->dist_nm = dist;
         t->agl_ft = agl;
         t->gs_kt = a->gs_kt;
+        t->alt_ft = a->alt_ft;
         t->seen = fix;
     }
 
@@ -211,6 +217,7 @@ size_t mv_arriving(mv_arriving_t *out, size_t max)
         const track_t *t = &tracks[i];
         if (!t->hex[0] || (t->state != MV_ARRIVING && t->state != MV_LIKELY) || newest - t->seen > SHOW_S) continue;
         mv_arriving_t r = { 0 };
+        copy(r.hex, sizeof(r.hex), t->hex);
         copy(r.callsign, sizeof(r.callsign), t->callsign);
         copy(r.from, sizeof(r.from), t->from);
         r.likely = t->state == MV_LIKELY;
@@ -224,6 +231,33 @@ size_t mv_arriving(mv_arriving_t *out, size_t max)
         }
         out[j] = r;
         if (n < max) n++;
+    }
+    return n;
+}
+
+size_t mv_departing(mv_departing_t *out, size_t max)
+{
+    size_t n = 0;
+    if (tracks == NULL || max == 0) return 0;
+    time_t newest = 0;
+    for (int i = 0; i < MV_TRACK_MAX; i++) if (tracks[i].seen > newest) newest = tracks[i].seen;
+    const track_t *pick[MV_TRACK_MAX];
+    for (int i = 0; i < MV_TRACK_MAX; i++) {
+        const track_t *t = &tracks[i];
+        if (!t->hex[0] || t->state != MV_DEPARTED || newest - t->seen > SHOW_S || t->dist_nm > DEPART_GONE_NM) continue;
+        size_t j = n++;                                           /* insertion sort: newest departure first */
+        while (j > 0 && pick[j - 1]->departed < t->departed) { pick[j] = pick[j - 1]; j--; }
+        pick[j] = t;
+    }
+    if (n > max) n = max;                                         /* older ones knocked off */
+    for (size_t i = 0; i < n; i++) {
+        mv_departing_t *r = &out[i];
+        memset(r, 0, sizeof(*r));
+        copy(r->hex, sizeof(r->hex), pick[i]->hex);
+        copy(r->callsign, sizeof(r->callsign), pick[i]->callsign);
+        copy(r->to, sizeof(r->to), pick[i]->to);
+        r->dist_nm = pick[i]->dist_nm;
+        r->alt_ft = pick[i]->alt_ft;
     }
     return n;
 }
