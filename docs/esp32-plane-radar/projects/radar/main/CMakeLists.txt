@@ -3,6 +3,7 @@ idf_component_register(
         "main.c"
         "traffic.c"
         "geo.c"
+        "airports.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."

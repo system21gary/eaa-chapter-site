@@ -1,9 +1,9 @@
 /*
- * ESP32 Plane Radar · Ticket 09 (GJA-1016), stage 3: tap an aircraft on the radar or in the list: both stay in step.
+ * ESP32 Plane Radar · Ticket 10 (GJA-1017), stage 1: an airport picker: tap the code, pick, confirm, re-centre.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
- * report, Debug panel, crash reports), 07 (layout, traffic module, list) and
- * 08 (radar canvas and sweep).
+ * report, Debug panel, crash reports), 07 (layout, traffic module, list),
+ * 08 (radar canvas and sweep) and 09 (geo maths, aircraft on the radar).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -32,6 +32,7 @@
 #include "nvs_flash.h"
 #include "esp_lv_adapter.h"
 #include "lvgl.h"
+#include "airports.h"                /* our own module: airports to centre on */
 #include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
 
@@ -337,10 +338,9 @@ static lv_obj_t *range_btn_label;
 #define RADAR_CY   240
 #define RADAR_R    230                    /* outer ring: d = 460, as the spec says */
 
-/* The radar's centre: Birmingham (OurAirports). Ticket 18 makes this choosable. */
-#define CENTRE_NAME "EGBB"
-#define CENTRE_LAT  52.453899
-#define CENTRE_LON  (-1.748030)
+/* The radar's centre: an airport from airports.c. EGBB until you pick another.
+ * (Ticket 18 remembers your choice through a reboot.)                       */
+static const airport_t *centre;
 static lv_obj_t *radar_canvas;
 static lv_color_t *radar_buf;
 
@@ -408,7 +408,7 @@ static void radar_draw_background(void)
     lv_point_t v[2] = { { RADAR_CX, RADAR_CY - 8 }, { RADAR_CX, RADAR_CY + 8 } };
     lv_canvas_draw_line(radar_canvas, h, 2, &cross);
     lv_canvas_draw_line(radar_canvas, v, 2, &cross);
-    lv_canvas_draw_text(radar_canvas, RADAR_CX + 10, RADAR_CY + 4, 80, &lbl, CENTRE_NAME);
+    lv_canvas_draw_text(radar_canvas, RADAR_CX + 10, RADAR_CY + 4, 80, &lbl, centre->code);
 
     lv_obj_invalidate(radar_canvas);                        /* tell LVGL to repaint it */
     ESP_LOGI(TAG, "Radar background drawn for %u nm in %" PRId64 " ms",
@@ -1076,7 +1076,9 @@ static void list_show(void)
         const aircraft_t *a = &traffic[i];
         char alt[12], dist[12];
         traffic_format_altitude(a, alt, sizeof(alt));
-        snprintf(dist, sizeof(dist), "%.1f", a->dist_nm);
+        if (a->dist_nm < 100)       snprintf(dist, sizeof(dist), "%.1f", a->dist_nm);
+        else if (a->dist_nm < 1000) snprintf(dist, sizeof(dist), "%.0f", a->dist_nm);
+        else                        snprintf(dist, sizeof(dist), "999+");   /* e.g. EGBB traffic seen from Albany */
         int climb = traffic_climb_sign(a);
 
         lv_obj_t *row = list_row(list_rows);
@@ -1091,6 +1093,105 @@ static void list_show(void)
         cell(row, dist, 56, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
     }
     lv_label_set_text_fmt(count_label, "%u aircraft", (unsigned)traffic_n);
+}
+
+/* --- Airport picker ----------------------------------------------------------------
+ * Tap the code in the radar's top-left corner. Pick a preset; the airport's
+ * NAME is shown first, so a slip of the finger changes nothing until you tap
+ * Switch. Then the radar, list and detail all re-centre on it.             */
+static lv_obj_t *picker, *pick_confirm_row, *pick_name, *centre_chip_label;
+static const airport_t *pick_pending;              /* chosen, not yet confirmed */
+
+/* Move the whole radar to a new centre. */
+static void centre_set(const airport_t *a)
+{
+    centre = a;
+    traffic_compute_geometry(traffic, traffic_n, a->lat, a->lon);   /* new distances */
+    traffic_sort(traffic, traffic_n);
+    selected = -1;
+    radar_draw_background();
+    blips_place();
+    blips_highlight(-1);
+    list_show();
+    detail_show();
+    lv_label_set_text(centre_chip_label, a->code);
+    ESP_LOGI(TAG, "Centre: %s, %s (%.4f, %.4f)", a->code, a->name, a->lat, a->lon);
+}
+
+/* Show "Name, CODE" and the Switch button: one tap to confirm. */
+static void pick_offer(const airport_t *a)
+{
+    pick_pending = a;
+    lv_label_set_text_fmt(pick_name, "%s, %s", a->name, a->code);
+    lv_obj_clear_flag(pick_confirm_row, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void pick_chip_cb(lv_event_t *e)    { pick_offer((const airport_t *)lv_event_get_user_data(e)); }
+static void pick_open_cb(lv_event_t *e)
+{
+    pick_pending = NULL;
+    lv_obj_add_flag(pick_confirm_row, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_clear_flag(picker, LV_OBJ_FLAG_HIDDEN);
+}
+static void pick_close_cb(lv_event_t *e)   { lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN); }
+static void pick_switch_cb(lv_event_t *e)
+{
+    if (pick_pending) centre_set(pick_pending);
+    lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* A preset button: the airport travels with it as user_data. */
+static void pick_chip(lv_obj_t *parent, const airport_t *a)
+{
+    lv_obj_t *b = lv_btn_create(parent);
+    lv_obj_set_size(b, 110, 52);
+    lv_obj_add_event_cb(b, pick_chip_cb, LV_EVENT_CLICKED, (void *)a);
+    lv_obj_t *l = text(b, a->code, FONT_BIG, lv_color_white());
+    lv_obj_center(l);
+}
+
+/* A plain flex row that wraps onto a second line if it has to. */
+static lv_obj_t *flex_row(lv_obj_t *parent)
+{
+    lv_obj_t *r = lv_obj_create(parent);
+    lv_obj_remove_style_all(r);
+    lv_obj_set_size(r, LV_PCT(100), LV_SIZE_CONTENT);
+    lv_obj_set_flex_flow(r, LV_FLEX_FLOW_ROW_WRAP);
+    lv_obj_set_flex_align(r, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_set_style_pad_column(r, 10, 0);
+    lv_obj_set_style_pad_row(r, 10, 0);
+    return r;
+}
+
+static void build_picker(void)
+{
+    /* The centre's code in the radar's top-left corner: tap to change it. */
+    lv_obj_t *chip = lv_btn_create(lv_scr_act());
+    lv_obj_set_size(chip, 96, 44);
+    lv_obj_set_pos(chip, 6, 6);
+    lv_obj_add_event_cb(chip, pick_open_cb, LV_EVENT_CLICKED, NULL);
+    centre_chip_label = text(chip, centre->code, FONT_BIG, lv_color_white());
+    lv_obj_center(centre_chip_label);
+
+    picker = lv_obj_create(lv_scr_act());
+    lv_obj_set_size(picker, 700, 440);
+    lv_obj_center(picker);
+    lv_obj_set_style_bg_color(picker, lv_color_hex(0x1b2333), 0);
+    lv_obj_set_flex_flow(picker, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(picker, 14, 0);
+    text(picker, "Choose the radar's centre", FONT_BIG, lv_color_white());
+
+    lv_obj_t *presets = flex_row(picker);
+    for (size_t i = 0; i < airport_preset_count(); i++) pick_chip(presets, airport_preset(i));
+
+    pick_confirm_row = flex_row(picker);                        /* hidden until you pick */
+    pick_name = text(pick_confirm_row, "", FONT_BIG, lv_palette_main(LV_PALETTE_GREEN));
+    lv_obj_set_width(pick_name, LV_PCT(100));
+    button(pick_confirm_row, "Switch", 150, 52, pick_switch_cb, NULL);
+    lv_obj_add_flag(pick_confirm_row, LV_OBJ_FLAG_HIDDEN);
+
+    button(picker, "Close", 140, 52, pick_close_cb, NULL);
+    lv_obj_add_flag(picker, LV_OBJ_FLAG_HIDDEN);
 }
 
 /* Settings > Debug opens the Debug panel (defined above, ticket 06). */
@@ -1227,6 +1328,7 @@ static void build_ui(void)
     lv_obj_add_event_cb(wake_catcher, wake_cb, LV_EVENT_CLICKED, NULL);
     apply_brightness(brightness);
 
+    build_picker();                                  /* corner chip + hidden picker */
     build_debug_panel();                             /* hidden until Settings > Debug */
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
@@ -1241,7 +1343,8 @@ void app_main(void)
 
     settings_load();   /* first: read saved settings before building the screen */
     traffic_n = traffic_demo(traffic, TRAFFIC_MAX);  /* fake traffic until ticket 12 */
-    traffic_compute_geometry(traffic, traffic_n, CENTRE_LAT, CENTRE_LON);   /* lat/lon -> nm, bearing */
+    centre = airport_find("EGBB");                   /* Birmingham to start with */
+    traffic_compute_geometry(traffic, traffic_n, centre->lat, centre->lon);   /* lat/lon -> nm, bearing */
     traffic_sort(traffic, traffic_n);                /* flying first, nearest first  */
     for (size_t i = 0; i < traffic_n; i++) {
         ESP_LOGD(TAG, "%-8s %5.1f nm bearing %03u", traffic[i].callsign, traffic[i].dist_nm, traffic[i].bearing_deg);
