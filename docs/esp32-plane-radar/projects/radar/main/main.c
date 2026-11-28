@@ -1,11 +1,11 @@
 /*
- * ESP32 Plane Radar · Ticket 17 (GJA-1024), stage 4: glider icons, finer OGN altitude colours, 5 and 15 nm ranges.
+ * ESP32 Plane Radar · Ticket 18 (GJA-1025), stage 1: every airport (about 18,000, from OurAirports).
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
  * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar),
  * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion),
- * 14 (routes from hexdb.io) and 15 (the Movements board).
+ * 14 (routes from hexdb.io), 15 (the Movements board) and 17 (gliders, OGN).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -1882,7 +1882,7 @@ static void pick_kb_cb(lv_event_t *e)
         pick_typing(false);
         pick_offer(a);                                     /* name first, then Switch */
     } else {
-        lv_label_set_text_fmt(pick_msg, "\"%s\" isn't in the small table yet (ticket 18 adds them all)", typed);
+        lv_label_set_text_fmt(pick_msg, "No airport \"%s\". Try its ICAO (EGBB) or IATA (BHX) code", typed);
         ESP_LOGW(TAG, "Unknown airport code \"%s\"", typed);
     }
 }
@@ -2312,6 +2312,7 @@ void app_main(void)
     settings_load();   /* first: read saved settings before building the screen */
     traffic_n = traffic_demo(traffic, TRAFFIC_MAX);  /* fake traffic until ticket 12 */
     centre = airport_find("EGBB");                   /* Birmingham to start with */
+    ESP_LOGI(TAG, "Airports: %u in the table", (unsigned)AIRPORT_COUNT);   /* ticket 18 */
     traffic_compute_geometry(traffic, traffic_n, centre->lat, centre->lon);   /* lat/lon -> nm, bearing */
     traffic_sort(traffic, traffic_n);                /* flying first, nearest first  */
     for (size_t i = 0; i < traffic_n; i++) {

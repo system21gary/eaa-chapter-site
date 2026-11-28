@@ -4,6 +4,7 @@ idf_component_register(
         "traffic.c"
         "geo.c"
         "airports.c"
+        "airports_data.c"
         "adsb.c"
         "adsb_parse.c"
         "routes.c"
