@@ -2083,5 +2083,5 @@ void app_main(void)
     wifi_start();      /* after the screen exists, so we can show progress */
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
-    xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
+    xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL); 
 }
