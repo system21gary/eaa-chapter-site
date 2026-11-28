@@ -1,11 +1,11 @@
 /*
- * ESP32 Plane Radar · Ticket 15 (GJA-1022), stage 3: a Movements tab: arriving now, and the last 8 events.
+ * ESP32 Plane Radar · Ticket 17 (GJA-1024), stage 2: gliders from the Open Glider Network, merged in.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
  * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar),
- * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion) and
- * 14 (routes from hexdb.io).
+ * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion),
+ * 14 (routes from hexdb.io) and 15 (the Movements board).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -39,6 +39,7 @@
 #include "airports.h"                /* our own module: airports to centre on */
 #include "geo.h"                     /* our own module: positions, distances */
 #include "routes.h"                  /* our own module: routes from hexdb.io */
+#include "ogn.h"                      /* our own module: gliders (OGN) */
 #include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
 
@@ -2283,6 +2284,8 @@ void app_main(void)
     adsb_watch(centre);                                           /* ticket 15: arrivals/departures here */
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     routes_start(net_events, NET_ONLINE);                         /* so does this one */
+    ogn_start(net_events, NET_ONLINE);                            /* ticket 17: gliders (and the DDB) */
+    adsb_set_source(ADSB_SOURCE_BOTH);                            /* stage 2: ADS-B and OGN together */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
     xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
 }

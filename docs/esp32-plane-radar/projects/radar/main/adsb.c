@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · adsb.c. Tickets 12 and 15 (GJA-1019, GJA-1022).
+ * ESP32 Plane Radar · adsb.c. Tickets 12, 15 and 17 (GJA-1019, GJA-1022, GJA-1024).
  */
 #include "adsb.h"
 
@@ -17,6 +17,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
+#include "ogn.h"
 #include "routes.h"
 
 static const char *TAG = "adsb";
@@ -34,6 +35,7 @@ static EventBits_t online;
 static QueueHandle_t out_queue;
 static adsb_where_fn where;
 static const airport_t *volatile watched;   /* set by the screen task (adsb_watch) */
+static volatile uint8_t source_mode = ADSB_SOURCE_ADSB;   /* ticket 17: ADS-B, OGN or both */
 
 #define MOVEMENTS_NM 50                      /* spec: arrivals from 50 nm out */
 #define CLOCK_OK     1700000000              /* time() after 2023: the network clock is set */
@@ -64,6 +66,7 @@ static void movements_step(const aircraft_t *all, size_t n, mv_input_t *in, char
     for (size_t i = 0; i < n; i++) {
         const aircraft_t *a = &all[i];
         if (a->dist_nm > MOVEMENTS_NM) continue;   /* all[] was measured from the field */
+        if (a->source == AC_SOURCE_OGN) continue;  /* ticket 17: the board is about ADS-B traffic */
         route_t r;
         bool known = false;
         if (!a->blocked) {
@@ -157,68 +160,92 @@ static void adsb_task(void *arg)
         where(&lat, &lon, &range_nm);
         unsigned dist_nm = (range_nm * 5 + 3) / 4;        /* 1.25 x range, rounded up. NAUTICAL MILES */
         if (dist_nm < MOVEMENTS_NM) dist_nm = MOVEMENTS_NM; /* ticket 15: arrivals from 50 nm */
-        char url[128];
-        snprintf(url, sizeof(url), ADSB_API "/lat/%.6f/lon/%.6f/dist/%u", lat, lon, dist_nm);
-        if (first_fetch) {
-            first_fetch = false;
-            ESP_LOGI(TAG, "Wi-Fi is up, first fetch: %s", url);
-        }
-
-        if (client == NULL) {
-            esp_http_client_config_t cfg = {
-                .url = url,
-                .event_handler = on_http_event,
-                .user_data = &body,
-                .crt_bundle_attach = esp_crt_bundle_attach,   /* check adsb.fi's certificate */
-                .timeout_ms = 10000,
-                .user_agent = USER_AGENT,
-                .keep_alive_enable = true,                     /* reuse the TLS connection */
-            };
-            client = esp_http_client_init(&cfg);
-        } else {
-            esp_http_client_set_url(client, url);
-        }
-
-        body.len = 0;
-        body.too_big = false;
-        int64_t t0 = esp_timer_get_time();
-        esp_err_t err = client ? esp_http_client_perform(client) : ESP_ERR_NO_MEM;
-        int status = client ? esp_http_client_get_status_code(client) : 0;
-        uint32_t ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+        uint8_t mode = source_mode;
 
         bool ok = false;
-        if (err == ESP_OK && status == 200 && !body.too_big && body.len > 0) {
-            adsb_stats_t st;
-            int n = adsb_parse(body.data, body.len, all, PARSE_MAX, &st);
-            if (n >= 0) {
-                traffic_compute_geometry(all, (size_t)n, lat, lon);
-                traffic_sort(all, (size_t)n);
-                adsb_batch_t *b = heap_caps_calloc(1, sizeof(*b), MALLOC_CAP_SPIRAM);
-                if (b) {
-                    movements_step(all, (size_t)n, mv_in, mv_ends, b);   /* before the cut to 30 */
-                    b->n = (size_t)n < TRAFFIC_MAX ? (size_t)n : TRAFFIC_MAX;
-                    memcpy(b->ac, all, b->n * sizeof(aircraft_t));
-                    b->received = (size_t)n;
-                    b->blocked = st.blocked;
-                    b->fetch_ms = ms;
-                    b->bytes = body.len;
-                    if (xQueueSend(out_queue, &b, 0) != pdTRUE) free(b);   /* screen busy: skip this one */
-                }
-                ESP_LOGI(TAG, "%d aircraft within %u nm (%u blocked), %u bytes in %" PRIu32 " ms",
-                         n, dist_nm, (unsigned)st.blocked, (unsigned)body.len, ms);
-                ok = true;
-            } else {
-                ESP_LOGW(TAG, "Reply was not valid JSON (%u bytes)", (unsigned)body.len);
-            }
+        int n = 0;                                         /* ADS-B aircraft in all[] */
+        adsb_stats_t st = { 0 };
+        uint32_t ms = 0;
+        if (mode == ADSB_SOURCE_OGN) {
+            ok = true;                                     /* OGN only: no adsb.fi request at all */
         } else {
-            ESP_LOGW(TAG, "Fetch failed: %s, HTTP %d%s, %" PRIu32 " ms", esp_err_to_name(err), status,
-                     body.too_big ? ", reply too big" : "", ms);
-            ESP_LOGI(TAG, "Memory: internal %u KB free (largest block %u KB), PSRAM %u KB free",
-                     (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
-                     (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
-                     (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
-            esp_http_client_cleanup(client);           /* start afresh next time */
-            client = NULL;
+            char url[128];
+            snprintf(url, sizeof(url), ADSB_API "/lat/%.6f/lon/%.6f/dist/%u", lat, lon, dist_nm);
+            if (first_fetch) {
+                first_fetch = false;
+                ESP_LOGI(TAG, "Wi-Fi is up, first fetch: %s", url);
+            }
+            if (client == NULL) {
+                esp_http_client_config_t cfg = {
+                    .url = url,
+                    .event_handler = on_http_event,
+                    .user_data = &body,
+                    .crt_bundle_attach = esp_crt_bundle_attach,   /* check adsb.fi's certificate */
+                    .timeout_ms = 10000,
+                    .user_agent = USER_AGENT,
+                    .keep_alive_enable = true,                     /* reuse the TLS connection */
+                };
+                client = esp_http_client_init(&cfg);
+            } else {
+                esp_http_client_set_url(client, url);
+            }
+            body.len = 0;
+            body.too_big = false;
+            int64_t t0 = esp_timer_get_time();
+            esp_err_t err = client ? esp_http_client_perform(client) : ESP_ERR_NO_MEM;
+            int status = client ? esp_http_client_get_status_code(client) : 0;
+            ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
+            if (err == ESP_OK && status == 200 && !body.too_big && body.len > 0) {
+                n = adsb_parse(body.data, body.len, all, PARSE_MAX, &st);
+                if (n >= 0) {
+                    ok = true;
+                    ESP_LOGI(TAG, "%d aircraft within %u nm (%u blocked), %u bytes in %" PRIu32 " ms",
+                             n, dist_nm, (unsigned)st.blocked, (unsigned)body.len, ms);
+                } else {
+                    n = 0;
+                    ESP_LOGW(TAG, "Reply was not valid JSON (%u bytes)", (unsigned)body.len);
+                }
+            } else {
+                ESP_LOGW(TAG, "Fetch failed: %s, HTTP %d%s, %" PRIu32 " ms", esp_err_to_name(err), status,
+                         body.too_big ? ", reply too big" : "", ms);
+                ESP_LOGI(TAG, "Memory: internal %u KB free (largest block %u KB), PSRAM %u KB free",
+                         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
+                         (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024),
+                         (unsigned)(heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024));
+                esp_http_client_cleanup(client);           /* start afresh next time */
+                client = NULL;
+            }
+        }
+
+        if (ok) {
+            /* Ticket 17: add the OGN aircraft (privacy already applied in ogn.c).
+             * In "Both", an OGN aircraft with the same ICAO address as an adsb.fi
+             * one is the same aircraft (OGN relays ADS-B too): adsb.fi's wins.   */
+            size_t total = (size_t)n, from_ogn = 0;
+            if (mode != ADSB_SOURCE_ADSB) {
+                size_t m = ogn_snapshot(all + n, PARSE_MAX - (size_t)n);
+                for (size_t i = 0; i < m; i++) {
+                    bool dup = false;
+                    for (int j = 0; j < n && !dup; j++) dup = strcmp(all[j].hex, all[n + i].hex) == 0;
+                    if (!dup) all[total++] = all[n + i];
+                }
+                from_ogn = total - (size_t)n;
+            }
+            traffic_compute_geometry(all, total, lat, lon);
+            traffic_sort(all, total);
+            adsb_batch_t *b = heap_caps_calloc(1, sizeof(*b), MALLOC_CAP_SPIRAM);
+            if (b) {
+                if (mode != ADSB_SOURCE_OGN) movements_step(all, total, mv_in, mv_ends, b);   /* ADS-B only, before the cut */
+                b->n = total < TRAFFIC_MAX ? total : TRAFFIC_MAX;
+                memcpy(b->ac, all, b->n * sizeof(aircraft_t));
+                b->received = total;
+                b->from_ogn = from_ogn;
+                b->blocked = st.blocked;
+                b->fetch_ms = ms;
+                b->bytes = body.len;
+                if (xQueueSend(out_queue, &b, 0) != pdTRUE) free(b);   /* screen busy: skip this one */
+            }
+            if (mode != ADSB_SOURCE_ADSB) ESP_LOGD(TAG, "OGN: %u aircraft added", (unsigned)from_ogn);
         }
 
         wait_ms = ok ? POLL_MS : (wait_ms * 2 > BACKOFF_MAX_MS ? BACKOFF_MAX_MS : wait_ms * 2);
@@ -247,6 +274,14 @@ void adsb_start(EventGroupHandle_t net, EventBits_t online_bit, QueueHandle_t ou
 void adsb_watch(const airport_t *field)
 {
     watched = field;                         /* one pointer: the task picks it up next poll */
+    ogn_watch(field);                        /* ticket 17: OGN listens around the same field */
+    adsb_refresh_now();
+}
+
+void adsb_set_source(uint8_t mode)
+{
+    source_mode = mode;
+    ogn_enable(mode != ADSB_SOURCE_ADSB);    /* ADS-B only: hang up on OGN */
     adsb_refresh_now();
 }
 

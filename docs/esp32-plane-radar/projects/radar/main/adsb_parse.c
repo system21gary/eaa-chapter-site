@@ -88,6 +88,12 @@ int adsb_parse(const char *json, size_t len, aircraft_t *out, size_t max, adsb_s
         ac->blocked = ((int)num(a, "dbFlags", 0) & (DBFLAG_PIA | DBFLAG_LADD)) != 0;
         ac->pos_age_s = (float)num(a, "seen_pos", 0);      /* seconds; ticket 13 uses it */
         copy_str(ac->desc, sizeof(ac->desc), a, "desc");    /* "BOEING 737-800"; ticket 14 */
+        ac->source = AC_SOURCE_ADSB;                          /* ticket 17 */
+        char cat[4];                                          /* ADS-B emitter category ... */
+        copy_str(cat, sizeof(cat), a, "category");
+        ac->category = !strcmp(cat, "B1") ? 1 : !strcmp(cat, "A7") ? 3 : !strcmp(cat, "B2") ? 11 : !strcmp(cat, "B6") ? 13
+                     : (!strcmp(cat, "A1") || !strcmp(cat, "A2")) ? 8 : (cat[0] == 'A' && cat[1] >= '3' && cat[1] <= '6') ? 9 : 0;
+                                                              /* ... as FLARM's numbers: B1 glider, A7 helicopter */
         if (ac->blocked) {
             st.blocked++;
             copy_text(ac->reg, sizeof(ac->reg), "Blocked");

@@ -1,6 +1,6 @@
 /*
  * ESP32 Plane Radar · adsb.h: fetch live traffic from adsb.fi in the background.
- * Tickets 12 and 15 (GJA-1019, GJA-1022).
+ * Tickets 12, 15 and 17 (GJA-1019, GJA-1022, GJA-1024).
  *
  * A worker task fetches https://opendata.adsb.fi/api/v3/lat/../lon/../dist/{nm}
  * every 5 s while Wi-Fi is up, parses it (adsb_parse.c), works out distances,
@@ -29,7 +29,8 @@
 typedef struct {
     aircraft_t ac[TRAFFIC_MAX];  /* nearest first (flying before ground)     */
     size_t   n;                  /* how many in ac[]                          */
-    size_t   received;           /* aircraft with a position in the response  */
+    size_t   received;           /* aircraft in total (ADS-B + OGN)           */
+    size_t   from_ogn;           /* of which from OGN (ticket 17)             */
     size_t   blocked;            /* privacy-blocked among them                */
     uint32_t fetch_ms;           /* request + download time                   */
     size_t   bytes;              /* size of the JSON                          */
@@ -51,6 +52,13 @@ void adsb_start(EventGroupHandle_t net, EventBits_t online_bit, QueueHandle_t ou
 
 /* The centre or range changed: fetch now instead of waiting up to 5 s. */
 void adsb_refresh_now(void);
+
+/* Ticket 17: where traffic comes from. OGN = only the Open Glider Network
+ * (no adsb.fi requests); BOTH = merged, adsb.fi winning duplicates.      */
+#define ADSB_SOURCE_ADSB 0
+#define ADSB_SOURCE_OGN  1
+#define ADSB_SOURCE_BOTH 2
+void adsb_set_source(uint8_t mode);
 
 /* Ticket 15: watch this airfield for arrivals and departures (normally the
  * radar's centre). Changing it starts the Movements board afresh.        */

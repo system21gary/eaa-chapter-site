@@ -9,6 +9,9 @@ idf_component_register(
         "routes.c"
         "route_info.c"
         "movements.c"
+        "ogn_parse.c"
+        "ogn.c"
+        "ddb.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."
