@@ -1,14 +1,19 @@
 /*
- * ESP32 Plane Radar · Ticket 03 (GJA-1010), stage 3: brightness remembered across power cuts (NVS).
+ * ESP32 Plane Radar · Ticket 04 (GJA-1011), stage 1: join Wi-Fi, show the IP address.
+ * Builds on ticket 03 (name, Screen off, brightness remembered in NVS).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
  */
 #include <assert.h>
 #include <inttypes.h>
+#include <string.h>
 
 #include "driver/i2c.h"
+#include "esp_event.h"
 #include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_wifi.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "esp_lv_adapter.h"
@@ -128,6 +133,76 @@ static lv_obj_t *full_screen_layer(lv_obj_t *parent)
     return o;
 }
 
+/* --- Wi-Fi ------------------------------------------------------------------
+ * Network name and password come from the project settings
+ * (SDK Configuration Editor > Plane Radar). They are saved in sdkconfig,
+ * which Git ignores, so your password never reaches GitHub.                  */
+static lv_obj_t *wifi_label;    /* "Wi-Fi: connecting..." or "IP 192.168.1.23" */
+
+/* Show Wi-Fi news on screen. Called from ESP-IDF's event task, NOT the LVGL
+ * task, so we must take the LVGL lock first (ticket 03, idea 3).             */
+static void wifi_show(const char *text, lv_color_t color, bool big)
+{
+    if (esp_lv_adapter_lock(-1) == ESP_OK) {
+        lv_label_set_text(wifi_label, text);
+        lv_obj_set_style_text_color(wifi_label, color, 0);
+        lv_obj_set_style_text_font(wifi_label, big ? &lv_font_montserrat_48 : &lv_font_montserrat_24, 0);
+        esp_lv_adapter_unlock();
+    }
+}
+
+/* ESP-IDF calls this for every Wi-Fi and IP event: our "event loop" callback. */
+static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
+{
+    if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
+        ESP_LOGI(TAG, "Wi-Fi started, connecting to \"%s\"", CONFIG_RADAR_WIFI_SSID);
+        esp_wifi_connect();
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
+        ESP_LOGI(TAG, "Wi-Fi joined, waiting for an IP address");
+    } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
+        const wifi_event_sta_disconnected_t *d = data;
+        ESP_LOGW(TAG, "Wi-Fi disconnected (reason %d), trying again", d->reason);
+        wifi_show("Wi-Fi: reconnecting...", lv_palette_main(LV_PALETTE_AMBER), false);
+        esp_wifi_connect();
+    } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
+        const ip_event_got_ip_t *e = data;
+        char text[32];
+        snprintf(text, sizeof(text), "IP " IPSTR, IP2STR(&e->ip_info.ip));
+        ESP_LOGI(TAG, "Online: %s", text);
+        wifi_show(text, lv_color_white(), true);
+    }
+}
+
+static void wifi_start(void)
+{
+    if (strlen(CONFIG_RADAR_WIFI_SSID) == 0) {
+        ESP_LOGW(TAG, "No Wi-Fi network set: SDK Configuration Editor > Plane Radar");
+        wifi_show("Wi-Fi not set up (see Lesson 04)", lv_palette_main(LV_PALETTE_AMBER), false);
+        return;
+    }
+    ESP_ERROR_CHECK(esp_netif_init());                 /* the TCP/IP stack        */
+    ESP_ERROR_CHECK(esp_event_loop_create_default());  /* where events are posted */
+    esp_netif_create_default_wifi_sta();               /* "station" = a client    */
+
+    wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+    ESP_ERROR_CHECK(esp_wifi_init(&init));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                                        wifi_event_handler, NULL, NULL));
+    ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
+                                                        wifi_event_handler, NULL, NULL));
+
+    wifi_config_t wc = { 0 };
+    strlcpy((char *)wc.sta.ssid, CONFIG_RADAR_WIFI_SSID, sizeof(wc.sta.ssid));
+    strlcpy((char *)wc.sta.password, CONFIG_RADAR_WIFI_PASSWORD, sizeof(wc.sta.password));
+    wc.sta.threshold.authmode = strlen(CONFIG_RADAR_WIFI_PASSWORD) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;            /* also works with WPA3 routers */
+
+    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
+    ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_STA, &wc));
+    ESP_ERROR_CHECK(esp_wifi_start());                 /* -> WIFI_EVENT_STA_START */
+    wifi_show("Wi-Fi: connecting...", lv_palette_main(LV_PALETTE_GREY), false);
+}
+
 /* Build the screen. Runs once, with the LVGL lock held. */
 static void build_ui(void)
 {
@@ -146,6 +221,13 @@ static void build_ui(void)
     lv_obj_set_style_text_font(sub, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(sub, lv_palette_main(LV_PALETTE_GREEN), 0);
     lv_obj_align_to(sub, name, LV_ALIGN_OUT_BOTTOM_MID, 0, 16);
+
+    /* Wi-Fi line under the subtitle: status in 24 px, the IP address in 48 px. */
+    wifi_label = lv_label_create(scr);
+    lv_label_set_text(wifi_label, "");
+    lv_obj_set_width(wifi_label, 760);
+    lv_obj_set_style_text_align(wifi_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(wifi_label, LV_ALIGN_CENTER, 0, 50);
 
     /* Proof that memory survives power cuts: a counter that only ever goes up. */
     lv_obj_t *boots = lv_label_create(scr);
@@ -234,4 +316,6 @@ void app_main(void)
         esp_lv_adapter_unlock();
     }
     ESP_LOGI(TAG, "Name screen shown, brightness %u%%", brightness);
+
+    wifi_start();      /* after the screen exists, so we can show progress */
 }

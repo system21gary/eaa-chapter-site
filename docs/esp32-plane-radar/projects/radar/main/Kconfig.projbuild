@@ -115,3 +115,20 @@ menu "Example Configuration"
                 Height of LVGL buffer. The width of the buffer is the same as that of the LCD.
     endmenu
 endmenu
+menu "Plane Radar"
+
+    config RADAR_WIFI_SSID
+        string ""
+        default ""
+        help
+            Your Wi-Fi network name. Saved in sdkconfig, which Git ignores,
+            so it never reaches GitHub. Leave empty to run without Wi-Fi.
+
+    config RADAR_WIFI_PASSWORD
+        string ""
+        default ""
+        help
+            Saved in sdkconfig (ignored by Git). Never put it in
+            sdkconfig.defaults, which IS committed. Empty = open network.
+
+endmenu
