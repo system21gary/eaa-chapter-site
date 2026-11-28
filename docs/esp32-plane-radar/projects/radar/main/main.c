@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 06 (GJA-1013), stage 2: a Debug panel to crash and hang the board on purpose.
+ * ESP32 Plane Radar · Ticket 06 (GJA-1013), stage 3: crash reports that survive a reboot (core dump).
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting) and 05 (network-time desk clock).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
@@ -8,10 +8,12 @@
  */
 #include <assert.h>
 #include <inttypes.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
 #include "driver/i2c.h"
+#include "esp_core_dump.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -395,6 +397,48 @@ static void hog_task(void *arg)
 
 static lv_obj_t *debug_panel;
 
+/* --- Crash reports (core dumps) --------------------------------------------------
+ * When the board panics, ESP-IDF saves a snapshot of every task to the
+ * "coredump" partition before rebooting. At the next start we read a short
+ * summary and show it on screen; "idf.py coredump-info" gives the full story.  */
+static char last_crash[96];
+static lv_obj_t *crash_label;
+
+static const char *cause_text(uint32_t cause)
+{
+    switch (cause) {                        /* Xtensa CPU exception codes */
+    case 0:  return "IllegalInstruction";
+    case 6:  return "IntegerDivideByZero";
+    case 9:  return "LoadStoreAlignment";
+    case 28: return "LoadProhibited (bad read)";
+    case 29: return "StoreProhibited (bad write)";
+    default: return "CPU exception";
+    }
+}
+
+static void crash_report_check(void)
+{
+    if (esp_core_dump_image_check() != ESP_OK) {
+        ESP_LOGI(TAG, "No crash report in flash");
+        return;
+    }
+    esp_core_dump_summary_t *s = calloc(1, sizeof(*s));
+    if (s && esp_core_dump_get_summary(s) == ESP_OK) {
+        snprintf(last_crash, sizeof(last_crash), "Last crash: '%s' %s", s->exc_task, cause_text(s->ex_info.exc_cause));
+        ESP_LOGW(TAG, "%s at PC 0x%08" PRIx32 ". Full details: idf.py coredump-info", last_crash, s->exc_pc);
+    } else {
+        ESP_LOGW(TAG, "A crash report exists but could not be read");
+    }
+    free(s);
+}
+
+static void crash_label_tapped_cb(lv_event_t *e)   /* tap to clear the report */
+{
+    esp_err_t err = esp_core_dump_image_erase();
+    ESP_LOGI(TAG, "Crash report cleared (%s)", esp_err_to_name(err));
+    lv_obj_add_flag(crash_label, LV_OBJ_FLAG_HIDDEN);
+}
+
 static void debug_crash_cb(lv_event_t *e) { xTaskCreate(crasher_task, "crasher", 3072, NULL, 5, NULL); }
 static void debug_hang_cb(lv_event_t *e)  { xTaskCreatePinnedToCore(hog_task, "hog", 3072, NULL, 5, NULL, 0); }
 static void debug_mem_cb(lv_event_t *e)   { memory_report(); }
@@ -673,6 +717,18 @@ static void build_ui(void)
 
     apply_brightness(brightness);
 
+    /* Last crash, in red, above the brightness row. Tap it to clear. */
+    crash_label = lv_label_create(scr);
+    lv_label_set_text(crash_label, last_crash);
+    lv_obj_set_width(crash_label, 760);
+    lv_obj_set_style_text_align(crash_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_text_font(crash_label, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(crash_label, lv_palette_main(LV_PALETTE_RED), 0);
+    lv_obj_align(crash_label, LV_ALIGN_CENTER, 0, 140);
+    lv_obj_add_flag(crash_label, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(crash_label, crash_label_tapped_cb, LV_EVENT_CLICKED, NULL);
+    if (last_crash[0] == 0) lv_obj_add_flag(crash_label, LV_OBJ_FLAG_HIDDEN);
+
     build_debug_panel();                             /* hidden until you long-press your name */
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
@@ -686,6 +742,7 @@ void app_main(void)
     esp_log_level_set(TAG, ESP_LOG_DEBUG);
 
     settings_load();   /* first: read saved settings before building the screen */
+    crash_report_check();                            /* any crash since last time? */
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */
     assert(ui_queue != NULL);
