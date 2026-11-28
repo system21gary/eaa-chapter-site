@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 08 (GJA-1015), stage 1: the radar picture, drawn on a canvas in PSRAM.
+ * ESP32 Plane Radar · Ticket 08 (GJA-1015), stage 2: a rotating sweep, and frame timing.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports) and 07 (layout, traffic module, list).
@@ -398,6 +398,63 @@ static void radar_draw_background(void)
     lv_obj_invalidate(radar_canvas);                        /* tell LVGL to repaint it */
     ESP_LOGI(TAG, "Radar background drawn for %u nm in %" PRId64 " ms",
              RANGES_NM[range_idx], (esp_timer_get_time() - t0) / 1000);
+}
+
+/* --- The sweep ---------------------------------------------------------------------
+ * One bright beam and a tail of fainter lines behind it, turning once every
+ * 4 seconds. Lines are separate LVGL objects on top of the canvas, so the
+ * background is never redrawn; LVGL only repaints the strip the lines cover.
+ * 12.5 frames a second is plenty for a sweep (the spec says 10-15).          */
+#define SWEEP_PERIOD_MS 4000
+#define SWEEP_FRAME_MS    80
+#define SWEEP_TAIL        12                 /* fading lines behind the beam */
+#define SWEEP_TAIL_STEP 2.5f                 /* degrees between them        */
+#define FRAME_BUDGET_MS   70
+
+static lv_obj_t *sweep_line[SWEEP_TAIL + 1];
+static lv_point_t sweep_pts[SWEEP_TAIL + 1][2];   /* lv_line keeps a pointer: must stay alive */
+static float sweep_deg;
+static uint32_t frames;
+static int64_t frame_us_total, frame_us_max, stats_since;
+
+static void sweep_create(void)
+{
+    for (int i = 0; i <= SWEEP_TAIL; i++) {
+        lv_obj_t *l = lv_line_create(lv_scr_act());
+        lv_obj_clear_flag(l, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_set_style_line_color(l, lv_palette_lighten(LV_PALETTE_GREEN, 2), 0);
+        lv_obj_set_style_line_width(l, i == 0 ? 3 : 2, 0);
+        lv_obj_set_style_line_opa(l, (lv_opa_t)(220 - i * 200 / SWEEP_TAIL), 0);   /* fades out */
+        sweep_line[i] = l;
+    }
+    stats_since = esp_timer_get_time();
+}
+
+/* Runs in the LVGL task every 80 ms: move the lines, draw at once, time it. */
+static void sweep_timer_cb(lv_timer_t *t)
+{
+    int64_t t0 = esp_timer_get_time();
+    sweep_deg = fmodf(sweep_deg + 360.0f * SWEEP_FRAME_MS / SWEEP_PERIOD_MS, 360.0f);
+    for (int i = 0; i <= SWEEP_TAIL; i++) {
+        sweep_pts[i][0].x = RADAR_CX;
+        sweep_pts[i][0].y = RADAR_CY;
+        radar_point(RADAR_R - 2, sweep_deg - i * SWEEP_TAIL_STEP, &sweep_pts[i][1]);
+        lv_line_set_points(sweep_line[i], sweep_pts[i], 2);
+    }
+    lv_refr_now(NULL);                         /* draw this frame now, so we can time it */
+    int64_t us = esp_timer_get_time() - t0;
+
+    frames++;
+    frame_us_total += us;
+    if (us > frame_us_max) frame_us_max = us;
+    if (t0 - stats_since >= 5000000) {         /* report every 5 seconds */
+        float secs = (t0 - stats_since) / 1e6f;
+        ESP_LOGI(TAG, "Radar: %.1f fps, frame %" PRId64 " ms average, %" PRId64 " ms worst",
+                 frames / secs, frame_us_total / frames / 1000, frame_us_max / 1000);
+        frames = 0;
+        frame_us_total = frame_us_max = 0;
+        stats_since = t0;
+    }
 }
 
 static void show_range(void)
@@ -875,6 +932,9 @@ static void build_ui(void)
     } else {
         ESP_LOGE(TAG, "No PSRAM for the radar canvas");
     }
+
+    sweep_create();                                     /* on top of the canvas */
+    lv_timer_create(sweep_timer_cb, SWEEP_FRAME_MS, NULL);
 
     /* ---- Flight list, right top: a header row, then rows that scroll ---- */
     list_styles_init();
