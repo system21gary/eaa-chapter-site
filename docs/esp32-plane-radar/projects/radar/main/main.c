@@ -1,14 +1,15 @@
 /*
- * ESP32 Plane Radar · Ticket 07 (GJA-1014), stage 3: tap a flight to select it and see its details.
+ * ESP32 Plane Radar · Ticket 08 (GJA-1015), stage 1: the radar picture, drawn on a canvas in PSRAM.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
- * report, Debug panel, crash reports).
+ * report, Debug panel, crash reports) and 07 (layout, traffic module, list).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
  */
 #include <assert.h>
 #include <inttypes.h>
+#include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -311,28 +312,98 @@ static lv_obj_t *text(lv_obj_t *parent, const char *t, const lv_font_t *font, lv
     return l;
 }
 
-/* A ring on the radar: a circle with only a border. */
-static void radar_ring(lv_obj_t *parent, int diameter, lv_opa_t opa)
-{
-    lv_obj_t *r = lv_obj_create(parent);
-    lv_obj_remove_style_all(r);
-    lv_obj_set_size(r, diameter, diameter);
-    lv_obj_set_style_radius(r, LV_RADIUS_CIRCLE, 0);
-    lv_obj_set_style_border_color(r, C_RADAR, 0);
-    lv_obj_set_style_border_width(r, 2, 0);
-    lv_obj_set_style_border_opa(r, opa, 0);
-    lv_obj_center(r);
-}
-
 /* Range: 10 / 25 / 50 / 100 nm, saved in NVS as "range". */
 static const uint8_t RANGES_NM[] = { 10, 25, 50, 100 };
 #define RANGE_COUNT (sizeof(RANGES_NM) / sizeof(RANGES_NM[0]))
-static lv_obj_t *range_btn_label, *range_ring_label;
+static lv_obj_t *range_btn_label;
+
+/* --- The radar picture ---------------------------------------------------------
+ * A canvas is an image you draw on: 480 x 480 pixels x 2 bytes = 460,800 bytes,
+ * too big for internal RAM, so it lives in PSRAM. We draw the background
+ * (rings, ticks, compass, distances, centre) once, and again only when the
+ * range changes. Angles: 0 = north, clockwise, like a compass.               */
+#define RADAR_SIZE 480
+#define RADAR_CX   240
+#define RADAR_CY   240
+#define RADAR_R    230                    /* outer ring: d = 460, as the spec says */
+static lv_obj_t *radar_canvas;
+static lv_color_t *radar_buf;
+
+/* A point 'r' pixels from the centre at compass bearing 'deg'. */
+static void radar_point(int r, float deg, lv_point_t *p)
+{
+    float a = deg * (float)M_PI / 180.0f;
+    p->x = RADAR_CX + (lv_coord_t)lroundf(r * sinf(a));
+    p->y = RADAR_CY - (lv_coord_t)lroundf(r * cosf(a));   /* screen y grows downwards */
+}
+
+static void radar_draw_background(void)
+{
+    if (radar_canvas == NULL) return;
+    int64_t t0 = esp_timer_get_time();
+    lv_canvas_fill_bg(radar_canvas, lv_color_black(), LV_OPA_COVER);
+
+    lv_draw_arc_dsc_t ring;                                 /* 3 rings: 1/3, 2/3, full range */
+    lv_draw_arc_dsc_init(&ring);
+    ring.color = C_RADAR;
+    ring.width = 2;
+    for (int i = 1; i <= 3; i++) {
+        ring.opa = (i == 3) ? LV_OPA_COVER : LV_OPA_60;
+        lv_canvas_draw_arc(radar_canvas, RADAR_CX, RADAR_CY, RADAR_R * i / 3, 0, 360, &ring);
+    }
+
+    lv_draw_line_dsc_t tick;                                /* ticks: every 10 deg, longer every 30 */
+    lv_draw_line_dsc_init(&tick);
+    tick.color = C_RADAR;
+    tick.width = 2;
+    for (int deg = 0; deg < 360; deg += 10) {
+        lv_point_t p[2];
+        radar_point(RADAR_R, deg, &p[0]);
+        radar_point(RADAR_R - (deg % 30 == 0 ? 14 : 6), deg, &p[1]);
+        lv_canvas_draw_line(radar_canvas, p, 2, &tick);
+    }
+
+    lv_draw_label_dsc_t lbl;                                /* N E S W just inside the ring */
+    lv_draw_label_dsc_init(&lbl);
+    lbl.color = C_RADAR;
+    lbl.font = FONT_BIG;
+    static const char *DIRS[] = { "N", "E", "S", "W" };
+    for (int i = 0; i < 4; i++) {
+        lv_point_t p;
+        radar_point(RADAR_R - 34, i * 90, &p);
+        lv_canvas_draw_text(radar_canvas, p.x - 9, p.y - 13, 24, &lbl, DIRS[i]);
+    }
+
+    lbl.font = FONT_PANE;                                   /* ring distances, along 45 deg */
+    lbl.color = lv_palette_main(LV_PALETTE_GREEN);
+    for (int i = 1; i <= 3; i++) {
+        char d[8];
+        float nm = RANGES_NM[range_idx] * i / 3.0f;
+        snprintf(d, sizeof(d), nm < 10 ? "%.1f" : "%.0f", nm);
+        lv_point_t p;
+        radar_point(RADAR_R * i / 3, 45, &p);
+        lv_canvas_draw_text(radar_canvas, p.x + 4, p.y - 22, 60, &lbl, d);
+    }
+
+    lv_draw_line_dsc_t cross;                               /* centre: a small cross and EGBB */
+    lv_draw_line_dsc_init(&cross);
+    cross.color = lv_palette_main(LV_PALETTE_GREEN);
+    cross.width = 2;
+    lv_point_t h[2] = { { RADAR_CX - 8, RADAR_CY }, { RADAR_CX + 8, RADAR_CY } };
+    lv_point_t v[2] = { { RADAR_CX, RADAR_CY - 8 }, { RADAR_CX, RADAR_CY + 8 } };
+    lv_canvas_draw_line(radar_canvas, h, 2, &cross);
+    lv_canvas_draw_line(radar_canvas, v, 2, &cross);
+    lv_canvas_draw_text(radar_canvas, RADAR_CX + 10, RADAR_CY + 4, 80, &lbl, "EGBB");
+
+    lv_obj_invalidate(radar_canvas);                        /* tell LVGL to repaint it */
+    ESP_LOGI(TAG, "Radar background drawn for %u nm in %" PRId64 " ms",
+             RANGES_NM[range_idx], (esp_timer_get_time() - t0) / 1000);
+}
 
 static void show_range(void)
 {
     lv_label_set_text_fmt(range_btn_label, "%u nm", RANGES_NM[range_idx]);
-    lv_label_set_text_fmt(range_ring_label, "%u nm", RANGES_NM[range_idx]);
+    radar_draw_background();                                 /* ring distances change with range */
 }
 
 static void range_btn_cb(lv_event_t *e)           /* tap: next range, remember it */
@@ -793,20 +864,17 @@ static void build_ui(void)
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     if (range_idx >= RANGE_COUNT) range_idx = 1;
 
-    /* ---- Radar pane, left 480 x 480: a placeholder until ticket 08 draws it ---- */
-    lv_obj_t *radar = lv_obj_create(scr);
-    lv_obj_remove_style_all(radar);                       /* pure black, no border */
-    lv_obj_set_pos(radar, 0, 0);
-    lv_obj_set_size(radar, 480, 480);
-    radar_ring(radar, 460, LV_OPA_COVER);                 /* outer edge = the range */
-    radar_ring(radar, 307, LV_OPA_60);                    /* 2/3 range */
-    radar_ring(radar, 153, LV_OPA_60);                    /* 1/3 range */
-    lv_obj_t *north = text(radar, "N", FONT_BIG, C_RADAR);
-    lv_obj_align(north, LV_ALIGN_TOP_MID, 0, 14);
-    lv_obj_t *centre = text(radar, "EGBB", FONT_PANE, lv_palette_main(LV_PALETTE_GREEN));
-    lv_obj_center(centre);
-    range_ring_label = text(radar, "", FONT_PANE, C_RADAR);
-    lv_obj_align(range_ring_label, LV_ALIGN_CENTER, 150, -165);   /* near the outer ring, top right */
+    /* ---- Radar, left 480 x 480: a canvas whose pixels live in PSRAM ---- */
+    radar_buf = heap_caps_malloc(LV_CANVAS_BUF_SIZE_TRUE_COLOR(RADAR_SIZE, RADAR_SIZE), MALLOC_CAP_SPIRAM);
+    if (radar_buf) {
+        radar_canvas = lv_canvas_create(scr);
+        lv_canvas_set_buffer(radar_canvas, radar_buf, RADAR_SIZE, RADAR_SIZE, LV_IMG_CF_TRUE_COLOR);
+        lv_obj_set_pos(radar_canvas, 0, 0);
+        ESP_LOGI(TAG, "Radar canvas: %u bytes in PSRAM",
+                 (unsigned)LV_CANVAS_BUF_SIZE_TRUE_COLOR(RADAR_SIZE, RADAR_SIZE));
+    } else {
+        ESP_LOGE(TAG, "No PSRAM for the radar canvas");
+    }
 
     /* ---- Flight list, right top: a header row, then rows that scroll ---- */
     list_styles_init();
