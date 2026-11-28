@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 06 (GJA-1013), stage 1: quieter logs and a memory report.
+ * ESP32 Plane Radar · Ticket 06 (GJA-1013), stage 2: a Debug panel to crash and hang the board on purpose.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting) and 05 (network-time desk clock).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
@@ -368,6 +368,70 @@ static void memory_task(void *arg)
     }
 }
 
+/* --- Breaking things on purpose (Debug panel) ------------------------------------
+ * Long-press your name to open it. Each "break" runs in its own small task with
+ * a plain name, so the crash report points straight at it.                     */
+static int *volatile crash_ptr = NULL;     /* volatile: the compiler can't "fix" it */
+
+static void crasher_task(void *arg)
+{
+    ESP_LOGW(TAG, "Crashing on purpose in 1 s: writing to a NULL pointer");
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    *crash_ptr = 42;                       /* address 0: the CPU refuses -> panic  */
+    vTaskDelete(NULL);                     /* never reached */
+}
+
+static void hog_task(void *arg)
+{
+    ESP_LOGW(TAG, "Hogging core 0 for 8 s without ever sleeping...");
+    int64_t end = esp_timer_get_time() + 8 * 1000000;
+    while (esp_timer_get_time() < end) {
+        /* No vTaskDelay: the IDLE task on core 0 never gets a turn, so after
+         * 5 s the task watchdog reports it. The screen (core 1) keeps going. */
+    }
+    ESP_LOGI(TAG, "Hog finished, core 0 is free again");
+    vTaskDelete(NULL);
+}
+
+static lv_obj_t *debug_panel;
+
+static void debug_crash_cb(lv_event_t *e) { xTaskCreate(crasher_task, "crasher", 3072, NULL, 5, NULL); }
+static void debug_hang_cb(lv_event_t *e)  { xTaskCreatePinnedToCore(hog_task, "hog", 3072, NULL, 5, NULL, 0); }
+static void debug_mem_cb(lv_event_t *e)   { memory_report(); }
+static void debug_close_cb(lv_event_t *e) { lv_obj_add_flag(debug_panel, LV_OBJ_FLAG_HIDDEN); }
+static void name_long_pressed_cb(lv_event_t *e) { lv_obj_clear_flag(debug_panel, LV_OBJ_FLAG_HIDDEN); }
+
+static void debug_button(lv_obj_t *parent, const char *text, lv_color_t color, lv_event_cb_t cb)
+{
+    lv_obj_t *btn = lv_btn_create(parent);
+    lv_obj_set_size(btn, 520, 52);
+    lv_obj_set_style_bg_color(btn, color, 0);
+    lv_obj_add_event_cb(btn, cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_t *t = lv_label_create(btn);
+    lv_label_set_text(t, text);
+    lv_obj_set_style_text_font(t, &lv_font_montserrat_24, 0);
+    lv_obj_center(t);
+}
+
+static void build_debug_panel(void)
+{
+    debug_panel = lv_obj_create(lv_scr_act());
+    lv_obj_set_size(debug_panel, 580, 360);
+    lv_obj_center(debug_panel);
+    lv_obj_set_style_bg_color(debug_panel, lv_color_hex(0x1b2333), 0);
+    lv_obj_set_flex_flow(debug_panel, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_flex_align(debug_panel, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
+    lv_obj_t *title = lv_label_create(debug_panel);
+    lv_label_set_text(title, "Debug tools (watch the monitor)");
+    lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(title, lv_color_white(), 0);
+    debug_button(debug_panel, "Crash: NULL pointer",  lv_palette_main(LV_PALETTE_RED),   debug_crash_cb);
+    debug_button(debug_panel, "Hang core 0 for 8 s",  lv_palette_main(LV_PALETTE_AMBER), debug_hang_cb);
+    debug_button(debug_panel, "Memory report now",    lv_palette_main(LV_PALETTE_BLUE),  debug_mem_cb);
+    debug_button(debug_panel, "Close",                lv_palette_main(LV_PALETTE_GREY),  debug_close_cb);
+    lv_obj_add_flag(debug_panel, LV_OBJ_FLAG_HIDDEN);
+}
+
 /* Runs inside the LVGL task every 100 ms (lock already held): apply messages. */
 static void ui_queue_timer_cb(lv_timer_t *t)
 {
@@ -499,6 +563,8 @@ static void build_ui(void)
     lv_obj_set_style_text_font(name, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(name, lv_color_white(), 0);
     lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 28);
+    lv_obj_add_flag(name, LV_OBJ_FLAG_CLICKABLE);                 /* long-press: Debug panel */
+    lv_obj_add_event_cb(name, name_long_pressed_cb, LV_EVENT_LONG_PRESSED, NULL);
 
     lv_obj_t *sub = lv_label_create(scr);
     lv_label_set_text(sub, "ESP32 Plane Radar");
@@ -607,6 +673,7 @@ static void build_ui(void)
 
     apply_brightness(brightness);
 
+    build_debug_panel();                             /* hidden until you long-press your name */
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
 }
