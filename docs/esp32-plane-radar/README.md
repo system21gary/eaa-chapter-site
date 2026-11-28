@@ -22,6 +22,7 @@ open it in any browser, no internet or install needed.
 | 13 Smooth motion: measure repainted pixels, fix the sweep (3x less repainting), dead reckoning, sweep glow, 3-minute trails, label turns | GJA-1020 | [lesson-13-smooth-motion.html](lesson-13-smooth-motion.html) |
 | 14 Routes, honestly: hexdb.io lookups (desktop prototype, then the board), a cache, a fit check against position, two-page detail pane | GJA-1021 | [lesson-14-routes.html](lesson-14-routes.html) |
 | 15 The Movements board: a state machine for arrivals and departures, tested on a real recording, in the adsb task, Movements tab | GJA-1022 | [lesson-15-movements.html](lesson-15-movements.html) |
+| 16 Meet the Open Glider Network: APRS beacons, the flag byte, privacy, live captures (desktop), the 5B2 receiver question | GJA-1023 | [lesson-16-ogn.html](lesson-16-ogn.html) |
 
 ## Firmware projects
 
@@ -29,7 +30,7 @@ open it in any browser, no internet or install needed.
 |---|---|---|
 | hello: first program (greeting, chip facts, countdown) | GJA-1008 | [projects/hello](projects/hello) |
 | radar: the Plane Radar firmware, starting as Waveshare's unchanged 4.3B LVGL v8 demo (tag `skeleton-v0`) | GJA-1008 onwards | [projects/radar](projects/radar) |
-| adsb-desktop: Node.js prototypes: the ADS-B feed (adsb.mjs), route lookups (routes.mjs) and movements (movements.mjs); no packages, Node 18+ | GJA-1018, GJA-1021, GJA-1022 | [projects/adsb-desktop](projects/adsb-desktop) |
+| adsb-desktop: Node.js prototypes: the ADS-B feed (adsb.mjs), route lookups (routes.mjs), movements (movements.mjs) and OGN (ogn.mjs); no packages, Node 18+ | GJA-1018, GJA-1021 to GJA-1023 | [projects/adsb-desktop](projects/adsb-desktop) |
 
 Open each project folder on its own in VS Code (File, Open Folder) so the ESP-IDF extension recognises it.
 

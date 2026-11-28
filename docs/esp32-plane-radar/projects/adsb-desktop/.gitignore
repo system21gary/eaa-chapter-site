@@ -1,3 +1,4 @@
-# Live captures from adsb.fi stay on your PC: their terms are personal,
-# non-commercial use, so we don't republish them in this public repo.
+# Live captures stay on your PC: adsb.fi's terms are personal, non-commercial
+# use, and OGN pilots can opt out of being shown, so neither is republished
+# in this public repo. (To share OGN data: node ogn.mjs --anonymise ...)
 captures/

@@ -1,4 +1,4 @@
-# adsb-desktop (tickets 11, 14 and 15: GJA-1018, GJA-1021, GJA-1022)
+# adsb-desktop (tickets 11, 14, 15 and 16: GJA-1018, GJA-1021 to GJA-1023)
 
 Desktop prototype of the radar's ADS-B feed. Prove the data on the PC first;
 the board gets the same logic in ticket 12.
@@ -79,3 +79,34 @@ node movements.mjs captures --routes --trace                   # replay it, with
 - `fixtures/movements-synthetic.json` is made-up data: six scenarios (seen
   landing, lost on final, departure from the ground, first seen after
   take-off, a go-around, a privacy-blocked jet).
+
+## OGN, the Open Glider Network (ticket 16): `ogn.mjs`
+
+Gliders and tow planes carry FLARM, not ADS-B. OGN ground receivers pick it
+up (and OGN trackers, PilotAware, Naviter devices) and publish APRS text
+lines over plain TCP. `ogn.mjs` connects, prints, saves and sums up.
+
+```
+node ogn.mjs --file fixtures/ogn-sample.txt   # offline: a real capture, anonymised
+node ogn.mjs EGBB --minutes 10 --save         # live: 80 km around Birmingham, saved to captures/
+node ogn.mjs 5B2 --minutes 15                 # Saratoga County (check for the "5B2" receiver)
+node ogn.mjs --anonymise captures/x.txt out.txt   # make a capture safe to share
+```
+
+- Server `aprs.glidernet.org`, port 14580. Read-only login (`pass -1`);
+  filter `r/lat/lon/km`, in **kilometres**. The server sends "#" keep-alives
+  about every 20 s; we send ours every 4 minutes and reconnect after a silent
+  minute.
+- Beacon types seen on 28 Nov 2026: `OGFLR` (FLARM), `OGNAVI` (Naviter: a
+  16-bit flags field), `OGADSB` (ordinary ADS-B relayed by OGN: duplicates
+  adsb.fi, so merge by ICAO address), and PilotAware (`PAW...`, tocall `APRS`).
+- Privacy: owners can opt out of being shown in the OGN Devices Database.
+  Positions still reach the servers, so raw captures are **not** published:
+  `fixtures/ogn-sample.txt` has every aircraft address replaced by a made-up
+  one (receiver beacons unchanged).
+- Receiver "5B2": known to OGNrange (coverage data up to 21 Nov 2026, mostly
+  weekends) but not transmitting during a 10-minute capture after dark on
+  28 Nov 2026. Confirm on a club day. Around Birmingham, 86 receivers were
+  heard, including one named "EGBB" 3.6 nm west of the airport.
+
+Data: the Open Glider Network (https://www.glidernet.org).
