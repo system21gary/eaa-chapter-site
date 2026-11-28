@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 14 (GJA-1021), stage 2: routes from hexdb.io in the detail pane.
+ * ESP32 Plane Radar · Ticket 14 (GJA-1021), stage 3: tap the detail pane for the full type and airport names.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -1477,6 +1477,8 @@ static void wifi_start(void)
 static lv_style_t style_row, style_cell;
 static lv_obj_t *list_rows, *count_label;
 static lv_obj_t *d_call, *d_reg, *d_alt, *d_speed, *d_route, *d_where, *d_hint;   /* detail pane lines */
+static lv_obj_t *d_desc, *d_from, *d_to;         /* page 2: full type, from, to */
+static bool detail_page2;                        /* tap the pane to switch pages */
 
 static void list_styles_init(void)
 {
@@ -1529,19 +1531,48 @@ static route_state_t route_state(const aircraft_t *a, route_t *r)
     return route_fits(r, a->lat, a->lon) ? ROUTE_KNOWN : ROUTE_UNKNOWN;
 }
 
-/* Fill the detail pane from the selected aircraft. */
+static void show_lines(lv_obj_t **lines, size_t n, bool on)
+{
+    for (size_t i = 0; i < n; i++) {
+        if (on) lv_obj_clear_flag(lines[i], LV_OBJ_FLAG_HIDDEN);
+        else    lv_obj_add_flag(lines[i], LV_OBJ_FLAG_HIDDEN);
+    }
+}
+
+/* Fill the detail pane from the selected aircraft. Two pages: the numbers
+ * (page 1), or the full type and where it's flying from and to (page 2). */
 static void detail_show(void)
 {
     bool none = selected < 0 || (size_t)selected >= traffic_n;
-    lv_obj_t *lines[] = { d_call, d_reg, d_alt, d_speed, d_route, d_where };
-    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
-        if (none) lv_obj_add_flag(lines[i], LV_OBJ_FLAG_HIDDEN);
-        else      lv_obj_clear_flag(lines[i], LV_OBJ_FLAG_HIDDEN);
-    }
-    if (none) { lv_obj_clear_flag(d_hint, LV_OBJ_FLAG_HIDDEN); return; }
-    lv_obj_add_flag(d_hint, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *page1[] = { d_reg, d_alt, d_speed, d_route, d_where };
+    lv_obj_t *page2[] = { d_desc, d_from, d_to };
+    show_lines(&d_call, 1, !none);
+    show_lines(page1, sizeof(page1) / sizeof(page1[0]), !none && !detail_page2);
+    show_lines(page2, sizeof(page2) / sizeof(page2[0]), !none && detail_page2);
+    show_lines(&d_hint, 1, none);
+    if (none) return;
 
     const aircraft_t *a = &traffic[selected];
+    if (detail_page2) {
+        route_t r;
+        lv_label_set_text(d_call, a->callsign);
+        lv_label_set_text(d_desc, a->desc[0] ? a->desc : a->type);   /* "BOEING 737-800" */
+        switch (route_state(a, &r)) {
+        case ROUTE_KNOWN:
+            lv_label_set_text(d_from, r.from.name[0] ? r.from.name : r.from.icao);
+            lv_label_set_text_fmt(d_to, LV_SYMBOL_RIGHT " %s", r.to.name[0] ? r.to.name : r.to.icao);
+            break;
+        case ROUTE_ASKING:
+            lv_label_set_text(d_from, "Route");
+            lv_label_set_text(d_to, "looking up");
+            break;
+        default:                           /* the spec's words, over two lines */
+            lv_label_set_text(d_from, "Route");
+            lv_label_set_text(d_to, "unknown");
+            break;
+        }
+        return;
+    }
     char alt[12];
     traffic_format_altitude(a, alt, sizeof(alt));
     lv_label_set_text(d_call, a->callsign);
@@ -1579,6 +1610,13 @@ static void select_aircraft(int idx)
         routes_want(traffic[selected].callsign, true);   /* tapped: look it up next */
     }
     ESP_LOGI(TAG, "Selected: %s", selected >= 0 ? traffic[selected].callsign : "none");
+    detail_show();
+}
+
+/* The detail pane was tapped: the other page. */
+static void detail_tapped_cb(lv_event_t *e)
+{
+    detail_page2 = !detail_page2;
     detail_show();
 }
 
@@ -1965,6 +2003,17 @@ static void build_ui(void)
     d_speed = text(detail, "", FONT_PANE, lv_color_white());
     d_route = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_LIGHT_BLUE));
     d_where = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    d_desc  = text(detail, "", FONT_PANE, lv_color_white());       /* page 2 */
+    lv_obj_set_size(d_desc, LV_PCT(100), 48);                       /* two lines, then "..." */
+    lv_label_set_long_mode(d_desc, LV_LABEL_LONG_DOT);
+    d_from  = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_LIGHT_BLUE));
+    d_to    = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_LIGHT_BLUE));
+    lv_obj_set_width(d_from, LV_PCT(100));                          /* long names end in "..." */
+    lv_obj_set_width(d_to, LV_PCT(100));
+    lv_label_set_long_mode(d_from, LV_LABEL_LONG_DOT);
+    lv_label_set_long_mode(d_to, LV_LABEL_LONG_DOT);
+    lv_obj_add_flag(detail, LV_OBJ_FLAG_CLICKABLE);                 /* tap: the other page */
+    lv_obj_add_event_cb(detail, detail_tapped_cb, LV_EVENT_CLICKED, NULL);
     d_hint  = text(detail, "Tap a\nflight", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
 
     /* ---- Status pane: clocks, count, range and settings buttons ---- */
