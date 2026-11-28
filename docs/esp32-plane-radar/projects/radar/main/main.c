@@ -1,6 +1,7 @@
 /*
- * ESP32 Plane Radar · Ticket 04 (GJA-1011), stage 3: reconnect by itself, with growing waits and plain-English reasons.
- * Builds on ticket 03 (name, Screen off, brightness remembered in NVS).
+ * ESP32 Plane Radar · Ticket 05 (GJA-1012), stage 1: network time, a big local + Zulu clock.
+ * Builds on tickets 03 (name, Screen off, brightness in NVS) and 04 (Wi-Fi,
+ * uptime task, UI queue, reconnecting with backoff).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -8,11 +9,13 @@
 #include <assert.h>
 #include <inttypes.h>
 #include <string.h>
+#include <time.h>
 
 #include "driver/i2c.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_netif_sntp.h"
 #include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
@@ -137,6 +140,74 @@ static lv_obj_t *full_screen_layer(lv_obj_t *parent)
     return o;
 }
 
+/* --- The clock ---------------------------------------------------------------
+ * The chip keeps time once it is set, but starts every power-up at 1970.
+ * SNTP fills in the real time from the internet. The TZ string tells the C
+ * library our time zone AND its summer-time rules, so BST/GMT switches by itself:
+ *   "GMT0BST,M3.5.0/1,M10.5.0" = GMT, or BST from the last Sunday in March 01:00
+ *   to the last Sunday in October. Zulu (UTC) needs no rules at all.          */
+#define TZ_UK "GMT0BST,M3.5.0/1,M10.5.0"
+
+static lv_obj_t *local_label, *zulu_label, *date_label;
+static time_t clock_shown;      /* the second currently on screen */
+
+/* Called by SNTP (in the network task) each time the clock is set. Log only. */
+static void time_synced_cb(struct timeval *tv)
+{
+    struct tm ut;
+    gmtime_r(&tv->tv_sec, &ut);
+    char buf[32];
+    strftime(buf, sizeof(buf), "%Y-%m-%d %H:%M:%SZ", &ut);
+    ESP_LOGI(TAG, "Network time set: %s", buf);
+}
+
+/* LVGL timer, 4 times a second, inside the LVGL task. Redraws once per second. */
+static void clock_timer_cb(lv_timer_t *t)
+{
+    time_t now = time(NULL);
+    if (now == clock_shown) return;
+    clock_shown = now;
+
+    if (now < 1700000000) {                 /* before Nov 2023: not set yet */
+        lv_label_set_text(local_label, "--:--:--");
+        lv_label_set_text(zulu_label, "--:--:--Z");
+        lv_label_set_text(date_label, "Waiting for network time...");
+        return;
+    }
+    struct tm lt, ut;
+    localtime_r(&now, &lt);
+    gmtime_r(&now, &ut);
+    char buf[40];
+    strftime(buf, sizeof(buf), "%H:%M:%S", &lt);
+    lv_label_set_text(local_label, buf);
+    strftime(buf, sizeof(buf), "%H:%M:%SZ", &ut);
+    lv_label_set_text(zulu_label, buf);
+    strftime(buf, sizeof(buf), "%a %d %b %Y   %Z", &lt);  /* e.g. Sat 28 Nov 2026   GMT */
+    lv_label_set_text(date_label, buf);
+}
+
+/* A 24 px grey caption at the left edge, level with a clock line. Fixed
+ * position, so a wider 12-hour time ("02:32:07 PM") never runs into it. */
+static void caption_at(int y, const char *text)
+{
+    lv_obj_t *c = lv_label_create(lv_scr_act());
+    lv_label_set_text(c, text);
+    lv_obj_set_style_text_font(c, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(c, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_obj_align(c, LV_ALIGN_LEFT_MID, 60, y + 4);
+}
+
+/* A big, centred clock line. */
+static lv_obj_t *clock_line(int y, lv_color_t color)
+{
+    lv_obj_t *l = lv_label_create(lv_scr_act());
+    lv_label_set_text(l, "--:--:--");
+    lv_obj_set_style_text_font(l, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_color(l, color, 0);
+    lv_obj_align(l, LV_ALIGN_CENTER, 0, y);
+    return l;
+}
+
 /* --- Wi-Fi ------------------------------------------------------------------
  * Network name and password come from the project settings
  * (SDK Configuration Editor > Plane Radar). They are saved in sdkconfig,
@@ -255,7 +326,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         snprintf(text, sizeof(text), "IP " IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "Online: %s (after %" PRIu32 " retries)", text, retry_count);
         retry_count = 0;                                   /* next drop starts at 1 s again */
-        wifi_show(text, lv_color_white(), true);
+        wifi_show(text, lv_palette_main(LV_PALETTE_GREY), false);   /* the clock is the star now */
     }
 }
 
@@ -270,6 +341,12 @@ static void wifi_start(void)
     ESP_ERROR_CHECK(esp_timer_create(&targs, &retry_timer));
 
     ESP_ERROR_CHECK(esp_netif_init());                 /* the TCP/IP stack        */
+
+    /* Network time (SNTP): ask pool.ntp.org as soon as Wi-Fi is up, then
+     * re-check every hour. Until the first answer the clock shows dashes.  */
+    esp_sntp_config_t sntp = ESP_NETIF_SNTP_DEFAULT_CONFIG("pool.ntp.org");
+    sntp.sync_cb = time_synced_cb;
+    ESP_ERROR_CHECK(esp_netif_sntp_init(&sntp));
     ESP_ERROR_CHECK(esp_event_loop_create_default());  /* where events are posted */
     esp_netif_create_default_wifi_sta();               /* "station" = a client    */
 
@@ -299,24 +376,39 @@ static void build_ui(void)
     lv_obj_set_style_bg_color(scr, lv_color_black(), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
 
+    /* Name and title move to the top, smaller: the clock is the hero now. */
     lv_obj_t *name = lv_label_create(scr);
     lv_label_set_text(name, "Gary Jones");
-    lv_obj_set_style_text_font(name, &lv_font_montserrat_48, 0);
+    lv_obj_set_style_text_font(name, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(name, lv_color_white(), 0);
-    lv_obj_align(name, LV_ALIGN_CENTER, 0, -60);
+    lv_obj_align(name, LV_ALIGN_TOP_MID, 0, 28);
 
     lv_obj_t *sub = lv_label_create(scr);
     lv_label_set_text(sub, "ESP32 Plane Radar");
     lv_obj_set_style_text_font(sub, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(sub, lv_palette_main(LV_PALETTE_GREEN), 0);
-    lv_obj_align_to(sub, name, LV_ALIGN_OUT_BOTTOM_MID, 0, 16);
+    lv_obj_align_to(sub, name, LV_ALIGN_OUT_BOTTOM_MID, 0, 6);
 
-    /* Wi-Fi line under the subtitle: status in 24 px, the IP address in 48 px. */
+    /* The clock: local time in white, Zulu (UTC) in amber, then the date. */
+    local_label = clock_line(-55, lv_color_white());
+    caption_at(-55, "Local");
+    zulu_label = clock_line(10, lv_palette_main(LV_PALETTE_AMBER));
+    caption_at(10, "Zulu");
+
+    date_label = lv_label_create(scr);
+    lv_label_set_text(date_label, "");
+    lv_obj_set_style_text_font(date_label, &lv_font_montserrat_24, 0);
+    lv_obj_set_style_text_color(date_label, lv_palette_main(LV_PALETTE_GREY), 0);
+    lv_obj_set_width(date_label, 760);
+    lv_obj_set_style_text_align(date_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_align(date_label, LV_ALIGN_CENTER, 0, 65);
+
+    /* Wi-Fi line: status or IP address, 24 px. */
     wifi_label = lv_label_create(scr);
     lv_label_set_text(wifi_label, "");
     lv_obj_set_width(wifi_label, 760);
     lv_obj_set_style_text_align(wifi_label, LV_TEXT_ALIGN_CENTER, 0);
-    lv_obj_align(wifi_label, LV_ALIGN_CENTER, 0, 50);
+    lv_obj_align(wifi_label, LV_ALIGN_CENTER, 0, 105);
 
     /* Proof that memory survives power cuts: a counter that only ever goes up. */
     lv_obj_t *boots = lv_label_create(scr);
@@ -373,11 +465,14 @@ static void build_ui(void)
     apply_brightness(brightness);
 
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
+    lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
 }
 
 void app_main(void)
 {
     settings_load();   /* first: read saved settings before building the screen */
+    setenv("TZ", TZ_UK, 1);                          /* our time zone (stage 2: a choice) */
+    tzset();
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */
     assert(ui_queue != NULL);
 
