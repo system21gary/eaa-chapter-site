@@ -160,6 +160,7 @@ footer{text-align:center;color:var(--mute);font-size:.85rem;padding:1rem 1rem 3r
     <button class="choice" data-k="branch">The right address, but no hello project<small>origin  …/system21gary/eaa-chapter-site.git</small></button>
     <button class="choice" data-k="none">"not a git repository"<small>fatal: not a git repository</small></button>
     <button class="choice" data-k="nothing">Nothing printed at all<small>(blank)</small></button>
+    <button class="choice" data-k="auth">Right repo, but push is refused<small>remote: Permission to … denied to other-user (403)</small></button>
   </div>
   <div class="card" id="fix" aria-live="polite"></div>
 </div></section>
@@ -286,6 +287,15 @@ const fixes={
     <div class="box tip"><p>Don't see <b>origin/esp32projects</b> in the list? Run <b>Git: Fetch</b> from the palette first, then try again.</p></div>`,
   none:`<h3>This folder is not a Git copy at all.</h3>
     <p>VS Code has an ordinary folder open, perhaps one you made by hand or downloaded as a ZIP. ZIP downloads have no Git link, so they can't pull or push.</p>${reclone}`,
+  auth:`<h3>Push refused: Windows is using a different GitHub account.</h3>
+    <p>Your repo is fine. The first time you push, Windows saves the GitHub login and reuses it silently. If that was the wrong account, every push is refused. Remove the saved login and sign in again.</p>
+    <ol class="steps">
+      <li><b>Sign out in VS Code:</b> click the <b>Accounts</b> icon (person, bottom of the left bar) → your GitHub name → <b>Sign Out</b>.</li>
+      <li><b>Remove the saved Windows login:</b> Start menu → type <b>Credential Manager</b> → <b>Windows Credentials</b>. Under Generic Credentials, find entries starting with <code>git:https://github.com</code> (and any <code>GitHub - https://api.github.com/…</code>). Click each → <b>Remove</b>.</li>
+      <li><b>Sign the browser out too:</b> on github.com, top-right picture → <b>Sign out</b> of the wrong account. Otherwise the browser approves the wrong one again.</li>
+      <li><b>Push again:</b> Source Control → <b>Sync Changes</b>. When the sign-in window appears, sign in as the account that owns the repo, then <b>Authorize</b>.</li></ol>
+    <div class="box see"><p><b>Command version of step 2</b> (in a VS Code terminal): list what is saved, then log the wrong one out:</p>${cp('git credential-manager github list')}${cp('git credential-manager github logout WRONG-USERNAME')}</div>
+    <div class="box tip"><p><b>Also check your commit name and email</b> (this is separate from the login, it is just a label on each commit):</p>${cp('git config --global user.name')}${cp('git config --global user.email')}<p>Change with <code>git config --global user.email "you@example.com"</code>. Commits already made keep their old label. That is harmless.</p></div>`,
   nothing:`<h3>A clone with no GitHub link (rare), or the terminal is in a different folder.</h3>
     <p>First, make sure the terminal is in your project: the prompt should end with your repo folder's name. If not, close the terminal and open a new one (<kbd>Ctrl</kbd>+<kbd>&#96;</kbd>) after opening the right folder.</p>
     <p>Still blank? This copy has lost its link. Simplest fix: a fresh clone.</p>${reclone}`,

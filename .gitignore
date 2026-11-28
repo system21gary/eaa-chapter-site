@@ -10,3 +10,6 @@ npm-debug.log*
 .DS_Store
 *.local
 *.log
+
+# Per-PC editor settings (paths differ between Windows and CoderFlow)
+.vscode/

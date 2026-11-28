@@ -1,6 +1,0 @@
-{
-    "chat.permissions.default": "autoApprove",
-    "idf.currentSetup": "C:\\esp\\v5.5.2\\esp-idf",
-    "idf.flashType": "UART",
-    "idf.port": "COM5"
-}
