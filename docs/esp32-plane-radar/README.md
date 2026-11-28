@@ -18,6 +18,7 @@ open it in any browser, no internet or install needed.
 | 09 Traffic on the radar: lat/lon maths (geo.c), icons along track, altitude colours, edge dots, radar/list selection | GJA-1016 | [lesson-09-traffic-on-the-radar.html](lesson-09-traffic-on-the-radar.html) |
 | 10 Airport picker: corner code button, presets, typed ICAO/IATA codes, confirm by name, Recent, re-centre | GJA-1017 | [lesson-10-airport-picker.html](lesson-10-airport-picker.html) |
 | 11 Live ADS-B on the desktop: adsb.fi v3 (nm!), parsing, privacy, checking against adsb.fi's own distances | GJA-1018 | [lesson-11-live-adsb-desktop.html](lesson-11-live-adsb-desktop.html) |
+| 12 Live ADS-B on the board: HTTPS background task, cJSON parser, queue hand-off, live list and radar, STALE, adsb.fi credit, bigger app partition | GJA-1019 | [lesson-12-live-adsb-on-board.html](lesson-12-live-adsb-on-board.html) |
 
 ## Firmware projects
 
