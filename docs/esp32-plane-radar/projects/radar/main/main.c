@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 04 (GJA-1011), stage 2: a second task and a queue into the screen.
+ * ESP32 Plane Radar · Ticket 04 (GJA-1011), stage 3: reconnect by itself, with growing waits and plain-English reasons.
  * Builds on ticket 03 (name, Screen off, brightness remembered in NVS).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
@@ -13,6 +13,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_timer.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/queue.h"
@@ -196,6 +197,40 @@ static void ui_queue_timer_cb(lv_timer_t *t)
     }
 }
 
+/* --- Reconnecting politely ---------------------------------------------------
+ * After a drop we wait 1 s, then 2, 4, 8, 16, then 30 s between tries, so a
+ * router reboot does not get hammered. A one-shot esp_timer does the waiting:
+ * the event handler must never sleep, or every other event queues up.       */
+static esp_timer_handle_t retry_timer;
+static uint32_t retry_count;
+
+static void retry_timer_cb(void *arg)
+{
+    ESP_LOGI(TAG, "Wi-Fi retry #%" PRIu32, retry_count);
+    esp_wifi_connect();
+}
+
+static uint32_t backoff_seconds(uint32_t attempt)
+{
+    uint32_t s = 1u << (attempt < 5 ? attempt : 5);   /* 1, 2, 4, 8, 16, 32 */
+    return s > 30 ? 30 : s;
+}
+
+/* Turn the most common disconnect codes into words. */
+static const char *reason_text(uint8_t reason)
+{
+    switch (reason) {
+    case WIFI_REASON_NO_AP_FOUND:             return "network not found";
+    case WIFI_REASON_AUTH_FAIL:
+    case WIFI_REASON_4WAY_HANDSHAKE_TIMEOUT:
+    case WIFI_REASON_HANDSHAKE_TIMEOUT:       return "wrong password?";
+    case WIFI_REASON_BEACON_TIMEOUT:          return "signal lost";
+    case WIFI_REASON_ASSOC_LEAVE:             return "disconnected";
+    case WIFI_REASON_CONNECTION_FAIL:         return "connection failed";
+    default:                                  return "see log";
+    }
+}
+
 /* ESP-IDF calls this for every Wi-Fi and IP event: our "event loop" callback. */
 static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -206,14 +241,20 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         ESP_LOGI(TAG, "Wi-Fi joined, waiting for an IP address");
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_DISCONNECTED) {
         const wifi_event_sta_disconnected_t *d = data;
-        ESP_LOGW(TAG, "Wi-Fi disconnected (reason %d), trying again", d->reason);
-        wifi_show("Wi-Fi: reconnecting...", lv_palette_main(LV_PALETTE_AMBER), false);
-        esp_wifi_connect();
+        uint32_t wait = backoff_seconds(retry_count++);
+        char text[48];
+        snprintf(text, sizeof(text), "Wi-Fi: %s, retry in %" PRIu32 " s", reason_text(d->reason), wait);
+        ESP_LOGW(TAG, "Wi-Fi disconnected (reason %d: %s), retry #%" PRIu32 " in %" PRIu32 " s",
+                 d->reason, reason_text(d->reason), retry_count, wait);
+        wifi_show(text, lv_palette_main(LV_PALETTE_AMBER), false);
+        esp_timer_stop(retry_timer);                       /* harmless if not running */
+        esp_timer_start_once(retry_timer, (uint64_t)wait * 1000000);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
         char text[32];
         snprintf(text, sizeof(text), "IP " IPSTR, IP2STR(&e->ip_info.ip));
-        ESP_LOGI(TAG, "Online: %s", text);
+        ESP_LOGI(TAG, "Online: %s (after %" PRIu32 " retries)", text, retry_count);
+        retry_count = 0;                                   /* next drop starts at 1 s again */
         wifi_show(text, lv_color_white(), true);
     }
 }
@@ -225,6 +266,9 @@ static void wifi_start(void)
         wifi_show("Wi-Fi not set up (see Lesson 04)", lv_palette_main(LV_PALETTE_AMBER), false);
         return;
     }
+    const esp_timer_create_args_t targs = { .callback = retry_timer_cb, .name = "wifi_retry" };
+    ESP_ERROR_CHECK(esp_timer_create(&targs, &retry_timer));
+
     ESP_ERROR_CHECK(esp_netif_init());                 /* the TCP/IP stack        */
     ESP_ERROR_CHECK(esp_event_loop_create_default());  /* where events are posted */
     esp_netif_create_default_wifi_sta();               /* "station" = a client    */
