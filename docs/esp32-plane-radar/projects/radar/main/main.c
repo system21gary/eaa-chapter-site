@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 07 (GJA-1014), stage 2: a flight list from the new traffic module (traffic.c / traffic.h).
+ * ESP32 Plane Radar · Ticket 07 (GJA-1014), stage 3: tap a flight to select it and see its details.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports).
@@ -9,6 +9,7 @@
  */
 #include <assert.h>
 #include <inttypes.h>
+#include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -674,12 +675,17 @@ static aircraft_t traffic[TRAFFIC_MAX];
 static size_t traffic_n;
 static lv_style_t style_row, style_cell;
 static lv_obj_t *list_rows, *count_label;
+static int selected = -1;                               /* index into traffic[], -1 = none */
+static lv_obj_t *d_call, *d_reg, *d_alt, *d_speed, *d_where, *d_hint;   /* detail pane lines */
 
 static void list_styles_init(void)
 {
     lv_style_init(&style_row);
     lv_style_set_height(&style_row, 32);              /* 20 px text in a 32 px row */
     lv_style_set_pad_column(&style_row, 4);
+    lv_style_set_radius(&style_row, 4);
+    lv_style_set_bg_color(&style_row, lv_palette_darken(LV_PALETTE_BLUE, 3));
+    lv_style_set_bg_opa(&style_row, LV_OPA_TRANSP);   /* invisible until selected... */
     lv_style_init(&style_cell);
     lv_style_set_text_font(&style_cell, FONT_PANE);
     lv_style_set_text_color(&style_cell, lv_color_white());
@@ -710,6 +716,48 @@ static lv_obj_t *list_row(lv_obj_t *parent)
     return row;
 }
 
+/* Fill the detail pane from the selected aircraft. */
+static void detail_show(void)
+{
+    bool none = selected < 0 || (size_t)selected >= traffic_n;
+    lv_obj_t *lines[] = { d_call, d_reg, d_alt, d_speed, d_where };
+    for (size_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+        if (none) lv_obj_add_flag(lines[i], LV_OBJ_FLAG_HIDDEN);
+        else      lv_obj_clear_flag(lines[i], LV_OBJ_FLAG_HIDDEN);
+    }
+    if (none) { lv_obj_clear_flag(d_hint, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_obj_add_flag(d_hint, LV_OBJ_FLAG_HIDDEN);
+
+    const aircraft_t *a = &traffic[selected];
+    char alt[12];
+    traffic_format_altitude(a, alt, sizeof(alt));
+    lv_label_set_text(d_call, a->callsign);
+    lv_label_set_text_fmt(d_reg, "%s %s", a->reg, a->type);
+    if (a->on_ground) lv_label_set_text(d_alt, alt);
+    else              lv_label_set_text_fmt(d_alt, "%s %+d", alt, a->vrate_fpm);   /* e.g. 4,500 +1800 */
+    lv_label_set_text_fmt(d_speed, "GS %u kt", a->gs_kt);
+    lv_label_set_text_fmt(d_where, "%.1f nm %03u", a->dist_nm, a->bearing_deg);   /* distance, bearing */
+}
+
+/* A row was tapped: highlight it (and only it), then show its details. */
+static void row_clicked_cb(lv_event_t *e)
+{
+    lv_obj_t *row = lv_event_get_current_target(e);
+    int idx = (int)(intptr_t)lv_event_get_user_data(e);
+    uint32_t n = lv_obj_get_child_cnt(list_rows);
+    for (uint32_t i = 0; i < n; i++) {
+        lv_obj_set_style_bg_opa(lv_obj_get_child(list_rows, i), LV_OPA_TRANSP, 0);
+    }
+    if (idx == selected) {                             /* tap again: deselect */
+        selected = -1;
+    } else {
+        selected = idx;
+        lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);   /* ...visible when selected */
+    }
+    ESP_LOGI(TAG, "Selected: %s", selected >= 0 ? traffic[selected].callsign : "none");
+    detail_show();
+}
+
 /* (Re)draw every row from the traffic table. */
 static void list_show(void)
 {
@@ -722,6 +770,9 @@ static void list_show(void)
         int climb = traffic_climb_sign(a);
 
         lv_obj_t *row = list_row(list_rows);
+        lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+        lv_obj_add_event_cb(row, row_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);   /* remember which */
+        if ((int)i == selected) lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
         cell(row, a->callsign, 104, LV_TEXT_ALIGN_LEFT, lv_color_white());
         cell(row, alt, 76, LV_TEXT_ALIGN_RIGHT,
              a->on_ground ? lv_palette_main(LV_PALETTE_GREY) : lv_color_white());
@@ -772,10 +823,16 @@ static void build_ui(void)
     lv_obj_set_flex_flow(list_rows, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(list_rows, LV_DIR_VER);
 
-    /* ---- Detail pane ---- */
+    /* ---- Detail pane: the selected flight ---- */
     lv_obj_t *detail = pane(488, 308, 156, 172);
-    lv_obj_t *dt = text(detail, "Tap a\nflight", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
-    lv_obj_center(dt);
+    lv_obj_set_flex_flow(detail, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_style_pad_row(detail, 2, 0);
+    d_call  = text(detail, "", FONT_BIG,  lv_color_white());
+    d_reg   = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    d_alt   = text(detail, "", FONT_PANE, lv_color_white());
+    d_speed = text(detail, "", FONT_PANE, lv_color_white());
+    d_where = text(detail, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    d_hint  = text(detail, "Tap a\nflight", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
 
     /* ---- Status pane: clocks, count, range and settings buttons ---- */
     lv_obj_t *status = pane(652, 308, 148, 172);
@@ -795,6 +852,7 @@ static void build_ui(void)
     gear_btn = button(row, LV_SYMBOL_SETTINGS, 48, 44, settings_open_cb, NULL);
     show_range();
     list_show();                                           /* fill the list (needs count_label) */
+    detail_show();                                         /* "Tap a flight" until you do */
 
     /* ---- Settings panel (hidden): tickets 03-06 live here now ---- */
     settings_panel = lv_obj_create(scr);
