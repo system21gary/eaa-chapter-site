@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 05 (GJA-1012), stage 1: network time, a big local + Zulu clock.
+ * ESP32 Plane Radar · Ticket 05 (GJA-1012), stage 2: choose the time zone and 12/24 hours, remembered in NVS.
  * Builds on tickets 03 (name, Screen off, brightness in NVS) and 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting with backoff).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
@@ -57,6 +57,8 @@ static lv_obj_t *dim_sheet;     /* the black sheet                       */
 static lv_obj_t *pct_label;     /* shows "70%"                           */
 static lv_obj_t *wake_catcher;  /* full-screen tap target while screen off */
 static uint8_t brightness = 100; /* 20..100 percent                       */
+static uint8_t zone_idx;         /* which time zone, saved as "tz"       */
+static uint8_t clock_12h;        /* 1 = 12-hour clock, saved as "h12"    */
 
 static void apply_brightness(uint8_t pct)
 {
@@ -87,12 +89,25 @@ static void settings_load(void)
     if (nvs_get_u8(h, "bright", &b) == ESP_OK && b >= 20 && b <= 100) {
         brightness = b;                          /* key missing on first boot: keep 100 */
     }
+    nvs_get_u8(h, "tz", &zone_idx);             /* missing on first boot: stays 0 (UK) */
+    nvs_get_u8(h, "h12", &clock_12h);           /* missing on first boot: 24-hour      */
     nvs_get_u32(h, "boots", &boot_count);       /* missing on first boot: stays 0 */
     boot_count++;
     nvs_set_u32(h, "boots", boot_count);
     ESP_ERROR_CHECK(nvs_commit(h));             /* nothing is saved until commit */
     nvs_close(h);
     ESP_LOGI(TAG, "Boot #%" PRIu32 ", saved brightness %u%%", boot_count, brightness);
+}
+
+/* Save one small setting. Same open / set / commit / close as brightness. */
+static void settings_save_u8(const char *key, uint8_t value)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_u8(h, key, value);
+    esp_err_t err = nvs_commit(h);
+    nvs_close(h);
+    ESP_LOGI(TAG, "Saved %s = %u (%s)", key, value, esp_err_to_name(err));
 }
 
 static void settings_save_brightness(uint8_t pct)
@@ -148,8 +163,42 @@ static lv_obj_t *full_screen_layer(lv_obj_t *parent)
  *   to the last Sunday in October. Zulu (UTC) needs no rules at all.          */
 #define TZ_UK "GMT0BST,M3.5.0/1,M10.5.0"
 
+/* The two places this clock lives. New York's rule: EST, or EDT from the second
+ * Sunday in March to the first Sunday in November (02:00 is the default). */
+typedef struct { const char *label; const char *tz; } zone_t;
+static const zone_t ZONES[] = {
+    { "UK",      TZ_UK },
+    { "US East", "EST5EDT,M3.2.0,M11.1.0" },
+};
+#define ZONE_COUNT (sizeof(ZONES) / sizeof(ZONES[0]))
+static lv_obj_t *zone_btn_label;
+
 static lv_obj_t *local_label, *zulu_label, *date_label;
 static time_t clock_shown;      /* the second currently on screen */
+
+/* Switch time zone: tell the C library, then force the clock to redraw. */
+static void apply_zone(uint8_t idx)
+{
+    zone_idx = idx < ZONE_COUNT ? idx : 0;
+    setenv("TZ", ZONES[zone_idx].tz, 1);
+    tzset();
+    clock_shown = 0;
+    if (zone_btn_label) lv_label_set_text(zone_btn_label, ZONES[zone_idx].label);
+    ESP_LOGI(TAG, "Time zone: %s (%s)", ZONES[zone_idx].label, ZONES[zone_idx].tz);
+}
+
+static void zone_btn_cb(lv_event_t *e)          /* tap: next zone, remember it */
+{
+    apply_zone((zone_idx + 1) % ZONE_COUNT);
+    settings_save_u8("tz", zone_idx);
+}
+
+static void local_time_tapped_cb(lv_event_t *e)  /* tap the time: 12 <-> 24 hours */
+{
+    clock_12h = !clock_12h;
+    clock_shown = 0;
+    settings_save_u8("h12", clock_12h);
+}
 
 /* Called by SNTP (in the network task) each time the clock is set. Log only. */
 static void time_synced_cb(struct timeval *tv)
@@ -178,8 +227,8 @@ static void clock_timer_cb(lv_timer_t *t)
     localtime_r(&now, &lt);
     gmtime_r(&now, &ut);
     char buf[40];
-    strftime(buf, sizeof(buf), "%H:%M:%S", &lt);
-    lv_label_set_text(local_label, buf);
+    strftime(buf, sizeof(buf), clock_12h ? "%I:%M:%S %p" : "%H:%M:%S", &lt);
+    lv_label_set_text(local_label, buf);               /* Zulu stays 24-hour, as pilots use it */
     strftime(buf, sizeof(buf), "%H:%M:%SZ", &ut);
     lv_label_set_text(zulu_label, buf);
     strftime(buf, sizeof(buf), "%a %d %b %Y   %Z", &lt);  /* e.g. Sat 28 Nov 2026   GMT */
@@ -392,6 +441,8 @@ static void build_ui(void)
     /* The clock: local time in white, Zulu (UTC) in amber, then the date. */
     local_label = clock_line(-55, lv_color_white());
     caption_at(-55, "Local");
+    lv_obj_add_flag(local_label, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(local_label, local_time_tapped_cb, LV_EVENT_CLICKED, NULL);
     zulu_label = clock_line(10, lv_palette_main(LV_PALETTE_AMBER));
     caption_at(10, "Zulu");
 
@@ -433,7 +484,7 @@ static void build_ui(void)
     lv_obj_t *slider = lv_slider_create(scr);
     lv_slider_set_range(slider, 20, 100);            /* never fully black */
     lv_slider_set_value(slider, brightness, LV_ANIM_OFF);
-    lv_obj_set_size(slider, 380, 24);
+    lv_obj_set_size(slider, 300, 24);                /* shorter: room for the zone button */
     lv_obj_align(slider, LV_ALIGN_BOTTOM_LEFT, 190, -54);
     lv_obj_add_event_cb(slider, slider_changed_cb, LV_EVENT_VALUE_CHANGED, NULL);
     lv_obj_add_event_cb(slider, slider_released_cb, LV_EVENT_RELEASED, NULL);
@@ -441,7 +492,17 @@ static void build_ui(void)
     pct_label = lv_label_create(scr);
     lv_obj_set_style_text_font(pct_label, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(pct_label, lv_color_white(), 0);
-    lv_obj_align(pct_label, LV_ALIGN_BOTTOM_LEFT, 600, -50);
+    lv_obj_align(pct_label, LV_ALIGN_BOTTOM_LEFT, 510, -50);
+
+    /* Time zone button, bottom right. */
+    lv_obj_t *zbtn = lv_btn_create(scr);
+    lv_obj_set_size(zbtn, 170, 60);
+    lv_obj_align(zbtn, LV_ALIGN_BOTTOM_RIGHT, -24, -32);
+    lv_obj_add_event_cb(zbtn, zone_btn_cb, LV_EVENT_CLICKED, NULL);
+    zone_btn_label = lv_label_create(zbtn);
+    lv_obj_set_style_text_font(zone_btn_label, &lv_font_montserrat_24, 0);
+    lv_label_set_text(zone_btn_label, ZONES[zone_idx < ZONE_COUNT ? zone_idx : 0].label);
+    lv_obj_center(zone_btn_label);
 
     /* Screen off button, top right. */
     lv_obj_t *btn = lv_btn_create(scr);
@@ -471,8 +532,7 @@ static void build_ui(void)
 void app_main(void)
 {
     settings_load();   /* first: read saved settings before building the screen */
-    setenv("TZ", TZ_UK, 1);                          /* our time zone (stage 2: a choice) */
-    tzset();
+    apply_zone(zone_idx);                            /* saved time zone (UK first time) */
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */
     assert(ui_queue != NULL);
 
