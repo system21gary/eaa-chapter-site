@@ -16,6 +16,7 @@ open it in any browser, no internet or install needed.
 | 07 The radar layout: four panes, Settings panel, a traffic module (traffic.c/.h), flight list and detail | GJA-1014 | [lesson-07-radar-layout.html](lesson-07-radar-layout.html) |
 | 08 Draw the radar: a PSRAM canvas, rings/ticks/compass, a 4 s sweep, frame timing | GJA-1015 | [lesson-08-draw-the-radar.html](lesson-08-draw-the-radar.html) |
 | 09 Traffic on the radar: lat/lon maths (geo.c), icons along track, altitude colours, edge dots, radar/list selection | GJA-1016 | [lesson-09-traffic-on-the-radar.html](lesson-09-traffic-on-the-radar.html) |
+| 10 Airport picker: corner code button, presets, typed ICAO/IATA codes, confirm by name, Recent, re-centre | GJA-1017 | [lesson-10-airport-picker.html](lesson-10-airport-picker.html) |
 
 ## Firmware projects
 
