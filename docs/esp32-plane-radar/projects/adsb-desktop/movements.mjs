@@ -24,7 +24,7 @@ import { callsignOk, parseRoute, fits } from './routes.mjs';
 /* EGBB from the UK AIP (AD 2.2, AIRAC 26 Nov 2026): elevation 339 ft. */
 export const EGBB = { icao: 'EGBB', lat: 52.453899, lon: -1.748030, elev: 339 };
 const C = { ARRIVING_NM: 50, ARRIVING_MIN: 30, LIKELY_NM: 15, LIKELY_AGL: 6000, LIKELY_DEG: 30, LIKELY_POLLS: 2,
-            LIKELY_GONE_NM: 20, GROUND_NM: 3, LOST_NM: 2, LOST_AGL: 500, LOST_S: 30, DEP_FIRST_AGL: 2000,
+            LIKELY_GONE_NM: 20, DEPART_GONE_NM: 25, DEPARTING_MAX: 3, GROUND_NM: 3, LOST_NM: 2, LOST_AGL: 500, LOST_S: 30, DEP_FIRST_AGL: 2000,
             DEP_FIRST_NM: 5, CLIMB_FPM: 300, FORGET_S: 600, SHOW_S: 60 };
 const D2R = Math.PI / 180, PIA = 4, LADD = 8;
 
@@ -42,7 +42,7 @@ export function makeBoard(field) {
     for (const a of list) {
       const fix = now - Math.round(Math.fround(a.age));          /* when this position was new */
       const isNew = !tracks.has(a.hex);
-      if (isNew) tracks.set(a.hex, { state: 'NONE', atField: false, wasAirborne: false, descending: false, likely: 0, dist: 0, agl: 0, gs: 0, seen: fix });
+      if (isNew) tracks.set(a.hex, { hex: a.hex, state: 'NONE', atField: false, wasAirborne: false, descending: false, likely: 0, dist: 0, agl: 0, gs: 0, seen: fix });
       const t = tracks.get(a.hex);
       if (!isNew && fix <= t.seen) continue;                      /* the same old position again */
       const { dist, brg } = flat(a.lat, a.lon);
@@ -53,8 +53,8 @@ export function makeBoard(field) {
       const toField = (brg + 180) % 360;
       Object.assign(t, { callsign: a.callsign, tail: a.blocked ? 'Blocked' : a.reg, type: a.type, from: a.from || '', to: a.to || '' });
       const hereTo = a.to === field.icao, hereFrom = a.from === field.icao;
-      if (isNew && !a.ground && agl < C.DEP_FIRST_AGL && dist <= C.DEP_FIRST_NM && hereFrom) { t.state = 'DEPARTED'; event(t, false, false, now); }
-      else if (t.atField && !a.ground && climbing && dist <= C.GROUND_NM && t.state !== 'DEPARTED') { t.state = 'DEPARTED'; t.atField = false; event(t, false, false, now); }
+      if (isNew && !a.ground && agl < C.DEP_FIRST_AGL && dist <= C.DEP_FIRST_NM && hereFrom) { t.state = 'DEPARTED'; t.departed = now; event(t, false, false, now); }
+      else if (t.atField && !a.ground && climbing && dist <= C.GROUND_NM && t.state !== 'DEPARTED') { t.state = 'DEPARTED'; t.atField = false; t.departed = now; event(t, false, false, now); }
       if (a.ground && dist <= C.GROUND_NM) {
         if (t.state === 'ARRIVING' || t.state === 'LIKELY' || (t.wasAirborne && t.state !== 'LANDED' && t.state !== 'DEPARTED')) { t.state = 'LANDED'; event(t, true, false, now); }
         else if (t.state === 'DEPARTED') t.state = 'NONE';
@@ -68,9 +68,9 @@ export function makeBoard(field) {
           const eta = a.gs ? dist / a.gs * 60 : 1e9;
           t.state = hereTo && (closing || t.state === 'ARRIVING') && (dist <= C.ARRIVING_NM || eta <= C.ARRIVING_MIN) ? 'ARRIVING' : 'NONE';
         }
-      } else if (!a.ground && (t.state === 'LANDED' || t.state === 'DEPARTED') && dist > C.LIKELY_GONE_NM) t.state = 'NONE';
+      } else if (!a.ground && ((t.state === 'LANDED' && dist > C.LIKELY_GONE_NM) || (t.state === 'DEPARTED' && dist > C.DEPART_GONE_NM))) t.state = 'NONE';
       if (!a.ground) t.wasAirborne = true;
-      Object.assign(t, { descending, dist, agl, gs: a.gs, seen: fix });
+      Object.assign(t, { descending, dist, agl, gs: a.gs, alt: a.alt, seen: fix });
     }
     for (const [hex, t] of tracks) {
       if ((t.state === 'ARRIVING' || t.state === 'LIKELY') && now - t.seen >= C.LOST_S && t.dist <= C.LOST_NM && t.agl < C.LOST_AGL && t.descending) {
@@ -83,9 +83,16 @@ export function makeBoard(field) {
     const newest = Math.max(0, ...[...tracks.values()].map(t => t.seen));
     return [...tracks.values()].filter(t => (t.state === 'ARRIVING' || t.state === 'LIKELY') && newest - t.seen <= C.SHOW_S)
       .sort((a, b) => a.dist - b.dist).slice(0, 8)
-      .map(t => ({ callsign: t.callsign, likely: t.state === 'LIKELY', dist: t.dist, eta: t.gs ? Math.round(t.dist / t.gs * 60) : -1, from: t.from }));
+      .map(t => ({ hex: t.hex, callsign: t.callsign, likely: t.state === 'LIKELY', dist: t.dist, eta: t.gs ? Math.round(t.dist / t.gs * 60) : -1, from: t.from }));
   }
-  return { update, events: () => log, arriving, stateOf: hex => tracks.get(hex)?.state ?? 'NONE', tracks };
+  /* Ticket 18: departed, still within 25 nm, newest first, at most 3. */
+  function departing() {
+    const newest = Math.max(0, ...[...tracks.values()].map(t => t.seen));
+    return [...tracks.values()].filter(t => t.state === 'DEPARTED' && newest - t.seen <= C.SHOW_S && t.dist <= C.DEPART_GONE_NM)
+      .sort((a, b) => b.departed - a.departed).slice(0, C.DEPARTING_MAX)
+      .map(t => ({ hex: t.hex, callsign: t.callsign, to: t.to, dist: t.dist, alt: t.alt }));
+  }
+  return { update, events: () => log, arriving, departing, stateOf: hex => tracks.get(hex)?.state ?? 'NONE', tracks };
 }
 
 /* One adsb.fi record -> what the state machine needs (like adsb_parse.c). */
@@ -138,6 +145,7 @@ async function main() {
     const now = Math.round(p.now / 1000);
     const list = p.ac.map(a => toInput(a, cs => cache[cs] ?? null)).filter(Boolean);
     board.update(list, now);
+    if (process.env.EACH) console.log('@' + now + ' ' + board.departing().map(d => d.hex + ':' + d.dist.toFixed(1)).join(' '));
     if (trace) for (const [hex, t] of board.tracks) {
       if (before.get(hex) !== t.state) { console.log(`${hhmm(now, 'UTC')}Z  ${t.callsign.padEnd(8)} ${before.get(hex) ?? '(new)'} -> ${t.state}  ${t.dist.toFixed(1)} nm, ${t.agl} ft above the field`); before.set(hex, t.state); }
     }
@@ -148,6 +156,10 @@ async function main() {
   const arr = board.arriving();
   if (!arr.length) console.log('  (none)');
   for (const a of arr) console.log(`  ${a.callsign.padEnd(8)} ${(a.likely ? 'Likely arrival' : 'from ' + a.from).padEnd(15)} ${a.dist.toFixed(1).padStart(5)} nm  ~${a.eta} min`);
+  console.log('\nDEPARTING (at most 3, until 25 nm)');
+  const dep = board.departing();
+  if (!dep.length) console.log('  (none)');
+  for (const d of dep) console.log(`  ${d.callsign.padEnd(8)} ${(d.to ? 'to ' + d.to : '').padEnd(15)} ${d.dist.toFixed(1).padStart(5)} nm`);
   console.log('\nMOVEMENTS (last 8, newest first)');
   if (!board.events().length) console.log('  (none)');
   for (const e of board.events()) console.log(`  ${hhmm(e.when, 'UTC')}Z ${hhmm(e.when, 'Europe/London')}  ${e.arrival ? 'ARR' : 'DEP'}${e.inferred ? '~' : ' '} ${e.callsign.padEnd(8)} ${e.tail.padEnd(9)} ${e.type.slice(0, 22).padEnd(22)} ${e.other ? (e.arrival ? 'from ' : 'to ') + e.other : ''}`);
