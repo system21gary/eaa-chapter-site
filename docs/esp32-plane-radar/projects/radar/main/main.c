@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 09 (GJA-1016), stage 1: distances and bearings worked out from lat/lon (geo.c).
+ * ESP32 Plane Radar · Ticket 09 (GJA-1016), stage 2: aircraft on the radar: icons, colours, labels, edge dots.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list) and
@@ -495,10 +495,121 @@ static void sweep_timer_cb(lv_timer_t *t)
     }
 }
 
+/* The aircraft table (traffic.h): used by the radar below and the list further down. */
+static aircraft_t traffic[TRAFFIC_MAX];
+static size_t traffic_n;
+
+/* --- Aircraft on the radar ----------------------------------------------------------
+ * Each aircraft is a small box holding a triangle (pointing along its track),
+ * a callsign label, and a red dot used instead when it is beyond the range.
+ * The boxes live in a transparent 480 x 480 layer over the canvas and sweep,
+ * which also clips anything that would spill into the list pane.            */
+#define BLIP_C 15                                 /* icon centre inside its box */
+#define BLIP_W 150                                /* box width: icon + callsign  */
+typedef struct {
+    lv_obj_t  *box, *icon, *label, *dot;
+    lv_point_t pts[4];                            /* triangle, closed: lv_line keeps a pointer */
+} blip_t;
+static blip_t blips[TRAFFIC_MAX];
+static lv_obj_t *radar_layer;
+
+/* Colour by altitude (the spec, from mianos/adsb-monitor). Emergencies win. */
+static lv_color_t altitude_color(const aircraft_t *a)
+{
+    if (traffic_is_emergency(a)) return lv_palette_main(LV_PALETTE_RED);
+    if (a->on_ground)            return lv_palette_main(LV_PALETTE_GREY);
+    if (a->alt_ft < 2000)        return lv_palette_main(LV_PALETTE_ORANGE);
+    if (a->alt_ft < 10000)       return lv_palette_main(LV_PALETTE_YELLOW);
+    if (a->alt_ft < 20000)       return lv_palette_main(LV_PALETTE_GREEN);
+    if (a->alt_ft < 30000)       return lv_palette_main(LV_PALETTE_BLUE);
+    return lv_palette_main(LV_PALETTE_PURPLE);
+}
+
+/* A triangle: nose 11 px ahead along the track, tail corners 9 px back. */
+static void icon_points(lv_point_t *p, float track_deg)
+{
+    const float ang[3] = { track_deg, track_deg + 145.0f, track_deg - 145.0f };
+    const int   len[3] = { 11, 9, 9 };
+    for (int i = 0; i < 3; i++) {
+        float r = ang[i] * (float)M_PI / 180.0f;
+        p[i].x = BLIP_C + (lv_coord_t)lroundf(len[i] * sinf(r));
+        p[i].y = BLIP_C - (lv_coord_t)lroundf(len[i] * cosf(r));
+    }
+    p[3] = p[0];                                   /* close the outline */
+}
+
+static void blips_create(void)
+{
+    radar_layer = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(radar_layer);
+    lv_obj_set_pos(radar_layer, 0, 0);
+    lv_obj_set_size(radar_layer, RADAR_SIZE, RADAR_SIZE);
+    lv_obj_clear_flag(radar_layer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    for (size_t i = 0; i < traffic_n; i++) {
+        blip_t *b = &blips[i];
+        b->box = lv_obj_create(radar_layer);
+        lv_obj_remove_style_all(b->box);
+        lv_obj_set_size(b->box, BLIP_W, 2 * BLIP_C);
+        lv_obj_clear_flag(b->box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        b->icon = lv_line_create(b->box);
+        lv_obj_set_style_line_width(b->icon, 3, 0);
+        lv_obj_set_style_line_rounded(b->icon, true, 0);
+        b->label = lv_label_create(b->box);
+        lv_obj_set_style_text_font(b->label, FONT_PANE, 0);
+        lv_obj_set_width(b->label, BLIP_W - 2 * BLIP_C - 4);
+        lv_label_set_long_mode(b->label, LV_LABEL_LONG_CLIP);
+        b->dot = lv_obj_create(b->box);
+        lv_obj_remove_style_all(b->dot);
+        lv_obj_set_size(b->dot, 10, 10);
+        lv_obj_set_style_radius(b->dot, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_color(b->dot, lv_palette_main(LV_PALETTE_RED), 0);
+        lv_obj_set_style_bg_opa(b->dot, LV_OPA_COVER, 0);
+    }
+}
+
+/* Put every aircraft in its place for the current range. */
+static void blips_place(void)
+{
+    if (radar_layer == NULL) return;
+    float range = RANGES_NM[range_idx];
+    for (size_t i = 0; i < traffic_n; i++) {
+        const aircraft_t *a = &traffic[i];
+        blip_t *b = &blips[i];
+        bool inside = a->dist_nm <= range;
+        int r = inside ? (int)lroundf(a->dist_nm / range * RADAR_R) : RADAR_R;   /* nm -> pixels */
+        lv_point_t s;
+        radar_point(r, a->bearing_deg, &s);
+        /* Near the right edge the callsign would be cut off: put it on the left. */
+        bool flip = s.x > RADAR_SIZE - BLIP_W;
+        int icon_x = flip ? BLIP_W - 2 * BLIP_C : 0;        /* icon's place inside the box */
+        lv_obj_set_pos(b->box, s.x - icon_x - BLIP_C, s.y - BLIP_C);
+        lv_obj_set_pos(b->icon, icon_x, 0);
+        lv_obj_set_pos(b->dot, icon_x + BLIP_C - 5, BLIP_C - 5);
+        lv_obj_set_pos(b->label, flip ? 0 : 2 * BLIP_C + 2, 3);
+        lv_obj_set_style_text_align(b->label, flip ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
+        if (inside) {
+            lv_color_t col = altitude_color(a);
+            icon_points(b->pts, a->track_deg);
+            lv_line_set_points(b->icon, b->pts, 4);
+            lv_obj_set_style_line_color(b->icon, col, 0);
+            lv_label_set_text(b->label, a->callsign);
+            lv_obj_set_style_text_color(b->label, col, 0);
+            lv_obj_clear_flag(b->icon, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(b->label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(b->dot, LV_OBJ_FLAG_HIDDEN);
+        } else {                                   /* beyond range: red dot on the edge */
+            lv_obj_add_flag(b->icon, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_add_flag(b->label, LV_OBJ_FLAG_HIDDEN);
+            lv_obj_clear_flag(b->dot, LV_OBJ_FLAG_HIDDEN);
+        }
+    }
+}
+
 static void show_range(void)
 {
     lv_label_set_text_fmt(range_btn_label, "%u nm", RANGES_NM[range_idx]);
     radar_draw_background();                                 /* ring distances change with range */
+    blips_place();                                           /* and so does where everyone sits */
 }
 
 static void range_btn_cb(lv_event_t *e)           /* tap: next range, remember it */
@@ -845,8 +956,6 @@ static void wifi_start(void)
  * One row per aircraft: callsign, altitude, climb arrow, distance. All rows
  * share two styles (style_row, style_cell): change a style once and every row
  * follows, like a shared display attribute.                                  */
-static aircraft_t traffic[TRAFFIC_MAX];
-static size_t traffic_n;
 static lv_style_t style_row, style_cell;
 static lv_obj_t *list_rows, *count_label;
 static int selected = -1;                               /* index into traffic[], -1 = none */
@@ -982,6 +1091,7 @@ static void build_ui(void)
     sweep_create();                                     /* on top of the canvas */
     sweep_timer = lv_timer_create(sweep_timer_cb, SWEEP_FRAME_MS, NULL);
     sweep_update_running();                             /* saved choice: on or off */
+    blips_create();                                     /* aircraft, on top of the sweep */
 
     /* ---- Flight list, right top: a header row, then rows that scroll ---- */
     list_styles_init();
