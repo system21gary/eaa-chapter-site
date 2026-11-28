@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 18 (GJA-1025), stage 1: every airport (about 18,000, from OurAirports).
+ * ESP32 Plane Radar · Ticket 18 (GJA-1025), stage 2: the chosen airport and Recent survive a reboot (NVS).
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -100,6 +100,10 @@ static void apply_brightness(uint8_t pct)     /* your choice, from the slider */
 #define NVS_NS "radar"
 static uint32_t boot_count;
 
+/* Ticket 18: airports are saved by their code ("EGBB"), never by their place
+ * in the table: a new table (tools/make_airports.py) may move them.      */
+static char saved_centre[8], saved_recent[24];       /* read at boot */
+
 static void settings_load(void)
 {
     esp_err_t err = nvs_flash_init();
@@ -125,6 +129,10 @@ static void settings_load(void)
     }
     nvs_get_u8(h, "sweep", &sweep_on);          /* missing on first boot: sweep on     */
     nvs_get_u8(h, "src", &source);              /* missing on first boot: Both         */
+    size_t len = sizeof(saved_centre);              /* ticket 18: missing on first boot: "" */
+    nvs_get_str(h, "ctr", saved_centre, &len);
+    len = sizeof(saved_recent);
+    nvs_get_str(h, "rec", saved_recent, &len);
     nvs_get_u32(h, "boots", &boot_count);       /* missing on first boot: stays 0 */
     boot_count++;
     nvs_set_u32(h, "boots", boot_count);
@@ -134,6 +142,16 @@ static void settings_load(void)
 }
 
 /* Save one small setting. Same open / set / commit / close as brightness. */
+static void settings_save_str(const char *key, const char *value)
+{
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READWRITE, &h) != ESP_OK) return;
+    nvs_set_str(h, key, value);
+    esp_err_t err = nvs_commit(h);
+    nvs_close(h);
+    ESP_LOGI(TAG, "Saved %s = %s (%s)", key, value, esp_err_to_name(err));
+}
+
 static void settings_save_u8(const char *key, uint8_t value)
 {
     nvs_handle_t h;
@@ -1788,7 +1806,7 @@ static lv_obj_t *picker, *pick_confirm_row, *pick_name, *centre_chip_label;
 static lv_obj_t *pick_presets, *pick_type_row, *pick_ta, *pick_msg, *pick_kb;
 static const airport_t *pick_pending;              /* chosen, not yet confirmed */
 #define RECENT_MAX 4
-static const airport_t *recent[RECENT_MAX];         /* newest first (in RAM; ticket 18 saves it) */
+static const airport_t *recent[RECENT_MAX];         /* newest first; saved as "rec" (ticket 18) */
 static lv_obj_t *pick_recent_row, *pick_recent;
 
 /* Put 'a' at the front of the Recent list, without duplicates. */
@@ -1812,10 +1830,23 @@ static void recent_show(void)
 }
 
 /* Move the whole radar to a new centre. */
+/* Recent as text, "KALB,5B2,EGNX", for NVS. */
+static void recent_save(void)
+{
+    char text[sizeof(saved_recent)] = "";
+    for (size_t i = 0; i < RECENT_MAX && recent[i]; i++) {
+        if (i) strlcat(text, ",", sizeof(text));
+        strlcat(text, recent[i]->code, sizeof(text));
+    }
+    settings_save_str("rec", text);
+}
+
 static void centre_set(const airport_t *a)
 {
     if (centre && centre != a) recent_add(centre);         /* where we were goes to Recent */
     centre = a;
+    settings_save_str("ctr", a->code);                      /* ticket 18: remembered */
+    recent_save();
     traffic_compute_geometry(traffic, traffic_n, a->lat, a->lon);   /* new distances */
     traffic_sort(traffic, traffic_n);
     selected = -1;
@@ -2311,7 +2342,14 @@ void app_main(void)
 
     settings_load();   /* first: read saved settings before building the screen */
     traffic_n = traffic_demo(traffic, TRAFFIC_MAX);  /* fake traffic until ticket 12 */
-    centre = airport_find("EGBB");                   /* Birmingham to start with */
+    centre = airport_find(saved_centre);             /* ticket 18: where you left it ... */
+    if (centre == NULL) centre = airport_find("EGBB");   /* ... or Birmingham the first time */
+    char *save = NULL;                                /* Recent: "KALB,5B2" -> buttons */
+    size_t nr = 0;
+    for (char *code = strtok_r(saved_recent, ",", &save); code && nr < RECENT_MAX; code = strtok_r(NULL, ",", &save)) {
+        const airport_t *r = airport_find(code);
+        if (r && r != centre) recent[nr++] = r;
+    }
     ESP_LOGI(TAG, "Airports: %u in the table", (unsigned)AIRPORT_COUNT);   /* ticket 18 */
     traffic_compute_geometry(traffic, traffic_n, centre->lat, centre->lon);   /* lat/lon -> nm, bearing */
     traffic_sort(traffic, traffic_n);                /* flying first, nearest first  */
