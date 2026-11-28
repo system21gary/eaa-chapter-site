@@ -8,6 +8,7 @@ idf_component_register(
         "adsb_parse.c"
         "routes.c"
         "route_info.c"
+        "movements.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."

@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · adsb.c. Ticket 12 (GJA-1019).
+ * ESP32 Plane Radar · adsb.c. Tickets 12 and 15 (GJA-1019, GJA-1022).
  */
 #include "adsb.h"
 
@@ -7,6 +7,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 
 #include "adsb_parse.h"
 #include "cJSON.h"
@@ -16,6 +17,7 @@
 #include "esp_log.h"
 #include "esp_timer.h"
 #include "freertos/task.h"
+#include "routes.h"
 
 static const char *TAG = "adsb";
 
@@ -31,6 +33,66 @@ static EventGroupHandle_t net_events;
 static EventBits_t online;
 static QueueHandle_t out_queue;
 static adsb_where_fn where;
+static const airport_t *volatile watched;   /* set by the screen task (adsb_watch) */
+
+#define MOVEMENTS_NM 50                      /* spec: arrivals from 50 nm out */
+#define CLOCK_OK     1700000000              /* time() after 2023: the network clock is set */
+
+/* Ticket 15: run the movements state machine on everything within 50 nm of
+ * the watched field, and copy the board into the batch. 'in' and 'ends'
+ * are PSRAM scratch space, PARSE_MAX long.                                */
+static void movements_step(const aircraft_t *all, size_t n, mv_input_t *in, char (*ends)[2][5], adsb_batch_t *b)
+{
+    static const airport_t *field;
+    static bool told;
+    const airport_t *w = watched;
+    if (w == NULL) return;
+    if (w != field) {                        /* a new airfield: start afresh */
+        mv_field_t f = { .lat = w->lat, .lon = w->lon, .elev_ft = w->elev_ft };
+        strlcpy(f.icao, w->icao, sizeof(f.icao));
+        mv_reset(&f);
+        field = w;
+        ESP_LOGI(TAG, "Movements: watching %s (elevation %d ft)", w->icao, w->elev_ft);
+    }
+    time_t now = time(NULL);
+    if (now < CLOCK_OK) {                    /* events need the real time */
+        if (!told) ESP_LOGI(TAG, "Movements wait for the network clock");
+        told = true;
+        return;
+    }
+    size_t k = 0;
+    for (size_t i = 0; i < n; i++) {
+        const aircraft_t *a = &all[i];
+        if (a->dist_nm > MOVEMENTS_NM) continue;   /* all[] was measured from the field */
+        route_t r;
+        bool known = false;
+        if (!a->blocked) {
+            routes_want(a->callsign, false);       /* cached ones cost nothing */
+            known = routes_get(a->callsign, &r) && route_fits(&r, a->lat, a->lon);
+        }
+        if (known) {
+            strlcpy(ends[k][0], r.from.icao, 5);
+            strlcpy(ends[k][1], r.to.icao, 5);
+        }
+        in[k] = (mv_input_t){ a->hex, a->callsign, a->reg, a->type, a->lat, a->lon, a->alt_ft, a->on_ground,
+                              a->gs_kt, a->track_deg, a->vrate_fpm, a->blocked, a->pos_age_s,
+                              known ? ends[k][0] : NULL, known ? ends[k][1] : NULL };
+        k++;
+    }
+    mv_event_t old_first;                    /* the newest event before this poll */
+    bool had = mv_events(&old_first, 1) == 1;
+    mv_update(in, k, now);
+    b->movements_ready = true;
+    b->n_arriving = mv_arriving(b->arriving, MV_ARRIVING_MAX);
+    b->n_events = mv_events(b->events, MV_LOG_MAX);
+    for (size_t i = 0; i < b->n_events; i++) {     /* new events are at the front */
+        const mv_event_t *e = &b->events[i];
+        if (had && e->when == old_first.when && e->arrival == old_first.arrival
+            && strcmp(e->callsign, old_first.callsign) == 0) break;
+        ESP_LOGI(TAG, "Movement: %s%s %s %s %s%s%s", e->arrival ? "ARR" : "DEP", e->inferred ? "~" : "",
+                 e->callsign, e->tail, e->type, e->other_end[0] ? (e->arrival ? " from " : " to ") : "", e->other_end);
+    }
+}
 
 /* The downloaded text grows in PSRAM as the pieces arrive. */
 typedef struct {
@@ -75,9 +137,11 @@ static void adsb_task(void *arg)
 {
     body_t body = { 0 };
     aircraft_t *all = heap_caps_calloc(PARSE_MAX, sizeof(aircraft_t), MALLOC_CAP_SPIRAM);
+    mv_input_t *mv_in = heap_caps_calloc(PARSE_MAX, sizeof(mv_input_t), MALLOC_CAP_SPIRAM);
+    char (*mv_ends)[2][5] = heap_caps_calloc(PARSE_MAX, sizeof(*mv_ends), MALLOC_CAP_SPIRAM);
     esp_http_client_handle_t client = NULL;
     uint32_t wait_ms = POLL_MS;
-    if (all == NULL) {
+    if (all == NULL || mv_in == NULL || mv_ends == NULL) {
         ESP_LOGE(TAG, "No PSRAM for the parse buffer");
         vTaskDelete(NULL);
     }
@@ -92,6 +156,7 @@ static void adsb_task(void *arg)
         unsigned range_nm;
         where(&lat, &lon, &range_nm);
         unsigned dist_nm = (range_nm * 5 + 3) / 4;        /* 1.25 x range, rounded up. NAUTICAL MILES */
+        if (dist_nm < MOVEMENTS_NM) dist_nm = MOVEMENTS_NM; /* ticket 15: arrivals from 50 nm */
         char url[128];
         snprintf(url, sizeof(url), ADSB_API "/lat/%.6f/lon/%.6f/dist/%u", lat, lon, dist_nm);
         if (first_fetch) {
@@ -128,8 +193,9 @@ static void adsb_task(void *arg)
             if (n >= 0) {
                 traffic_compute_geometry(all, (size_t)n, lat, lon);
                 traffic_sort(all, (size_t)n);
-                adsb_batch_t *b = heap_caps_malloc(sizeof(*b), MALLOC_CAP_SPIRAM);
+                adsb_batch_t *b = heap_caps_calloc(1, sizeof(*b), MALLOC_CAP_SPIRAM);
                 if (b) {
+                    movements_step(all, (size_t)n, mv_in, mv_ends, b);   /* before the cut to 30 */
                     b->n = (size_t)n < TRAFFIC_MAX ? (size_t)n : TRAFFIC_MAX;
                     memcpy(b->ac, all, b->n * sizeof(aircraft_t));
                     b->received = (size_t)n;
@@ -176,6 +242,12 @@ void adsb_start(EventGroupHandle_t net, EventBits_t online_bit, QueueHandle_t ou
                  (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024),
                  (unsigned)(heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL) / 1024));
     }
+}
+
+void adsb_watch(const airport_t *field)
+{
+    watched = field;                         /* one pointer: the task picks it up next poll */
+    adsb_refresh_now();
 }
 
 void adsb_refresh_now(void)

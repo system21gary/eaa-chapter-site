@@ -1,11 +1,16 @@
 /*
  * ESP32 Plane Radar · adsb.h: fetch live traffic from adsb.fi in the background.
- * Ticket 12 (GJA-1019).
+ * Tickets 12 and 15 (GJA-1019, GJA-1022).
  *
  * A worker task fetches https://opendata.adsb.fi/api/v3/lat/../lon/../dist/{nm}
  * every 5 s while Wi-Fi is up, parses it (adsb_parse.c), works out distances,
  * keeps the nearest TRAFFIC_MAX, and posts a finished batch to a queue. The
  * screen task takes batches from the queue: the network never touches LVGL.
+ *
+ * Ticket 15: the same task also runs the movements state machine
+ * (movements.c) on EVERY aircraft within 50 nm of the watched airfield, not
+ * just the 30 shown, and sends the Arriving list and the last 8 events with
+ * each batch. It always fetches at least 50 nm for that.
  *
  * Data: adsb.fi (https://adsb.fi), personal non-commercial use, at most one
  * request per second. We ask every 5 s and back off on errors.
@@ -17,6 +22,8 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/event_groups.h"
 #include "freertos/queue.h"
+#include "airports.h"
+#include "movements.h"
 #include "traffic.h"
 
 typedef struct {
@@ -26,6 +33,12 @@ typedef struct {
     size_t   blocked;            /* privacy-blocked among them                */
     uint32_t fetch_ms;           /* request + download time                   */
     size_t   bytes;              /* size of the JSON                          */
+    /* Ticket 15: the Movements board, as of this batch. */
+    bool     movements_ready;    /* false until the network clock is set      */
+    mv_arriving_t arriving[MV_ARRIVING_MAX];
+    size_t   n_arriving;
+    mv_event_t events[MV_LOG_MAX];   /* newest first */
+    size_t   n_events;
 } adsb_batch_t;
 
 /* Where to look: the radar's centre and display range (called by the task). */
@@ -38,3 +51,7 @@ void adsb_start(EventGroupHandle_t net, EventBits_t online_bit, QueueHandle_t ou
 
 /* The centre or range changed: fetch now instead of waiting up to 5 s. */
 void adsb_refresh_now(void);
+
+/* Ticket 15: watch this airfield for arrivals and departures (normally the
+ * radar's centre). Changing it starts the Movements board afresh.        */
+void adsb_watch(const airport_t *field);

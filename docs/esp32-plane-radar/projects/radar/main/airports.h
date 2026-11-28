@@ -12,7 +12,7 @@ typedef struct {
     const char *iata;     /* "BHX", or "" if none                          */
     const char *name;     /* "Birmingham Airport"                          */
     double lat, lon;      /* degrees                                       */
-    int elev_ft;          /* OurAirports elevation (confirm in the AIP)    */
+    int elev_ft;          /* elevation, feet (EGBB: UK AIP; others OurAirports) */
 } airport_t;
 
 /* Find by shown code, ICAO or IATA, ignoring upper/lower case. NULL if unknown. */

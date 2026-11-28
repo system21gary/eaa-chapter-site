@@ -1,10 +1,11 @@
 /*
- * ESP32 Plane Radar · Ticket 14 (GJA-1021), stage 3: tap the detail pane for the full type and airport names.
+ * ESP32 Plane Radar · Ticket 15 (GJA-1022), stage 2: arrivals and departures, inferred (in the monitor).
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
  * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar),
- * 10 (airport picker), 12 (live ADS-B from adsb.fi) and 13 (smooth motion).
+ * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion) and
+ * 14 (routes from hexdb.io).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -1700,7 +1701,7 @@ static void centre_set(const airport_t *a)
     list_show();
     detail_show();
     lv_label_set_text(centre_chip_label, a->code);
-    adsb_refresh_now();                                      /* fetch the new area straight away */
+    adsb_watch(a);                                           /* movements: watch the new field (fetches now) */
     ESP_LOGI(TAG, "Centre: %s, %s (%.4f, %.4f)", a->code, a->name, a->lat, a->lon);
 }
 
@@ -2165,6 +2166,7 @@ void app_main(void)
     ESP_LOGI(TAG, "Radar layout shown, range %u nm, brightness %u%%", RANGES_NM[range_idx], brightness);
 
     wifi_start();      /* after the screen exists, so we can show progress */
+    adsb_watch(centre);                                           /* ticket 15: arrivals/departures here */
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     routes_start(net_events, NET_ONLINE);                         /* so does this one */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */

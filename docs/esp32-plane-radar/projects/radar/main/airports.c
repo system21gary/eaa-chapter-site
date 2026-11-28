@@ -1,6 +1,8 @@
 /*
  * ESP32 Plane Radar · airports.c. Ticket 10 (GJA-1017).
- * Positions and elevations from OurAirports (airports.csv, 28 Nov 2026).
+ * Positions and elevations from OurAirports (airports.csv, 28 Nov 2026),
+ * except EGBB's elevation: 339 ft from the UK AIP (EGBB AD 2.2, AIRAC
+ * 26 Nov 2026). Ticket 15 uses it for "height above the field".
  */
 #include "airports.h"
 
@@ -8,7 +10,7 @@
 
 static const airport_t AIRPORTS[] = {
     /* code    icao    iata   name                                      lat         lon         elev */
-    { "EGBB", "EGBB", "BHX", "Birmingham Airport",                     52.453899,  -1.748030,  327 },
+    { "EGBB", "EGBB", "BHX", "Birmingham Airport",                     52.453899,  -1.748030,  339 },
     { "EGNX", "EGNX", "EMA", "East Midlands Airport",                  52.831100,  -1.328060,  306 },
     { "EGBO", "EGBO", "",    "Wolverhampton Halfpenny Green",          52.517502,  -2.259440,  283 },
     { "EGBW", "EGBW", "",    "Wellesbourne Mountford",                 52.189353,  -1.614089,  159 },
