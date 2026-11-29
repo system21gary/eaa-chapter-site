@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · ogn.c. Ticket 17 (GJA-1024).
+ * ESP32 Plane Radar · ogn.c. Tickets 17 and 19 (GJA-1024, GJA-1026).
  */
 #include "ogn.h"
 
@@ -44,6 +44,7 @@ static EventGroupHandle_t net_events;
 static EventBits_t online;
 static const airport_t *volatile watched;
 static volatile bool enabled = true;
+static volatile bool unnamed_shown = true;              /* ticket 19: the settings page */
 static ogn_status_t status;
 
 static void remember(const ogn_beacon_t *b, int64_t now)
@@ -173,6 +174,8 @@ void ogn_watch(const airport_t *field)
 
 void ogn_enable(bool on) { enabled = on; }
 
+void ogn_show_unnamed(bool show) { unnamed_shown = show; }
+
 size_t ogn_snapshot(aircraft_t *out, size_t max)
 {
     size_t n = 0;
@@ -196,6 +199,7 @@ size_t ogn_snapshot(aircraft_t *out, size_t max)
         char label[sizeof(out[0].callsign)];
         bool named;
         if (!ogn_present(b, &d, label, sizeof(label), &named)) { hidden++; continue; }   /* the privacy rules */
+        if (!named && !unnamed_shown) { hidden++; continue; }   /* your choice: hide unnamed ones */
         aircraft_t *a = &out[n++];
         memset(a, 0, sizeof(*a));
         for (int j = 0; j < 6; j++) a->hex[j] = (char)tolower((unsigned char)b->address[j]);   /* like adsb.fi */

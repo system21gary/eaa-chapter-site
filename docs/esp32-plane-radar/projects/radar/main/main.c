@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 19 (GJA-1026), stage 1: set the Wi-Fi up from a phone (no laptop).
+ * ESP32 Plane Radar · Ticket 19 (GJA-1026), stage 2: plus a settings page on your home network.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -42,6 +42,7 @@
 #include "routes.h"                  /* our own module: routes from hexdb.io */
 #include "ogn.h"                      /* our own module: gliders (OGN) */
 #include "portal.h"                   /* our own module: Wi-Fi setup from a phone */
+#include "webconfig.h"                /* our own module: the settings page */
 #include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
 
@@ -80,6 +81,8 @@ static uint8_t clock_12h;        /* 1 = 12-hour clock, saved as "h12"    */
 static uint8_t range_idx = 3;    /* index into RANGES_NM (25 nm), saved as "rng" */
 static uint8_t sweep_on = 1;     /* 1 = sweep turning, saved as "sweep"   */
 static uint8_t source = ADSB_SOURCE_BOTH;   /* ticket 17: saved as "src"     */
+static uint8_t ogn_unnamed = 1;  /* ticket 19: show gliders we can't name, "ogu" */
+static uint8_t night_from = 23, night_to = 6, night_pct = 20;   /* ticket 19: see Night mode */
 
 /* How dark the sheet is. Separate from 'brightness' so night mode can dim
  * the screen without forgetting your daytime setting.                       */
@@ -109,6 +112,19 @@ static char saved_watched[8];                        /* the Movements airport, "
 static uint8_t linked = 1;                           /* 1: Movements follows the centre, "lnk" */
 static const airport_t *watched;                     /* the airport Movements watches */
 static void watched_set(const airport_t *a);         /* below, with the picker */
+
+/* Ticket 19: "HOME", a place of your own to centre on, set on the settings
+ * page (NVS "hla", "hlo": millionths of a degree). Near home is plenty: a
+ * ZIP code's middle, never a street address in shared code.              */
+static airport_t home_place = { .code = "HOME", .icao = "", .iata = "", .name = "Home", .rank = 2 };
+static bool home_set;
+
+/* airport_find(), plus HOME when it's set. Used wherever a code is typed or saved. */
+static const airport_t *find_place(const char *code)
+{
+    if (strcasecmp(code, "HOME") == 0) return home_set ? &home_place : NULL;
+    return airport_find(code);
+}
 
 static void settings_load(void)
 {
@@ -142,6 +158,18 @@ static void settings_load(void)
     len = sizeof(saved_watched);
     nvs_get_str(h, "wch", saved_watched, &len);
     nvs_get_u8(h, "lnk", &linked);
+    nvs_get_u8(h, "nfr", &night_from);          /* ticket 19: the settings page */
+    nvs_get_u8(h, "nto", &night_to);
+    nvs_get_u8(h, "npc", &night_pct);
+    nvs_get_u8(h, "ogu", &ogn_unnamed);
+    int32_t hla, hlo;
+    if (nvs_get_i32(h, "hla", &hla) == ESP_OK && nvs_get_i32(h, "hlo", &hlo) == ESP_OK) {
+        home_place.lat = hla / 1e6f;
+        home_place.lon = hlo / 1e6f;
+        home_set = true;
+    }
+    if (night_from > 23 || night_to > 23) { night_from = 23; night_to = 6; }   /* never trust flash */
+    if (night_pct < 20 || night_pct > 100) night_pct = 20;
     nvs_get_u32(h, "boots", &boot_count);       /* missing on first boot: stays 0 */
     boot_count++;
     nvs_set_u32(h, "boots", boot_count);
@@ -246,13 +274,20 @@ static lv_obj_t *local_label, *zulu_label, *date_label;
 /* --- Night mode ----------------------------------------------------------------
  * From 23:00 to 06:00 local time the screen dims to 20% by itself, then goes
  * back to your brightness. Move the slider at night and your choice wins until
- * morning. Set NIGHT_TEST to 1 to test without staying up: night on odd minutes. */
-#define NIGHT_START_HOUR 23
-#define NIGHT_END_HOUR    6
-#define NIGHT_PCT        20
+ * morning. Set NIGHT_TEST to 1 to test without staying up: night on odd minutes.
+ * Ticket 19: the hours and how dim are settings now (the settings page),
+ * saved as "nfr", "nto" and "npc". From = until means no night mode.      */
 #define NIGHT_TEST        0
 
 static bool night_mode;
+static bool night_recheck;      /* ticket 19: the hours changed, decide again */
+
+static bool is_night(int hour)
+{
+    if (night_from == night_to) return false;                       /* switched off */
+    if (night_from < night_to) return hour >= night_from && hour < night_to;   /* e.g. 01-05 */
+    return hour >= night_from || hour < night_to;                   /* across midnight, 23-06 */
+}
 static lv_obj_t *night_label;
 static time_t clock_shown;      /* the second currently on screen */
 
@@ -317,11 +352,12 @@ static void clock_timer_cb(lv_timer_t *t)
 #if NIGHT_TEST
     bool night = lt.tm_min % 2 == 1;                    /* test: night on odd minutes */
 #else
-    bool night = lt.tm_hour >= NIGHT_START_HOUR || lt.tm_hour < NIGHT_END_HOUR;
+    bool night = is_night(lt.tm_hour);
 #endif
-    if (night != night_mode) {                          /* only act when it changes */
+    if (night != night_mode || night_recheck) {         /* only act when it changes */
         night_mode = night;
-        set_sheet(night && brightness > NIGHT_PCT ? NIGHT_PCT : brightness);
+        night_recheck = false;
+        set_sheet(night && brightness > night_pct ? night_pct : brightness);
         if (night) lv_obj_clear_flag(night_label, LV_OBJ_FLAG_HIDDEN);
         else       lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
         ESP_LOGI(TAG, "Night mode %s at %02d:%02d", night ? "on" : "off", lt.tm_hour, lt.tm_min);
@@ -1275,12 +1311,13 @@ static EventGroupHandle_t net_events;
  * (SDK Configuration Editor > Plane Radar). They are saved in sdkconfig,
  * which Git ignores, so your password never reaches GitHub.                  */
 static lv_obj_t *wifi_label;    /* "Wi-Fi: connecting..." or "IP 192.168.1.23" */
+static char wifi_ssid[33], wifi_pass[64];               /* ticket 19: from NVS, not the code */
 
 /* --- One queue into the screen ----------------------------------------------
  * Golden rule: only the LVGL task touches the screen. Other tasks (the Wi-Fi
  * event task, our counter task) put small messages in a queue instead. An LVGL
  * timer, running inside the LVGL task, empties the queue ten times a second.  */
-typedef enum { MSG_UPTIME, MSG_WIFI, MSG_MEM, MSG_SETUP } ui_msg_kind_t;   /* MSG_SETUP: ticket 19 */
+typedef enum { MSG_UPTIME, MSG_WIFI, MSG_MEM, MSG_SETUP, MSG_CONFIG } ui_msg_kind_t;   /* ticket 19 */
 
 typedef struct {
     ui_msg_kind_t kind;
@@ -1487,12 +1524,65 @@ static void setup_panel_show(void)
                           portal_ssid(), portal_password());
 }
 
+/* --- The settings page (ticket 19) ------------------------------------------------
+ * webconfig.c runs in the web server's task, so it must not touch the screen.
+ * It reads the settings (plain numbers: safe to read from anywhere) and hands
+ * back new ones; we keep a copy and post MSG_CONFIG, and the LVGL task applies
+ * each change with the very same code the buttons use.                     */
+static radar_config_t cfg_pending;
+
+/* Site profiles: where a radar lives, its centre and its clock in one go.
+ * The first radar is Birmingham's; Albany and Saratoga are its clones.   */
+typedef struct { const char *label; const char *code; uint8_t zone; } site_t;
+static const site_t SITES[] = {
+    { "Birmingham (EGBB, UK time)",      "EGBB", 0 },
+    { "Albany (KALB, US East time)",     "KALB", 1 },
+    { "Saratoga County (5B2, US East)",  "5B2",  1 },
+};
+#define SITE_COUNT (sizeof(SITES) / sizeof(SITES[0]))
+static portMUX_TYPE cfg_lock = portMUX_INITIALIZER_UNLOCKED;
+static void config_apply(void);                     /* below, it needs the whole screen */
+
+static void config_get(radar_config_t *c)
+{
+    memset(c, 0, sizeof(*c));
+    const airport_t *ce = centre, *wa = watched;       /* one read each */
+    if (ce) strlcpy(c->centre, ce->code, sizeof(c->centre));
+    if (wa) strlcpy(c->watched, wa->code, sizeof(c->watched));
+    c->linked = linked;
+    c->range_nm = RANGES_NM[range_idx < RANGE_COUNT ? range_idx : 3];
+    c->brightness = brightness;
+    c->night_from = night_from;  c->night_to = night_to;  c->night_pct = night_pct;
+    c->source = source;
+    c->zone = zone_idx;
+    c->h12 = clock_12h;
+    c->sweep = sweep_on;
+    c->ogn_unnamed = ogn_unnamed;
+    strlcpy(c->wifi, wifi_ssid, sizeof(c->wifi));
+    c->home_set = home_set;
+    c->home_lat = home_place.lat;
+    c->home_lon = home_place.lon;
+}
+
+static void config_set(const radar_config_t *c)
+{
+    portENTER_CRITICAL(&cfg_lock);
+    cfg_pending = *c;
+    portEXIT_CRITICAL(&cfg_lock);
+    ui_msg_t m = { .kind = MSG_CONFIG };
+    xQueueSend(ui_queue, &m, pdMS_TO_TICKS(100));
+}
+
 static void ui_queue_timer_cb(lv_timer_t *t)
 {
     ui_msg_t m;
     while (xQueueReceive(ui_queue, &m, 0) == pdTRUE) {
         if (m.kind == MSG_SETUP) {                 /* ticket 19: no Wi-Fi saved */
             setup_panel_show();
+            continue;
+        }
+        if (m.kind == MSG_CONFIG) {                /* ticket 19: the settings page */
+            config_apply();
             continue;
         }
         if (m.kind == MSG_UPTIME) {
@@ -1542,7 +1632,6 @@ static const char *reason_text(uint8_t reason)
 }
 
 /* ESP-IDF calls this for every Wi-Fi and IP event: our "event loop" callback. */
-static char wifi_ssid[33], wifi_pass[64];               /* ticket 19: from NVS, not the code */
 
 static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
@@ -1565,12 +1654,21 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         esp_timer_start_once(retry_timer, (uint64_t)wait * 1000000);
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
-        char text[32];
-        snprintf(text, sizeof(text), "IP " IPSTR, IP2STR(&e->ip_info.ip));
+        char text[48];
+        snprintf(text, sizeof(text), "Settings page: http://" IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "Online: %s (after %" PRIu32 " retries)", text, retry_count);
         retry_count = 0;                                   /* next drop starts at 1 s again */
         xEventGroupSetBits(net_events, NET_ONLINE);        /* adsb.fi task: go */
         wifi_show(text, lv_palette_main(LV_PALETTE_GREY), false);   /* the clock is the star now */
+        static const char *zone_names[ZONE_COUNT], *site_names[SITE_COUNT];
+        for (size_t i = 0; i < ZONE_COUNT; i++) zone_names[i] = ZONES[i].label;
+        for (size_t i = 0; i < SITE_COUNT; i++) site_names[i] = SITES[i].label;
+        const webconfig_t web = { .get = config_get, .set = config_set,
+                                  .zone_names = zone_names, .zones = ZONE_COUNT,
+                                  .ranges = RANGES_NM, .nranges = RANGE_COUNT,
+                                  .site_names = site_names, .sites = SITE_COUNT,
+                                  .find = find_place };
+        webconfig_start(&web);                             /* ticket 19: once; later calls do nothing */
     }
 }
 
@@ -2097,7 +2195,7 @@ static void pick_kb_cb(lv_event_t *e)
     }
     if (code != LV_EVENT_READY) return;
     const char *typed = lv_textarea_get_text(pick_ta);
-    const airport_t *a = airport_find(typed);
+    const airport_t *a = find_place(typed);
     if (a) {
         pick_typing(false);
         pick_offer(a);                                     /* name first, then Switch */
@@ -2312,6 +2410,7 @@ static void adsb_timer_cb(lv_timer_t *t)
 /* --- Source: ADS-B, OGN or Both (ticket 17) ----------------------------------------- */
 static const char *SOURCE_NAMES[] = { "ADS-B", "OGN", "Both" };
 static lv_obj_t *source_btn_label, *ogn_info_label;
+static lv_obj_t *slider;                           /* ticket 19: the page can move it too */
 
 static void source_btn_cb(lv_event_t *e)          /* tap: next source, remembered */
 {
@@ -2480,7 +2579,7 @@ static void build_ui(void)
     lv_obj_set_flex_align(brow, LV_FLEX_ALIGN_START, LV_FLEX_ALIGN_CENTER, LV_FLEX_ALIGN_CENTER);
     lv_obj_set_style_pad_column(brow, 16, 0);
     text(brow, "Brightness", FONT_PANE, lv_color_white());
-    lv_obj_t *slider = lv_slider_create(brow);
+    slider = lv_slider_create(brow);
     lv_slider_set_range(slider, 20, 100);                   /* never fully black */
     lv_slider_set_value(slider, brightness, LV_ANIM_OFF);
     lv_obj_set_size(slider, 300, 20);
@@ -2542,6 +2641,102 @@ static void build_ui(void)
     lv_timer_create(declutter_timer_cb, DECLUTTER_MS, NULL);  /* crowded labels take turns */
 }
 
+/* Apply what the settings page sent: only what changed, each the way its
+ * button does it (same functions, same NVS keys). Runs in the LVGL task.  */
+static void config_apply(void)
+{
+    radar_config_t c;
+    portENTER_CRITICAL(&cfg_lock);
+    c = cfg_pending;
+    portEXIT_CRITICAL(&cfg_lock);
+
+    if (c.site >= 1 && c.site <= SITE_COUNT) {               /* a site: its centre and clock win */
+        strlcpy(c.centre, SITES[c.site - 1].code, sizeof(c.centre));
+        c.zone = SITES[c.site - 1].zone;
+    }
+    bool home_moved = c.home_set != home_set ||
+                      (c.home_set && (c.home_lat != home_place.lat || c.home_lon != home_place.lon));
+    if (home_moved) {
+        home_set = c.home_set;
+        home_place.lat = c.home_lat;
+        home_place.lon = c.home_lon;
+        nvs_handle_t h;                                      /* saved, or forgotten */
+        if (nvs_open(NVS_NS, NVS_READWRITE, &h) == ESP_OK) {
+            if (home_set) {
+                nvs_set_i32(h, "hla", (int32_t)lroundf(home_place.lat * 1e6f));
+                nvs_set_i32(h, "hlo", (int32_t)lroundf(home_place.lon * 1e6f));
+            } else {
+                nvs_erase_key(h, "hla");
+                nvs_erase_key(h, "hlo");
+            }
+            nvs_commit(h);
+            nvs_close(h);
+        }
+        ESP_LOGI(TAG, "Home position %s", home_set ? "saved" : "forgotten");   /* never where: logs get shared */
+    }
+    if (c.linked != linked) {
+        linked = c.linked;
+        settings_save_u8("lnk", linked);
+    }
+    const airport_t *a = find_place(c.centre);
+    if (!a && centre == &home_place) a = airport_preset(0);  /* HOME forgotten while centred there */
+    if (a && (a != centre || (a == &home_place && home_moved))) centre_set(a);   /* Movements follows, if linked */
+    if (!linked) {
+        const airport_t *w = find_place(c.watched);
+        if (w) watched_set(w);
+    } else {
+        watched_set(centre);                                 /* just linked: catch up */
+    }
+    for (uint8_t i = 0; i < RANGE_COUNT; i++) {
+        if (RANGES_NM[i] == c.range_nm && i != range_idx) {
+            range_idx = i;
+            show_range();
+            settings_save_u8("rng", range_idx);
+        }
+    }
+    if (c.brightness != brightness && c.brightness >= 20 && c.brightness <= 100) {
+        apply_brightness(c.brightness);
+        lv_slider_set_value(slider, brightness, LV_ANIM_OFF);
+        settings_save_brightness(brightness);
+    }
+    if (c.night_from != night_from || c.night_to != night_to || c.night_pct != night_pct) {
+        night_from = c.night_from;  night_to = c.night_to;  night_pct = c.night_pct;
+        settings_save_u8("nfr", night_from);
+        settings_save_u8("nto", night_to);
+        settings_save_u8("npc", night_pct);
+        night_recheck = true;                               /* decide again at the next tick */
+        clock_shown = 0;
+    }
+    if (c.source != source && c.source <= ADSB_SOURCE_BOTH) {
+        source = c.source;
+        lv_label_set_text_fmt(source_btn_label, "Source: %s", SOURCE_NAMES[source]);
+        adsb_set_source(source);
+        settings_save_u8("src", source);
+    }
+    if (c.ogn_unnamed != ogn_unnamed) {
+        ogn_unnamed = c.ogn_unnamed;
+        ogn_show_unnamed(ogn_unnamed);
+        settings_save_u8("ogu", ogn_unnamed);
+    }
+    if (c.zone != zone_idx) {
+        apply_zone(c.zone);
+        settings_save_u8("tz", zone_idx);
+    }
+    if (c.h12 != clock_12h) {
+        clock_12h = c.h12;
+        clock_shown = 0;
+        lv_label_set_text(h12_btn_label, clock_12h ? "12 h" : "24 h");
+        settings_save_u8("h12", clock_12h);
+    }
+    if (c.sweep != sweep_on) {
+        sweep_on = c.sweep;
+        lv_label_set_text(sweep_btn_label, sweep_on ? "Sweep on" : "Sweep off");
+        sweep_update_running();
+        settings_save_u8("sweep", sweep_on);
+    }
+    ESP_LOGI(TAG, "Settings page: applied");
+}
+
 void app_main(void)
 {
     /* Log levels per tag: Wi-Fi only speaks up for warnings; our own "radar"
@@ -2551,14 +2746,14 @@ void app_main(void)
 
     settings_load();   /* first: read saved settings before building the screen */
     traffic_n = traffic_demo(traffic, TRAFFIC_MAX);  /* fake traffic until ticket 12 */
-    centre = airport_find(saved_centre);             /* ticket 18: where you left it ... */
+    centre = find_place(saved_centre);             /* ticket 18: where you left it ... */
     if (centre == NULL) centre = airport_find("EGBB");   /* ... or Birmingham the first time */
-    watched = linked ? centre : airport_find(saved_watched);   /* Movements: linked, or held elsewhere */
+    watched = linked ? centre : find_place(saved_watched);   /* Movements: linked, or held elsewhere */
     if (watched == NULL) watched = centre;
     char *save = NULL;                                /* Recent: "KALB,5B2" -> buttons */
     size_t nr = 0;
     for (char *code = strtok_r(saved_recent, ",", &save); code && nr < RECENT_MAX; code = strtok_r(NULL, ",", &save)) {
-        const airport_t *r = airport_find(code);
+        const airport_t *r = find_place(code);
         if (r && r != centre) recent[nr++] = r;
     }
     ESP_LOGI(TAG, "Airports: %u in the table", (unsigned)AIRPORT_COUNT);   /* ticket 18 */
@@ -2616,6 +2811,7 @@ void app_main(void)
     routes_start(net_events, NET_ONLINE);                         /* so does this one */
     ogn_start(net_events, NET_ONLINE);                            /* ticket 17: gliders (and the DDB) */
     adsb_set_source(source <= ADSB_SOURCE_BOTH ? source : ADSB_SOURCE_BOTH);   /* as saved */
+    ogn_show_unnamed(ogn_unnamed);                   /* ticket 19: as saved */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
     xTaskCreate(memory_task, "memory", 3072, NULL, 3, NULL);
 }

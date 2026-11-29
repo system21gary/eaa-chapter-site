@@ -39,6 +39,10 @@ void ogn_start(EventGroupHandle_t net, EventBits_t online_bit);
 void ogn_watch(const airport_t *field);
 void ogn_enable(bool on);
 
+/* Ticket 19: show aircraft the rules allow but can't name ("Glider")?
+ * true by default; the settings page can hide them.                     */
+void ogn_show_unnamed(bool show);
+
 /* Aircraft fit to show right now (privacy applied), as aircraft_t with
  * source AC_SOURCE_OGN. Returns how many were written (up to max).        */
 size_t ogn_snapshot(aircraft_t *out, size_t max);

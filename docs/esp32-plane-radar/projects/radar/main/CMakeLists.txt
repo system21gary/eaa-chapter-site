@@ -15,6 +15,7 @@ idf_component_register(
         "ddb.c"
         "web_util.c"
         "portal.c"
+        "webconfig.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."
