@@ -25,6 +25,7 @@ open it in any browser, no internet or install needed.
 | 16 Meet the Open Glider Network: APRS beacons, the flag byte, privacy, live captures (desktop), the 5B2 receiver question | GJA-1023 | [lesson-16-ogn.html](lesson-16-ogn.html) |
 | 17 Gliders on the radar: an OGN socket task, a C APRS parser (fuzzed), the Devices Database and privacy rules, ADS-B/OGN/Both, glider icons, 5 and 15 nm | GJA-1024 | [lesson-17-gliders.html](lesson-17-gliders.html) |
 | 18 Any airport, remembered: a table generated from OurAirports (7,550 airports with runway diagrams, flash budget), saved in NVS, Movements held at one airport, runways at the radar centre, tap an arriving flight | GJA-1025 | [lesson-18-airports.html](lesson-18-airports.html) |
+| 19 Set it up from a phone: a captive portal (SoftAP, a DNS that always answers, QR code), Wi-Fi saved in NVS, a LAN-only settings page (site profiles, HOME, night hours), planeradar.local | GJA-1026 | [lesson-19-setup-portal.html](lesson-19-setup-portal.html) |
 
 ## Firmware projects
 
