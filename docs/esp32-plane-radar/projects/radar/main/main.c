@@ -1,11 +1,12 @@
 /*
- * ESP32 Plane Radar · Ticket 18 (GJA-1025), stage 4: runways at the centre; Departing (up to 3); tap arrivals and departures.
+ * ESP32 Plane Radar · Ticket 19 (GJA-1026), stage 1: set the Wi-Fi up from a phone (no laptop).
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
  * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar),
  * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion),
- * 14 (routes from hexdb.io), 15 (the Movements board) and 17 (gliders, OGN).
+ * 14 (routes from hexdb.io), 15 (the Movements board), 17 (gliders, OGN) and
+ * 18 (any airport, remembered).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -40,6 +41,7 @@
 #include "geo.h"                     /* our own module: positions, distances */
 #include "routes.h"                  /* our own module: routes from hexdb.io */
 #include "ogn.h"                      /* our own module: gliders (OGN) */
+#include "portal.h"                   /* our own module: Wi-Fi setup from a phone */
 #include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
 
@@ -1278,7 +1280,7 @@ static lv_obj_t *wifi_label;    /* "Wi-Fi: connecting..." or "IP 192.168.1.23" *
  * Golden rule: only the LVGL task touches the screen. Other tasks (the Wi-Fi
  * event task, our counter task) put small messages in a queue instead. An LVGL
  * timer, running inside the LVGL task, empties the queue ten times a second.  */
-typedef enum { MSG_UPTIME, MSG_WIFI, MSG_MEM } ui_msg_kind_t;
+typedef enum { MSG_UPTIME, MSG_WIFI, MSG_MEM, MSG_SETUP } ui_msg_kind_t;   /* MSG_SETUP: ticket 19 */
 
 typedef struct {
     ui_msg_kind_t kind;
@@ -1453,10 +1455,46 @@ static void build_debug_panel(void)
 }
 
 /* Runs inside the LVGL task every 100 ms (lock already held): apply messages. */
+/* --- Wi-Fi setup (ticket 19) ------------------------------------------------------
+ * No Wi-Fi saved: the radar makes its own network and shows how to join it,
+ * with a QR code your phone's camera understands ("WIFI:T:WPA;S:...;P:...;;").
+ * Shown on LVGL's top layer, above everything, until the board restarts.  */
+static bool setup_mode;
+
+static void setup_panel_show(void)
+{
+    lv_obj_t *p = lv_obj_create(lv_layer_top());
+    lv_obj_set_size(p, 760, 440);
+    lv_obj_center(p);
+    lv_obj_set_style_bg_color(p, lv_color_hex(0x0b1220), 0);
+    lv_obj_set_style_border_color(p, lv_palette_main(LV_PALETTE_GREEN), 0);
+    lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    char join[96];
+    snprintf(join, sizeof(join), "WIFI:T:WPA;S:%s;P:%s;;", portal_ssid(), portal_password());
+    lv_obj_t *qr = lv_qrcode_create(p, 260, lv_color_black(), lv_color_white());
+    lv_qrcode_update(qr, join, strlen(join));
+    lv_obj_set_style_border_color(qr, lv_color_white(), 0);   /* a white margin: cameras need it */
+    lv_obj_set_style_border_width(qr, 10, 0);
+    lv_obj_align(qr, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_t *t = text(p, "", FONT_BIG, lv_color_white());
+    lv_obj_set_width(t, 450);
+    lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
+    lv_obj_align(t, LV_ALIGN_TOP_RIGHT, -6, 6);
+    lv_label_set_text_fmt(t, "Set up Wi-Fi from your phone\n\n"
+                             "1. Scan the code with the camera,\n    or join Wi-Fi \"%s\",\n    password %s\n\n"
+                             "2. The setup page opens by itself\n    (or go to http://192.168.4.1)\n\n"
+                             "3. Choose your Wi-Fi, type its\n    password, tap Save",
+                          portal_ssid(), portal_password());
+}
+
 static void ui_queue_timer_cb(lv_timer_t *t)
 {
     ui_msg_t m;
     while (xQueueReceive(ui_queue, &m, 0) == pdTRUE) {
+        if (m.kind == MSG_SETUP) {                 /* ticket 19: no Wi-Fi saved */
+            setup_panel_show();
+            continue;
+        }
         if (m.kind == MSG_UPTIME) {
             lv_label_set_text_fmt(uptime_label, "Uptime %" PRIu32 " s", m.seconds);
         } else if (m.kind == MSG_MEM) {
@@ -1504,10 +1542,13 @@ static const char *reason_text(uint8_t reason)
 }
 
 /* ESP-IDF calls this for every Wi-Fi and IP event: our "event loop" callback. */
+static char wifi_ssid[33], wifi_pass[64];               /* ticket 19: from NVS, not the code */
+
 static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
 {
+    if (setup_mode) return;                                /* setup: the portal is in charge */
     if (base == WIFI_EVENT && id == WIFI_EVENT_STA_START) {
-        ESP_LOGI(TAG, "Wi-Fi started, connecting to \"%s\"", CONFIG_RADAR_WIFI_SSID);
+        ESP_LOGI(TAG, "Wi-Fi started, connecting to \"%s\"", wifi_ssid);
         esp_wifi_connect();
     } else if (base == WIFI_EVENT && id == WIFI_EVENT_STA_CONNECTED) {
         ESP_LOGI(TAG, "Wi-Fi joined, waiting for an IP address");
@@ -1535,11 +1576,17 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
 
 static void wifi_start(void)
 {
-    if (strlen(CONFIG_RADAR_WIFI_SSID) == 0) {
-        ESP_LOGW(TAG, "No Wi-Fi network set: SDK Configuration Editor > Plane Radar");
-        wifi_show("Wi-Fi not set up (see Lesson 04)", lv_palette_main(LV_PALETTE_AMBER), false);
-        return;
+    /* Ticket 19: the Wi-Fi comes from NVS. The very first time, a Wi-Fi
+     * built in the old way (sdkconfig.secrets, lesson 04) is copied over, so
+     * nothing needs setting up again; after that, the code's copy is unused. */
+    bool have = wifi_creds_load(wifi_ssid, sizeof(wifi_ssid), wifi_pass, sizeof(wifi_pass));
+    if (!have && !wifi_creds_ever_saved() && strlen(CONFIG_RADAR_WIFI_SSID) > 0) {
+        strlcpy(wifi_ssid, CONFIG_RADAR_WIFI_SSID, sizeof(wifi_ssid));
+        strlcpy(wifi_pass, CONFIG_RADAR_WIFI_PASSWORD, sizeof(wifi_pass));
+        wifi_creds_save(wifi_ssid, wifi_pass);
+        have = true;
     }
+    setup_mode = !have;
     const esp_timer_create_args_t targs = { .callback = retry_timer_cb, .name = "wifi_retry" };
     ESP_ERROR_CHECK(esp_timer_create(&targs, &retry_timer));
 
@@ -1560,10 +1607,18 @@ static void wifi_start(void)
     ESP_ERROR_CHECK(esp_event_handler_instance_register(IP_EVENT, IP_EVENT_STA_GOT_IP,
                                                         wifi_event_handler, NULL, NULL));
 
+    if (setup_mode) {                                  /* nothing saved: set up from a phone */
+        portal_start();
+        ui_msg_t m = { .kind = MSG_SETUP };
+        xQueueSend(ui_queue, &m, 0);
+        wifi_show("Wi-Fi: setup mode", lv_palette_main(LV_PALETTE_AMBER), false);
+        return;
+    }
+
     wifi_config_t wc = { 0 };
-    strlcpy((char *)wc.sta.ssid, CONFIG_RADAR_WIFI_SSID, sizeof(wc.sta.ssid));
-    strlcpy((char *)wc.sta.password, CONFIG_RADAR_WIFI_PASSWORD, sizeof(wc.sta.password));
-    wc.sta.threshold.authmode = strlen(CONFIG_RADAR_WIFI_PASSWORD) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+    strlcpy((char *)wc.sta.ssid, wifi_ssid, sizeof(wc.sta.ssid));
+    strlcpy((char *)wc.sta.password, wifi_pass, sizeof(wc.sta.password));
+    wc.sta.threshold.authmode = strlen(wifi_pass) ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
     wc.sta.sae_pwe_h2e = WPA3_SAE_PWE_BOTH;            /* also works with WPA3 routers */
 
     ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_STA));
@@ -2295,6 +2350,20 @@ static void ogn_info_show(void)
 /* Settings > Debug opens the Debug panel (defined above, ticket 06). */
 static void debug_open_cb(lv_event_t *e) { lv_obj_clear_flag(debug_panel, LV_OBJ_FLAG_HIDDEN); }
 
+static void wifi_setup_tap_cb(lv_event_t *e)        /* a tap only explains */
+{
+    ESP_LOGI(TAG, "Hold the Wi-Fi setup button for a second to set up Wi-Fi again");
+}
+
+/* Ticket 19: hold "Wi-Fi setup" to forget the Wi-Fi and restart into setup.
+ * A hold, not a tap: it shouldn't happen by accident.                     */
+static void wifi_setup_held_cb(lv_event_t *e)
+{
+    ESP_LOGW(TAG, "Wi-Fi setup requested: forgetting \"%s\" and restarting", wifi_ssid);
+    wifi_creds_forget();
+    esp_restart();
+}
+
 static void build_ui(void)
 {
     lv_obj_t *scr = lv_scr_act();
@@ -2429,6 +2498,8 @@ static void build_ui(void)
     button(brow2, clock_12h ? "12 h" : "24 h", 90, 52, h12_btn_cb, &h12_btn_label);
     button(brow2, "Screen off", 150, 52, screen_off_cb, NULL);
     button(brow2, "Debug", 110, 52, debug_open_cb, NULL);
+    lv_obj_t *ws = button(brow2, "Wi-Fi setup (hold)", 230, 52, wifi_setup_tap_cb, NULL);   /* ticket 19 */
+    lv_obj_add_event_cb(ws, wifi_setup_held_cb, LV_EVENT_LONG_PRESSED, NULL);
     button(brow2, sweep_on ? "Sweep on" : "Sweep off", 140, 52, sweep_btn_cb, &sweep_btn_label);
     char src_text[24];
     snprintf(src_text, sizeof(src_text), "Source: %s", SOURCE_NAMES[source <= 2 ? source : 2]);

@@ -13,6 +13,8 @@ idf_component_register(
         "ogn_parse.c"
         "ogn.c"
         "ddb.c"
+        "web_util.c"
+        "portal.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."
