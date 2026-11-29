@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 18 (GJA-1025), stage 3: Movements can watch another airport (hold the tab); the log is kept.
+ * ESP32 Plane Radar · Ticket 18 (GJA-1025), stage 4: runways at the centre; Departing (up to 3); tap arrivals and departures.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -441,15 +441,11 @@ static void radar_draw_background(void)
         lv_canvas_draw_text(radar_canvas, p.x + 4, p.y - 22, 60, &lbl, d);
     }
 
-    lv_draw_line_dsc_t cross;                               /* centre: a small cross and EGBB */
-    lv_draw_line_dsc_init(&cross);
-    cross.color = lv_palette_main(LV_PALETTE_GREEN);
-    cross.width = 2;
-    lv_point_t h[2] = { { RADAR_CX - 8, RADAR_CY }, { RADAR_CX + 8, RADAR_CY } };
-    lv_point_t v[2] = { { RADAR_CX, RADAR_CY - 8 }, { RADAR_CX, RADAR_CY + 8 } };
-    lv_canvas_draw_line(radar_canvas, h, 2, &cross);
-    lv_canvas_draw_line(radar_canvas, v, 2, &cross);
-    lv_canvas_draw_text(radar_canvas, RADAR_CX + 10, RADAR_CY + 4, 80, &lbl, centre->code);
+    /* The centre: the airport's code under its runway diagram (stage 4: the
+     * runways themselves are drawn by their own object, above the aircraft). */
+    lbl.align = LV_TEXT_ALIGN_CENTER;
+    lv_canvas_draw_text(radar_canvas, RADAR_CX - 40, RADAR_CY + 30, 80, &lbl, centre->code);
+    lbl.align = LV_TEXT_ALIGN_LEFT;
 
     lbl.color = lv_palette_main(LV_PALETTE_GREY);           /* adsb.fi's terms: credit them */
     lv_canvas_draw_text(radar_canvas, 6, RADAR_SIZE - 26, 160, &lbl, "Data: adsb.fi");
@@ -591,6 +587,54 @@ static void sweep_timer_cb(lv_timer_t *t)
         refr_px = 0;
         stats_since = t0;
     }
+}
+
+/* --- The airport's runways (ticket 18, stage 4) -----------------------------------
+ * Instead of a cross at the centre: the airport's runways, as a small
+ * diagram generated with the airport table (tools/make_airports.py): how
+ * many, which way they point, and their relative lengths. Not to scale, so
+ * it reads the same at 5 nm and at 100 nm. Its own object, created after
+ * the aircraft, so it is drawn on top of them; not clickable, so a tap
+ * still reaches an aircraft underneath.                                   */
+#define RWY_SCALE 0.9f                       /* diagram units -> pixels: at most 25 px each way */
+static lv_obj_t *rwy_obj;
+
+static void rwy_draw_cb(lv_event_t *e)
+{
+    lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    d.round_start = d.round_end = 1;
+    if (centre == NULL || centre->rwy_count == 0) {         /* no runways known: the old cross */
+        d.color = lv_palette_main(LV_PALETTE_GREEN);
+        d.width = 2;
+        lv_point_t h1 = { RADAR_CX - 8, RADAR_CY }, h2 = { RADAR_CX + 8, RADAR_CY };
+        lv_point_t v1 = { RADAR_CX, RADAR_CY - 8 }, v2 = { RADAR_CX, RADAR_CY + 8 };
+        lv_draw_line(ctx, &d, &h1, &h2);
+        lv_draw_line(ctx, &d, &v1, &v2);
+        return;
+    }
+    for (int pass = 0; pass < 2; pass++) {                  /* a dark edge first, then the runway */
+        d.color = pass ? lv_color_hex(0xcfd8dc) : lv_color_black();
+        d.width = pass ? 4 : 7;
+        d.opa = pass ? LV_OPA_COVER : LV_OPA_70;
+        for (int i = 0; i < centre->rwy_count; i++) {
+            const runway_t *r = &RUNWAYS[centre->rwy_first + i];
+            lv_point_t p1 = { RADAR_CX + (lv_coord_t)lroundf(r->x1 * RWY_SCALE), RADAR_CY + (lv_coord_t)lroundf(r->y1 * RWY_SCALE) };
+            lv_point_t p2 = { RADAR_CX + (lv_coord_t)lroundf(r->x2 * RWY_SCALE), RADAR_CY + (lv_coord_t)lroundf(r->y2 * RWY_SCALE) };
+            lv_draw_line(ctx, &d, &p1, &p2);
+        }
+    }
+}
+
+static void runways_create(void)
+{
+    rwy_obj = lv_obj_create(lv_scr_act());
+    lv_obj_remove_style_all(rwy_obj);
+    lv_obj_set_size(rwy_obj, 64, 64);                       /* 28 x 0.9 = 25 px each way, + the edge */
+    lv_obj_set_pos(rwy_obj, RADAR_CX - 32, RADAR_CY - 32);
+    lv_obj_clear_flag(rwy_obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(rwy_obj, rwy_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
 }
 
 /* The aircraft table (traffic.h): used by the radar below and the list further down. */
@@ -1584,6 +1628,8 @@ static lv_obj_t *list_row(lv_obj_t *parent)
  * then the last 8 events, newest first, two lines each.                   */
 static mv_arriving_t mv_arr[MV_ARRIVING_MAX];
 static mv_event_t mv_ev[MV_LOG_MAX];
+static mv_departing_t mv_dep[MV_DEPARTING_MAX];              /* stage 4 */
+static size_t mv_dep_n;
 static size_t mv_arr_n, mv_ev_n;
 static bool mv_live, mv_clock;            /* live data yet? network clock set? */
 
@@ -1593,6 +1639,37 @@ static lv_obj_t *moves_text(lv_obj_t *parent, const char *t, lv_color_t color)
     lv_obj_set_width(l, LV_PCT(100));
     lv_label_set_long_mode(l, LV_LABEL_LONG_DOT);     /* too long: ends in "..." */
     return l;
+}
+
+/* Stage 4: where is this aircraft in traffic[] (the 30 shown)? -1 = not there. */
+static int traffic_index_of(const char *hex)
+{
+    for (size_t i = 0; i < traffic_n; i++) {
+        if (strcmp(traffic[i].hex, hex) == 0) return (int)i;
+    }
+    return -1;
+}
+
+static void select_aircraft(int idx);                       /* with the flight list, below */
+
+/* An Arriving or Departing row was tapped: select that aircraft, just like
+ * a row in Flights. The row carries the aircraft's hex address (a pointer
+ * into mv_arr / mv_dep, which stay put until the next batch redraws them). */
+static void moves_row_clicked_cb(lv_event_t *e)
+{
+    int idx = traffic_index_of((const char *)lv_event_get_user_data(e));
+    if (idx >= 0) select_aircraft(idx);                     /* highlight on the radar + details */
+}
+
+/* Make a Movements row tappable if its aircraft is on the radar; blue if selected. */
+static bool moves_row_tappable(lv_obj_t *row, const char *hex)
+{
+    int idx = traffic_index_of(hex);
+    if (idx < 0) return false;
+    lv_obj_add_flag(row, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_event_cb(row, moves_row_clicked_cb, LV_EVENT_CLICKED, (void *)hex);
+    if (idx == selected) lv_obj_set_style_bg_opa(row, LV_OPA_COVER, 0);
+    return true;
 }
 
 static void moves_show(void)
@@ -1618,9 +1695,25 @@ static void moves_show(void)
         if (r->eta_min < 0)   snprintf(eta, sizeof(eta), "-");
         else if (r->eta_min < 1) snprintf(eta, sizeof(eta), "now");
         else                  snprintf(eta, sizeof(eta), "%d min", r->eta_min);   /* an estimate */
-        cell(row, r->callsign, 104, LV_TEXT_ALIGN_LEFT, lv_color_white());
+        bool on_radar = moves_row_tappable(row, r->hex);      /* stage 4: tap it, if it's on the radar */
+        cell(row, r->callsign, 104, LV_TEXT_ALIGN_LEFT,
+             on_radar ? lv_color_white() : lv_palette_main(LV_PALETTE_GREY));   /* grey: not among the 30 shown */
         cell(row, what, 112, LV_TEXT_ALIGN_LEFT, r->likely ? lv_palette_main(LV_PALETTE_AMBER) : blue);
         cell(row, eta, 64, LV_TEXT_ALIGN_RIGHT, grey);
+    }
+
+    moves_text(moves_view, "Departing", grey);              /* stage 4: up to 3, until 25 nm out */
+    if (mv_dep_n == 0) moves_text(moves_view, "  none right now", grey);
+    for (size_t i = 0; i < mv_dep_n; i++) {
+        const mv_departing_t *r = &mv_dep[i];
+        lv_obj_t *row = list_row(moves_view);
+        char where[16], dist[16];
+        snprintf(where, sizeof(where), r->to[0] ? "to %s" : "", r->to);
+        snprintf(dist, sizeof(dist), "%.0f nm", r->dist_nm);
+        bool on_radar = moves_row_tappable(row, r->hex);
+        cell(row, r->callsign, 104, LV_TEXT_ALIGN_LEFT, on_radar ? lv_color_white() : lv_palette_main(LV_PALETTE_GREY));
+        cell(row, where, 112, LV_TEXT_ALIGN_LEFT, lv_palette_main(LV_PALETTE_CYAN));
+        cell(row, dist, 64, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
     }
 
     moves_text(moves_view, "Movements", grey);
@@ -1777,6 +1870,7 @@ static void select_aircraft(int idx)
     }
     ESP_LOGI(TAG, "Selected: %s", selected >= 0 ? traffic[selected].callsign : "none");
     detail_show();
+    moves_show();                                            /* stage 4: the Arriving row too */
 }
 
 /* The detail pane was tapped: the other page. */
@@ -1893,6 +1987,7 @@ static void centre_set(const airport_t *a)
     list_show();
     detail_show();
     lv_label_set_text(centre_chip_label, a->code);
+    if (rwy_obj) lv_obj_invalidate(rwy_obj);                 /* stage 4: this airport's runways */
     ogn_watch(a);                                            /* ticket 18: gliders follow the radar */
     if (linked) watched_set(a);                              /* Movements follows too, unless unlinked */
     adsb_refresh_now();                                      /* fetch the new area straight away */
@@ -2135,7 +2230,8 @@ static void adsb_timer_cb(lv_timer_t *t)
     mv_ev_n = b->n_events;
     memcpy(mv_arr, b->arriving, mv_arr_n * sizeof(mv_arriving_t));
     memcpy(mv_ev, b->events, mv_ev_n * sizeof(mv_event_t));
-    moves_show();                                    /* only redraws if that tab is showing */
+    mv_dep_n = b->n_departing;                       /* stage 4: Departing */
+    memcpy(mv_dep, b->departing, mv_dep_n * sizeof(mv_departing_t));
     free(b);                                         /* we own it now: free it */
     /* The centre may have changed since the fetch began: measure from the current one. */
     traffic_compute_geometry(traffic, traffic_n, centre->lat, centre->lon);
@@ -2152,6 +2248,7 @@ static void adsb_timer_cb(lv_timer_t *t)
     blips_highlight();
     detail_show();
     data_status_show();
+    moves_show();                                    /* stage 4: after the re-sort, so taps find the right row */
     for (size_t i = 0; i < traffic_n; i++) {         /* ticket 14: routes for everyone shown */
         if (!traffic[i].blocked) routes_want(traffic[i].callsign, false);   /* known ones cost nothing */
     }
@@ -2222,6 +2319,7 @@ static void build_ui(void)
     lv_disp_get_default()->driver->monitor_cb = refr_monitor_cb;   /* count redrawn pixels */
     sweep_update_running();                             /* saved choice: on or off */
     blips_create();                                     /* aircraft, on top of the sweep */
+    runways_create();                                   /* stage 4: the runways, on top of the aircraft */
 
     /* ---- Right top: two tabs. Flights (a header row, then rows that
      * scroll) or Movements (ticket 15). ---- */
