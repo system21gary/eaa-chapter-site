@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 19 (GJA-1026), stage 2: plus a settings page on your home network.
+ * ESP32 Plane Radar · Ticket 19 (GJA-1026), stage 3: the page by name, http://planeradar.local
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -43,6 +43,7 @@
 #include "ogn.h"                      /* our own module: gliders (OGN) */
 #include "portal.h"                   /* our own module: Wi-Fi setup from a phone */
 #include "webconfig.h"                /* our own module: the settings page */
+#include "mdns.h"                     /* espressif/mdns: a name instead of an IP address */
 #include "traffic.h"                 /* our own module: the aircraft table */
 #include "waveshare_rgb_lcd_port.h"
 
@@ -1631,6 +1632,23 @@ static const char *reason_text(uint8_t reason)
     }
 }
 
+/* --- A name on the network (ticket 19, stage 3) -----------------------------------
+ * mDNS ("multicast DNS") lets phones and PCs on the same Wi-Fi find the radar
+ * as planeradar.local, with no router settings: they ask the whole network
+ * "who is planeradar.local?" and the radar answers with its address.
+ * Announcing "_http._tcp" also lists it in network browsers.              */
+static void mdns_announce(void)
+{
+    static bool started;
+    if (started) return;                               /* Wi-Fi came back: already running */
+    if (mdns_init() != ESP_OK) { ESP_LOGW(TAG, "mDNS didn't start: use the IP address"); return; }
+    started = true;
+    mdns_hostname_set("planeradar");
+    mdns_instance_name_set("Plane Radar");
+    mdns_service_add("Plane Radar settings", "_http", "_tcp", 80, NULL, 0);
+    ESP_LOGI(TAG, "Settings page also at http://planeradar.local/");
+}
+
 /* ESP-IDF calls this for every Wi-Fi and IP event: our "event loop" callback. */
 
 static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, void *data)
@@ -1655,7 +1673,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
     } else if (base == IP_EVENT && id == IP_EVENT_STA_GOT_IP) {
         const ip_event_got_ip_t *e = data;
         char text[48];
-        snprintf(text, sizeof(text), "Settings page: http://" IPSTR, IP2STR(&e->ip_info.ip));
+        snprintf(text, sizeof(text), "Page: planeradar.local or " IPSTR, IP2STR(&e->ip_info.ip));
         ESP_LOGI(TAG, "Online: %s (after %" PRIu32 " retries)", text, retry_count);
         retry_count = 0;                                   /* next drop starts at 1 s again */
         xEventGroupSetBits(net_events, NET_ONLINE);        /* adsb.fi task: go */
@@ -1669,6 +1687,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
                                   .site_names = site_names, .sites = SITE_COUNT,
                                   .find = find_place };
         webconfig_start(&web);                             /* ticket 19: once; later calls do nothing */
+        mdns_announce();                                   /* stage 3: http://planeradar.local */
     }
 }
 
