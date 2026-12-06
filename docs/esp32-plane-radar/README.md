@@ -28,6 +28,7 @@ open it in any browser, no internet or install needed.
 | 19 Set it up from a phone: a captive portal (SoftAP, a DNS that always answers, QR code), Wi-Fi saved in NVS, a LAN-only settings page (site profiles, HOME, night hours), planeradar.local | GJA-1026 | [lesson-19-setup-portal.html](lesson-19-setup-portal.html) |
 | 20 Production resilience: the task watchdog restarts a frozen board, per-task patience for network tasks (health.c), restart reasons in RTC memory, a banner when data stops, night dim or screen off per site, OTA updates from the settings page with rollback (two 4 MB slots), a deliberate bad build | GJA-1027 | [lesson-20-resilience.html](lesson-20-resilience.html) |
 | 21 The web mirror: the board publishes its picture as JSON once a second (mirror_json.c, fuzzed), /data.json on the LAN, and a mirror page built into the firmware (EMBED_TXTFILES) that redraws radar, list and Movements with the board's own maths at any size, from phone to TV; Stage 3 (Gary's requests): a halo twice the icon, the airline (adsbdb.com), a second route source, a full page per aircraft, route-lookup counters | GJA-1028 | [lesson-21-web-mirror.html](lesson-21-web-mirror.html) |
+| 22 History and replay: the radar pushes its picture every 10 s (outbound, with a token) to a Node + SQLite server (projects/radar-server, no dependencies): replay with gaps shown as gaps, a searchable movements archive, one aircraft's history, stats; privacy-blocked aircraft never sent; remote viewing over Tailscale | GJA-1029 | [lesson-22-history.html](lesson-22-history.html) |
 
 ## Firmware projects
 
@@ -36,6 +37,7 @@ open it in any browser, no internet or install needed.
 | hello: first program (greeting, chip facts, countdown) | GJA-1008 | [projects/hello](projects/hello) |
 | radar: the Plane Radar firmware, starting as Waveshare's unchanged 4.3B LVGL v8 demo (tag `skeleton-v0`) | GJA-1008 onwards | [projects/radar](projects/radar) |
 | adsb-desktop: Node.js prototypes: the ADS-B feed (adsb.mjs), route lookups (routes.mjs), movements (movements.mjs) and OGN (ogn.mjs); no packages, Node 18+ | GJA-1018, GJA-1021 to GJA-1024 | [projects/adsb-desktop](projects/adsb-desktop) |
+| radar-server: the history server: the radar pushes to it; replay, movements archive, aircraft history, stats; Node 23.4+ built-in SQLite, no packages | GJA-1029 | [projects/radar-server](projects/radar-server) |
 
 Open each project folder on its own in VS Code (File, Open Folder) so the ESP-IDF extension recognises it.
 
