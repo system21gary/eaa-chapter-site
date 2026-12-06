@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · webconfig.c. Ticket 19 (GJA-1026).
+ * ESP32 Plane Radar · webconfig.c. Tickets 19 and 20 (GJA-1026, GJA-1027).
  */
 #include "webconfig.h"
 
@@ -120,9 +120,11 @@ static esp_err_t page_get(httpd_req_t *req)
     OUT("<h2>Screen</h2>");
     select_u8(req, "bright", "Brightness", c.brightness, 20, 100, " %%");
     checkbox(req, "sweep", "Sweep turning", c.sweep);
-    select_u8(req, "nfrom", "Night dimming from (hour)", c.night_from, 0, 23, ":00");
+    OUT("<label>At night</label><select name=noff><option value=0%s>Dim the screen</option><option value=1%s>Screen off (a tap wakes it for 5 min)</option></select>",
+        c.night_off ? "" : " selected", c.night_off ? " selected" : "");    /* ticket 20 */
+    select_u8(req, "nfrom", "Night from (hour)", c.night_from, 0, 23, ":00");
     select_u8(req, "nto", "...until (hour)", c.night_to, 0, 23, ":00");
-    select_u8(req, "npct", "Night brightness", c.night_pct, 20, 100, " %%");
+    select_u8(req, "npct", "Night brightness (when dimming)", c.night_pct, 20, 100, " %%");
     OUT("<h2>Clock</h2><label>Time zone</label><select name=zone>");
     for (size_t i = 0; i < W.zones; i++) OUT("<option value=%u%s>%s</option>", (unsigned)i, i == c.zone ? " selected" : "", W.zone_names[i]);
     OUT("</select>");
@@ -220,6 +222,7 @@ static esp_err_t save_post(httpd_req_t *req)
     c.night_from = (uint8_t)num(body, "nfrom", 0, 23, c.night_from);
     c.night_to = (uint8_t)num(body, "nto", 0, 23, c.night_to);
     c.night_pct = (uint8_t)num(body, "npct", 20, 100, c.night_pct);
+    c.night_off = num(body, "noff", 0, 1, c.night_off);
     c.zone = (uint8_t)num(body, "zone", 0, (unsigned)W.zones - 1, c.zone);
     c.h12 = form_get(body, "h12", code, sizeof(code));
     W.set(&c);

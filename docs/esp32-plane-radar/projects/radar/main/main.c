@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 20 (GJA-1027), stage 1: watchdogs, and saying plainly when data stops.
+ * ESP32 Plane Radar · Ticket 20 (GJA-1027), stage 2: at night, dim or screen off, set per site.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -86,6 +86,7 @@ static uint8_t sweep_on = 1;     /* 1 = sweep turning, saved as "sweep"   */
 static uint8_t source = ADSB_SOURCE_BOTH;   /* ticket 17: saved as "src"     */
 static uint8_t ogn_unnamed = 1;  /* ticket 19: show gliders we can't name, "ogu" */
 static uint8_t night_from = 23, night_to = 6, night_pct = 20;   /* ticket 19: see Night mode */
+static uint8_t night_off;        /* ticket 20: 1 = screen off at night instead of dim, "nof" */
 
 /* How dark the sheet is. Separate from 'brightness' so night mode can dim
  * the screen without forgetting your daytime setting.                       */
@@ -164,6 +165,7 @@ static void settings_load(void)
     nvs_get_u8(h, "nfr", &night_from);          /* ticket 19: the settings page */
     nvs_get_u8(h, "nto", &night_to);
     nvs_get_u8(h, "npc", &night_pct);
+    nvs_get_u8(h, "nof", &night_off);           /* ticket 20: missing: dim, as before */
     nvs_get_u8(h, "ogu", &ogn_unnamed);
     int32_t hla, hlo;
     if (nvs_get_i32(h, "hla", &hla) == ESP_OK && nvs_get_i32(h, "hlo", &hlo) == ESP_OK) {
@@ -284,6 +286,8 @@ static lv_obj_t *local_label, *zulu_label, *date_label;
 
 static bool night_mode;
 static bool night_recheck;      /* ticket 19: the hours changed, decide again */
+static bool night_darkened;     /* ticket 20: night mode switched the screen off */
+#define NIGHT_REDARK_MS (5 * 60 * 1000)   /* woken at night: dark again after 5 min untouched */
 
 static bool is_night(int hour)
 {
@@ -360,10 +364,26 @@ static void clock_timer_cb(lv_timer_t *t)
     if (night != night_mode || night_recheck) {         /* only act when it changes */
         night_mode = night;
         night_recheck = false;
-        set_sheet(night && brightness > night_pct ? night_pct : brightness);
+        bool dim = night && !night_off;                 /* ticket 20: dim, or ... */
+        set_sheet(dim && brightness > night_pct ? night_pct : brightness);
+        if (night && night_off && !screen_dark) {       /* ... screen off (a club at night) */
+            screen_off_cb(NULL);
+            night_darkened = true;
+        }
+        if ((!night || !night_off) && night_darkened) { /* morning (or back to dimming): wake */
+            if (screen_dark) wake_cb(NULL);
+            night_darkened = false;
+        }
         if (night) lv_obj_clear_flag(night_label, LV_OBJ_FLAG_HIDDEN);
         else       lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
-        ESP_LOGI(TAG, "Night mode %s at %02d:%02d", night ? "on" : "off", lt.tm_hour, lt.tm_min);
+        ESP_LOGI(TAG, "Night mode %s at %02d:%02d (%s)", night ? "on" : "off", lt.tm_hour, lt.tm_min,
+                 night_off ? "screen off" : "dim");
+    }
+    /* Ticket 20: someone tapped the dark screen at night: it stays on while
+     * they use it, and goes dark again 5 minutes after the last touch.   */
+    if (night_mode && night_off && !screen_dark && lv_disp_get_inactive_time(NULL) > NIGHT_REDARK_MS) {
+        screen_off_cb(NULL);
+        night_darkened = true;
     }
 }
 
@@ -1576,11 +1596,13 @@ static radar_config_t cfg_pending;
 
 /* Site profiles: where a radar lives, its centre and its clock in one go.
  * The first radar is Birmingham's; Albany and Saratoga are its clones.   */
-typedef struct { const char *label; const char *code; uint8_t zone; } site_t;
+/* Ticket 20: and its nights. At home the screen dims 23:00-06:00; at the
+ * club (Saratoga) nobody is watching at night: off 22:00-07:00.          */
+typedef struct { const char *label; const char *code; uint8_t zone, night_from, night_to, night_off; } site_t;
 static const site_t SITES[] = {
-    { "Birmingham (EGBB, UK time)",      "EGBB", 0 },
-    { "Albany (KALB, US East time)",     "KALB", 1 },
-    { "Saratoga County (5B2, US East)",  "5B2",  1 },
+    { "Birmingham (EGBB, UK time; night dim 23-06)",      "EGBB", 0, 23, 6, 0 },
+    { "Albany (KALB, US East; night dim 23-06)",          "KALB", 1, 23, 6, 0 },
+    { "Saratoga County club (5B2, US East; off 22-07)",   "5B2",  1, 22, 7, 1 },
 };
 #define SITE_COUNT (sizeof(SITES) / sizeof(SITES[0]))
 static portMUX_TYPE cfg_lock = portMUX_INITIALIZER_UNLOCKED;
@@ -1596,6 +1618,7 @@ static void config_get(radar_config_t *c)
     c->range_nm = RANGES_NM[range_idx < RANGE_COUNT ? range_idx : 3];
     c->brightness = brightness;
     c->night_from = night_from;  c->night_to = night_to;  c->night_pct = night_pct;
+    c->night_off = night_off;
     c->source = source;
     c->zone = zone_idx;
     c->h12 = clock_12h;
@@ -2787,8 +2810,12 @@ static void config_apply(void)
     portEXIT_CRITICAL(&cfg_lock);
 
     if (c.site >= 1 && c.site <= SITE_COUNT) {               /* a site: its centre and clock win */
-        strlcpy(c.centre, SITES[c.site - 1].code, sizeof(c.centre));
-        c.zone = SITES[c.site - 1].zone;
+        const site_t *s = &SITES[c.site - 1];
+        strlcpy(c.centre, s->code, sizeof(c.centre));
+        c.zone = s->zone;
+        c.night_from = s->night_from;                        /* ticket 20: its nights too */
+        c.night_to = s->night_to;
+        c.night_off = s->night_off;
     }
     bool home_moved = c.home_set != home_set ||
                       (c.home_set && (c.home_lat != home_place.lat || c.home_lon != home_place.lon));
@@ -2835,8 +2862,10 @@ static void config_apply(void)
         lv_slider_set_value(slider, brightness, LV_ANIM_OFF);
         settings_save_brightness(brightness);
     }
-    if (c.night_from != night_from || c.night_to != night_to || c.night_pct != night_pct) {
+    if (c.night_from != night_from || c.night_to != night_to || c.night_pct != night_pct || c.night_off != night_off) {
         night_from = c.night_from;  night_to = c.night_to;  night_pct = c.night_pct;
+        night_off = c.night_off;
+        settings_save_u8("nof", night_off);                 /* ticket 20 */
         settings_save_u8("nfr", night_from);
         settings_save_u8("nto", night_to);
         settings_save_u8("npc", night_pct);

@@ -1,6 +1,6 @@
 /*
  * ESP32 Plane Radar · webconfig.h: the settings page, on your home network.
- * Ticket 19 (GJA-1026).
+ * Tickets 19 and 20 (GJA-1026, GJA-1027).
  *
  * Once the radar is on your Wi-Fi, open http://<its IP address> (Settings
  * shows it) from a phone or PC on the same network. LAN only: a request
@@ -22,6 +22,7 @@ typedef struct {
     uint8_t range_nm;         /* one of the radar's ranges                       */
     uint8_t brightness;       /* 20..100 %                                       */
     uint8_t night_from, night_to, night_pct;   /* dim from/to (hours), and how much */
+    bool    night_off;        /* ticket 20: at night, screen off instead of dim  */
     uint8_t source;           /* 0 ADS-B, 1 OGN, 2 Both                          */
     uint8_t zone;             /* index into the time zones                       */
     bool    h12;              /* 12-hour clock                                   */
