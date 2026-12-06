@@ -15,7 +15,7 @@
 
 static const char *TAG = "mirror";
 
-#define MIRROR_MAX (16 * 1024)        /* 30 aircraft and the Movements board: under 10 KB */
+#define MIRROR_MAX (24 * 1024)        /* stage 3: 30 aircraft with routes and airlines: up to ~18 KB */
 static char *latest;                   /* in PSRAM */
 static size_t latest_len;
 static SemaphoreHandle_t lock;         /* the screen task writes, the web server reads */

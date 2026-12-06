@@ -6,7 +6,8 @@
      Served by the board at /mirror. Every second it asks /data.json for what
      the board is showing, and redraws it with the board's own rules (same
      maths, colours and shapes), at whatever size this screen is.
-     Keys: F full screen · Up/Down choose an aircraft · Esc clear. -->
+     Keys: F full screen · Up/Down choose an aircraft · Esc clear.
+     Stage 3: a bigger halo, the airline, and a full page for the chosen aircraft. -->
 <style>
 html,body{margin:0;height:100%;background:#000;color:#e8eef5;font-family:system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden}
 body{font-size:clamp(12px,calc(1.45vmin + 5px),30px)}
@@ -20,7 +21,17 @@ body{font-size:clamp(12px,calc(1.45vmin + 5px),30px)}
 #zulu{font-size:1.3em;color:#9e9e9e;font-variant-numeric:tabular-nums}
 #date,#stat{color:#9e9e9e}
 #stat b{color:#e8eef5}
-#det{background:#152238;border-radius:.6em;padding:.6em .8em;display:none}
+#det{background:#152238;border-radius:.6em;padding:.6em .8em;display:none;cursor:pointer}
+#det .more{float:right;color:#40e08a;font-size:.85em}
+#full{position:fixed;inset:0;background:#0b1220;display:none;flex-direction:column;justify-content:center;align-items:flex-start;padding:4vmin 6vmin;box-sizing:border-box;cursor:pointer;z-index:9;font-size:clamp(16px,calc(2.6vmin + 6px),44px);overflow:auto}
+#full .cs{font-size:3em;font-weight:900;line-height:1}
+#full .al{font-size:1.3em;margin-top:.2em}
+#full .ty{color:#9e9e9e;margin-top:.2em}
+#full .rt{color:#03a9f4;font-size:1.4em;margin:.6em 0}
+#full table{width:auto;font-size:1em}
+#full td{padding:.18em 1.2em .18em 0;white-space:normal;vertical-align:top}
+#full td:first-child{color:#9e9e9e}
+#full .hint{color:#607d8b;font-size:.7em;margin-top:1.2em}
 #det .cs{font-size:1.5em;font-weight:800}
 #det .g{color:#9e9e9e}
 #cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:1em;min-height:0;flex:1;overflow:hidden}
@@ -42,6 +53,7 @@ tr.row{cursor:pointer}
 }
 </style></head>
 <body>
+<div id="full" role="dialog" aria-label="The chosen aircraft, full page"></div>
 <div id="app">
   <div id="rw"><canvas id="rc" aria-label="Radar"></canvas><div id="ban"></div></div>
   <div id="side">
@@ -51,7 +63,7 @@ tr.row{cursor:pointer}
       <div class="box"><h2>Flights</h2><table id="list"></table></div>
       <div class="box"><h2>Movements</h2><div id="mv"></div></div>
     </div>
-    <div id="foot">Plane Radar mirror · Data: adsb.fi, OGN, hexdb.io · F: full screen · ↑↓: choose · Esc: clear</div>
+    <div id="foot">Plane Radar mirror · Data: adsb.fi, OGN, hexdb.io, adsbdb.com · F: full screen · ↑↓: choose · Enter: full page · Esc: back</div>
   </div>
 </div>
 <script>
@@ -173,9 +185,9 @@ function draw() {
     var inside = gb[0] <= range, p = pt(inside ? gb[0] / range * R : R, gb[1]), c2 = colour(ac);
     hits.push([p[0], p[1], ac.hex]);
     if (!inside) { g.fillStyle = PAL.red; g.beginPath(); g.arc(p[0], p[1], 5 * k, 0, 2 * Math.PI); g.fill(); continue; }
-    if (ac.hex === sel) {                                /* the halo (lesson 19) */
-      g.fillStyle = c2; g.globalAlpha = 0.2; g.beginPath(); g.arc(p[0], p[1], 15 * k, 0, 2 * Math.PI); g.fill();
-      g.globalAlpha = 0.3; g.beginPath(); g.arc(p[0], p[1], 11 * k, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
+    if (ac.hex === sel) {                                /* the halo: 44 px, twice the icon (stage 3) */
+      g.fillStyle = c2; g.globalAlpha = 0.2; g.beginPath(); g.arc(p[0], p[1], 22 * k, 0, 2 * Math.PI); g.fill();
+      g.globalAlpha = 0.3; g.beginPath(); g.arc(p[0], p[1], 15 * k, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
     }
     icon(g, p[0], p[1], ac.trk, ac.cat, c2, (ac.hex === sel ? 4 : 3) * k, k);
     var flip = p[0] > W - 150 * k;
@@ -229,11 +241,12 @@ function panel() {
   var sel = mySel || D.sel, a = byHex(sel), det = $("#det");
   if (a) {
     var gb = geoFlat(D.centre.lat, D.centre.lon, a.lat, a.lon), c = climb(a);
-    det.innerHTML = '<div class="cs" style="color:' + colour(a) + '">' + esc(a.cs || a.hex) + '</div><div>' + esc(a.blk ? "Blocked" : a.reg) + " " + esc(a.desc || a.type) + "</div>" +
+    det.innerHTML = '<span class="more">Full page ›</span><div class="cs" style="color:' + colour(a) + '">' + esc(a.cs || a.hex) + "</div>" + (a.airline ? "<div>" + esc(a.airline) + "</div>" : "") + "<div>" + esc(a.blk ? "Blocked" : a.reg) + " " + esc(a.desc || a.type) + "</div>" +
       "<div>" + altText(a) + (c > 0 ? ' <span class="up">▲</span>' : c < 0 ? ' <span class="dn">▼</span>' : "") + " &nbsp;" + a.gs + " kt &nbsp;" + a.trk + "°" + (a.vs ? " &nbsp;" + (a.vs > 0 ? "+" : "") + a.vs + " fpm" : "") + "</div>" +
-      '<div class="lb">' + (a.from ? esc(a.from) + " → " + esc(a.to) : "") + '</div><div class="g">' + distText(gb[0]) + " nm, " + Math.round(gb[1]) + "° from " + esc(D.centre.code) + (mySel ? "" : " · selected on the radar") + "</div>";
+      '<div class="lb">' + routeText(a, false) + '</div><div class="g">' + distText(gb[0]) + " nm, " + Math.round(gb[1]) + "° from " + esc(D.centre.code) + (mySel ? "" : " · selected on the radar") + "</div>";
     det.style.display = "block";
   } else det.style.display = "none";
+  fullFill(a);
   /* flights (the board's list) */
   var rows = "", max = 30;
   for (var i = 0; i < D.ac.length && i < max; i++) {
@@ -263,6 +276,36 @@ function panel() {
   }
   $("#mv").innerHTML = m;
 }
+
+/* The route, only if the board's check says it fits where the aircraft is
+ * (route_fits): the same honesty as the board. Long form for the full page. */
+function routeText(a, long) {
+  if (!a.from) return a.blk || D.fix_age < 0 ? "" : "Route unknown";
+  if (!a.rfit) return "Route unknown";
+  var f = a.from_iata || a.from, t = a.to_iata || a.to;
+  return long ? esc(a.from_name || a.from) + " (" + esc(f) + ") &nbsp;→&nbsp; " + esc(a.to_name || a.to) + " (" + esc(t) + ")" : esc(f) + " → " + esc(t);
+}
+
+/* --- the full page (stage 3): tap the details; tap anywhere to go back --- */
+var fullOpen = false;
+function fullFill(a) {
+  var el = $("#full");
+  if (!fullOpen || !a) { el.style.display = "none"; fullOpen = fullOpen && !!a; return; }
+  var gb = geoFlat(D.centre.lat, D.centre.lon, a.lat, a.lon), c = climb(a), at = altText(a), fl = at[0] === "F" || at[0] === "G";
+  el.innerHTML = '<div class="cs" style="color:' + colour(a) + '">' + esc(a.cs || a.hex) + "</div>" +
+    '<div class="al">' + (a.airline ? esc(a.airline) + ' <span class="gr">&nbsp;radio: "' + esc(a.radio) + '"</span>' : a.src === 1 ? "Glider network (OGN)" : "") + "</div>" +
+    '<div class="ty">' + esc(a.blk ? "Blocked" : a.reg) + " &nbsp; " + esc(a.desc || a.type) + (a.desc && a.type ? " (" + esc(a.type) + ")" : "") + "</div>" +
+    '<div class="rt">' + routeText(a, true) + "</div><table>" +
+    "<tr><td>Altitude</td><td>" + at + (fl ? "" : " ft") + (c > 0 ? ' <span class="up">▲ climbing</span>' : c < 0 ? ' <span class="dn">▼ descending</span>' : "") + "</td></tr>" +
+    "<tr><td>Vertical speed</td><td>" + (a.vs && !a.gnd ? (a.vs > 0 ? "+" : "") + a.vs + " ft/min" : "-") + "</td></tr>" +
+    "<tr><td>Ground speed</td><td>" + a.gs + " kt &nbsp; track " + ("00" + a.trk).slice(-3) + "°</td></tr>" +
+    "<tr><td>Where</td><td>" + distText(gb[0]) + " nm from " + esc(D.centre.code) + ", bearing " + ("00" + Math.round(gb[1])).slice(-3) + "°</td></tr>" +
+    "<tr><td>Squawk</td><td>" + esc(a.sq || "-") + " &nbsp; " + (a.src === 1 ? "OGN" : "ADS-B") + ", position " + Math.round(a.age) + " s old</td></tr></table>" +
+    '<div class="hint">Tap anywhere to go back</div>';
+  el.style.display = "flex";
+}
+$("#det").addEventListener("click", function (ev) { ev.stopPropagation(); fullOpen = true; panel(); });
+$("#full").addEventListener("click", function (ev) { ev.stopPropagation(); fullOpen = false; panel(); });
 
 /* --- asking the board, once a second --- */
 function poll() {
@@ -294,7 +337,8 @@ document.addEventListener("keydown", function (ev) {
   var list = D.ac.map(function (a) { return a.hex; }), i = list.indexOf(mySel || D.sel);
   if (ev.key === "ArrowDown") { mySel = list[(i + 1) % list.length] || ""; panel(); ev.preventDefault(); }
   else if (ev.key === "ArrowUp") { mySel = list[(i - 1 + list.length) % list.length] || ""; panel(); ev.preventDefault(); }
-  else if (ev.key === "Escape") { mySel = ""; panel(); }
+  else if (ev.key === "Escape") { if (fullOpen) fullOpen = false; else mySel = ""; panel(); }
+  else if (ev.key === "Enter") { if (byHex(mySel || D.sel)) { fullOpen = !fullOpen; panel(); } }
   else if (ev.key === "f" || ev.key === "F") { var el = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen(); else if (document.exitFullscreen) document.exitFullscreen(); }
 });
 /* keep a laptop or tablet screen awake while it shows the radar (where the browser allows it) */

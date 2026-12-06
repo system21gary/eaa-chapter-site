@@ -1,6 +1,8 @@
 /*
  * ESP32 Plane Radar · routes.h: route lookups from hexdb.io, with a cache.
- * Ticket 14 (GJA-1021).
+ * Tickets 14 and 21 (GJA-1021, GJA-1028). Ticket 21: adsbdb.com when
+ * hexdb.io doesn't know a callsign, the airline (by its 3 letters), and
+ * counters, so Settings can say how lookups are going.
  *
  * Rules (from the spec):
  *  - One lookup per new callsign, never per poll: answers are kept in a cache
@@ -31,3 +33,18 @@ bool routes_get(const char *callsign, route_t *out);
 /* Goes up by one every time a lookup finishes: the screen checks it to
  * know when to redraw the detail pane.                                  */
 uint32_t routes_version(void);
+
+/* Ticket 21: the airline flying this callsign ("EZY12AB" -> easyJet).
+ * false = not known (yet): asked for along with the route.               */
+bool routes_airline(const char *callsign, airline_t *out);
+
+typedef struct {
+    uint32_t asked;          /* lookups made (routes and airlines)            */
+    uint32_t found;          /* routes found: hexdb.io ...                     */
+    uint32_t found_adsbdb;   /*   ... of which from adsbdb.com                 */
+    uint32_t unknown;        /* "no route known" from both                     */
+    uint32_t failed;         /* network trouble or a refusal (then: a pause)    */
+    int      last_status;    /* the last failure's HTTP status (0: network)    */
+    char     last_host[12];  /* "hexdb.io" or "adsbdb.com"                     */
+} routes_stats_t;
+void routes_stats(routes_stats_t *out);

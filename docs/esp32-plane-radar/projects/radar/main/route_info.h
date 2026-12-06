@@ -1,9 +1,10 @@
 /*
  * ESP32 Plane Radar · route_info.h: what we know about a flight's route.
- * Ticket 14 (GJA-1021). Pure C (plus cJSON): no LVGL, no Wi-Fi, so all of it
+ * Tickets 14 and 21 (GJA-1021, GJA-1028). Pure C (plus cJSON): no LVGL, no Wi-Fi, so all of it
  * can be tested on a desktop computer.
  *
- * Routes come from hexdb.io, looked up by callsign. ADS-B itself carries no
+ * Routes come from hexdb.io, looked up by callsign (ticket 21: adsbdb.com
+ * when hexdb.io doesn't know one, and the airline from adsbdb.com). ADS-B itself carries no
  * route, and route databases can be out of date (airlines reuse callsigns),
  * so route_fits() checks a route against where the aircraft actually is.
  * If it doesn't fit, the radar says "Route unknown": it never guesses.
@@ -33,6 +34,21 @@ bool route_callsign_ok(const char *callsign);
 /* Read a hexdb.io /api/v2/routes/{callsign} reply (HTTP 200) into 'out'.
  * Returns false if it isn't the JSON we expect.                         */
 bool route_parse(const char *json, size_t len, route_t *out);
+
+/* Ticket 21: the airline, from the callsign's first three letters ("EZY"). */
+typedef struct {
+    char icao[4];           /* "EZY"                                           */
+    bool found;             /* false: adsbdb.com doesn't know this code        */
+    char name[32];          /* "easyJet" (plain ASCII, like airport names)     */
+    char radio[16];         /* what pilots say on the radio: "EASY"            */
+} airline_t;
+
+/* adsbdb.com /v0/callsign/{callsign} (HTTP 200): the route, and the airline
+ * if 'airline' isn't NULL (airline->found false if the reply has none).  */
+bool route_parse_adsbdb(const char *json, size_t len, route_t *out, airline_t *airline);
+
+/* adsbdb.com /v0/airline/{icao} (HTTP 200). */
+bool airline_parse_adsbdb(const char *json, size_t len, airline_t *out);
 
 /* How far (nm) the aircraft is from the great-circle line between the two
  * airports, and how far it is beyond either end (0 if between them).    */

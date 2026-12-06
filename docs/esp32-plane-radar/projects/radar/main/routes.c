@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · routes.c. Tickets 14 and 20 (GJA-1021, GJA-1027).
+ * ESP32 Plane Radar · routes.c. Tickets 14, 20 and 21 (GJA-1021, GJA-1027, GJA-1028).
  */
 #include "routes.h"
 #include "health.h"                     /* ticket 20: the watchdog for network tasks */
@@ -21,6 +21,9 @@
 static const char *TAG = "routes";
 
 #define HEXDB_API     "https://hexdb.io/api/v2/routes/"
+#define ADSBDB_ROUTE  "https://api.adsbdb.com/v0/callsign/"     /* ticket 21: the second opinion */
+#define ADSBDB_LINE   "https://api.adsbdb.com/v0/airline/"      /* ticket 21: the airline        */
+#define AIRLINE_MAX   48                     /* airlines remembered (3-letter codes) */
 #define USER_AGENT    "esp32-plane-radar/1.0"
 #define CACHE_SIZE    128                    /* callsigns remembered             */
 #define GAP_MS        1000                   /* at most one request a second     */
@@ -41,6 +44,9 @@ static QueueHandle_t wants;
 static SemaphoreHandle_t lock;               /* the cache is shared by two tasks */
 static slot_t *cache;                        /* CACHE_SIZE of them, in PSRAM     */
 static uint32_t use_clock, version;
+static airline_t *airlines;                  /* ticket 21: AIRLINE_MAX, in PSRAM; icao "" = empty */
+static int airline_next;                     /* the oldest, replaced next when full */
+static routes_stats_t stats;
 static EventGroupHandle_t net_events;
 static EventBits_t online;
 
@@ -93,11 +99,73 @@ static void store(const route_t *r)
     xSemaphoreGive(lock);
 }
 
+/* Ticket 21: one polite request. Waits its turn (1 s apart), and returns
+ * the HTTP status (0 = the network failed). A client per host, kept open. */
+typedef struct { esp_http_client_handle_t client; } host_t;
+static int64_t next_ok_us;                   /* not before this time */
+
+static int fetch(host_t *h, const char *url, reply_t *reply)
+{
+    int64_t wait_us = next_ok_us - esp_timer_get_time();
+    if (wait_us > 0) vTaskDelay(pdMS_TO_TICKS(wait_us / 1000 + 1));   /* be polite */
+    if (h->client == NULL) {
+        esp_http_client_config_t cfg = {
+            .url = url,
+            .event_handler = on_http_event,
+            .user_data = reply,
+            .crt_bundle_attach = esp_crt_bundle_attach,   /* check the server's certificate */
+            .timeout_ms = 10000,
+            .user_agent = USER_AGENT,
+            .keep_alive_enable = true,
+        };
+        h->client = esp_http_client_init(&cfg);
+    } else {
+        esp_http_client_set_url(h->client, url);
+    }
+    reply->len = 0;
+    reply->too_big = false;
+    esp_err_t err = h->client ? esp_http_client_perform(h->client) : ESP_ERR_NO_MEM;
+    int status = (err == ESP_OK && h->client) ? esp_http_client_get_status_code(h->client) : 0;
+    next_ok_us = esp_timer_get_time() + GAP_MS * 1000LL;
+    stats.asked++;
+    if (err != ESP_OK && h->client) {
+        esp_http_client_cleanup(h->client);        /* start afresh next time */
+        h->client = NULL;
+    }
+    if (reply->too_big) status = -1;
+    return status;
+}
+
+/* Something went wrong: count it, say so, and pause before asking again. */
+static void failed(const char *host, const char *what, int status)
+{
+    stats.failed++;
+    stats.last_status = status;
+    strlcpy(stats.last_host, host, sizeof(stats.last_host));
+    ESP_LOGW(TAG, "%s: %s failed (HTTP %d), pausing %d s", what, host, status, PAUSE_MS / 1000);
+    next_ok_us = esp_timer_get_time() + PAUSE_MS * 1000LL;
+}
+
+static airline_t *airline_find(const char *icao3)       /* call with the lock held */
+{
+    for (int i = 0; i < AIRLINE_MAX; i++) if (airlines[i].icao[0] && strcmp(airlines[i].icao, icao3) == 0) return &airlines[i];
+    return NULL;
+}
+
+static void airline_store(const airline_t *a)
+{
+    xSemaphoreTake(lock, portMAX_DELAY);
+    airline_t *s = airline_find(a->icao);
+    if (!s) { s = &airlines[airline_next]; airline_next = (airline_next + 1) % AIRLINE_MAX; }
+    *s = *a;
+    version++;
+    xSemaphoreGive(lock);
+}
+
 static void routes_task(void *arg)
 {
     reply_t reply = { .data = heap_caps_malloc(REPLY_MAX, MALLOC_CAP_SPIRAM) };
-    esp_http_client_handle_t client = NULL;
-    int64_t next_ok_us = 0;                   /* not before this time */
+    host_t hexdb = { 0 }, adsbdb = { 0 };
     if (reply.data == NULL) {
         ESP_LOGE(TAG, "No PSRAM for replies: no routes");
         vTaskDelete(NULL);
@@ -110,61 +178,71 @@ static void routes_task(void *arg)
         health_idle(hb);                                    /* ticket 20: waiting for work is fine */
         xQueueReceive(wants, &w, portMAX_DELAY);
         health_beat(hb);
+        char code[4] = { w.callsign[0], w.callsign[1], w.callsign[2], 0 };   /* "EZY" */
         xSemaphoreTake(lock, portMAX_DELAY);
-        bool known = find(w.callsign) != NULL;
+        bool route_known = find(w.callsign) != NULL;
+        bool airline_known = airline_find(code) != NULL;
         xSemaphoreGive(lock);
-        if (known) continue;                  /* asked before: never twice */
+        if (route_known && airline_known) continue;          /* asked before: never twice */
 
         health_idle(hb);                                    /* ... and for Wi-Fi */
         xEventGroupWaitBits(net_events, online, pdFALSE, pdTRUE, portMAX_DELAY);
         health_beat(hb);
-        int64_t wait_us = next_ok_us - esp_timer_get_time();
-        if (wait_us > 0) vTaskDelay(pdMS_TO_TICKS(wait_us / 1000 + 1));   /* be polite */
 
-        char url[64];
-        snprintf(url, sizeof(url), HEXDB_API "%s", w.callsign);
-        if (client == NULL) {
-            esp_http_client_config_t cfg = {
-                .url = url,
-                .event_handler = on_http_event,
-                .user_data = &reply,
-                .crt_bundle_attach = esp_crt_bundle_attach,   /* check hexdb.io's certificate */
-                .timeout_ms = 10000,
-                .user_agent = USER_AGENT,
-                .keep_alive_enable = true,
-            };
-            client = esp_http_client_init(&cfg);
-        } else {
-            esp_http_client_set_url(client, url);
-        }
-        reply.len = 0;
-        reply.too_big = false;
-        int64_t t0 = esp_timer_get_time();
-        esp_err_t err = client ? esp_http_client_perform(client) : ESP_ERR_NO_MEM;
-        int status = client ? esp_http_client_get_status_code(client) : 0;
-        uint32_t ms = (uint32_t)((esp_timer_get_time() - t0) / 1000);
-        next_ok_us = esp_timer_get_time() + GAP_MS * 1000LL;
-
-        route_t r = { 0 };
-        strlcpy(r.callsign, w.callsign, sizeof(r.callsign));
-        if (err == ESP_OK && status == 200 && !reply.too_big && route_parse(reply.data, reply.len, &r)) {
-            strlcpy(r.callsign, w.callsign, sizeof(r.callsign));   /* as we asked for it */
-            store(&r);
-            ESP_LOGI(TAG, "%s: %s (%s) to %s (%s)%s, %" PRIu32 " ms", w.callsign, r.from.icao, r.from.name,
-                     r.to.icao, r.to.name, w.urgent ? ", tapped" : "", ms);
-        } else if (err == ESP_OK && status == 404) {
-            r.found = false;                  /* a real answer: remember it too */
-            store(&r);
-            ESP_LOGI(TAG, "%s: no route known, %" PRIu32 " ms", w.callsign, ms);
-        } else {                              /* network trouble, 429, 5xx, odd reply */
-            ESP_LOGW(TAG, "%s: lookup failed (%s, HTTP %d%s), pausing %d s", w.callsign,
-                     esp_err_to_name(err), status, reply.too_big ? ", reply too big" : "", PAUSE_MS / 1000);
-            next_ok_us = esp_timer_get_time() + PAUSE_MS * 1000LL;
-            if (err != ESP_OK && client) {
-                esp_http_client_cleanup(client);   /* start afresh next time */
-                client = NULL;
+        char url[80];
+        if (!route_known) {
+            route_t r = { 0 };
+            snprintf(url, sizeof(url), HEXDB_API "%s", w.callsign);
+            int status = fetch(&hexdb, url, &reply);
+            health_beat(hb);
+            if (status == 200 && route_parse(reply.data, reply.len, &r)) {
+                strlcpy(r.callsign, w.callsign, sizeof(r.callsign));   /* as we asked for it */
+                store(&r);
+                stats.found++;
+                ESP_LOGI(TAG, "%s: %s (%s) to %s (%s)%s", w.callsign, r.from.icao, r.from.name,
+                         r.to.icao, r.to.name, w.urgent ? ", tapped" : "");
+            } else if (status == 404) {
+                /* Ticket 21: hexdb.io doesn't know it: ask adsbdb.com, which also names the airline. */
+                airline_t al;
+                snprintf(url, sizeof(url), ADSBDB_ROUTE "%s", w.callsign);
+                int s2 = fetch(&adsbdb, url, &reply);
+                health_beat(hb);
+                if (s2 == 200 && route_parse_adsbdb(reply.data, reply.len, &r, &al)) {
+                    strlcpy(r.callsign, w.callsign, sizeof(r.callsign));
+                    store(&r);
+                    stats.found++;
+                    stats.found_adsbdb++;
+                    if (al.found) { strlcpy(al.icao, code, sizeof(al.icao)); airline_store(&al); airline_known = true; }
+                    ESP_LOGI(TAG, "%s: %s to %s (from adsbdb.com)", w.callsign, r.from.icao, r.to.icao);
+                } else if (s2 == 404) {
+                    memset(&r, 0, sizeof(r));
+                    strlcpy(r.callsign, w.callsign, sizeof(r.callsign));
+                    r.found = false;                  /* a real answer from both: remember it */
+                    store(&r);
+                    stats.unknown++;
+                    ESP_LOGI(TAG, "%s: no route known", w.callsign);
+                } else {
+                    failed("adsbdb.com", w.callsign, s2);   /* not stored: asked again next batch */
+                    continue;
+                }
+            } else {
+                failed("hexdb.io", w.callsign, status);   /* network trouble, 429, 5xx, odd reply */
+                continue;
             }
-            /* Not stored: it will be asked for again with the next batch. */
+        }
+        if (!airline_known) {                     /* ticket 21: once per airline */
+            airline_t al = { 0 };
+            snprintf(url, sizeof(url), ADSBDB_LINE "%s", code);
+            int status = fetch(&adsbdb, url, &reply);
+            health_beat(hb);
+            if (status == 200 || status == 404) {
+                if (status != 200 || !airline_parse_adsbdb(reply.data, reply.len, &al)) memset(&al, 0, sizeof(al));
+                strlcpy(al.icao, code, sizeof(al.icao));   /* not found is remembered too */
+                airline_store(&al);
+                ESP_LOGI(TAG, "%s: %s", code, al.found ? al.name : "airline unknown");
+            } else {
+                failed("adsbdb.com", code, status);
+            }
         }
     }
 }
@@ -176,7 +254,8 @@ void routes_start(EventGroupHandle_t net, EventBits_t online_bit)
     wants = xQueueCreate(64, sizeof(want_t));
     lock = xSemaphoreCreateMutex();
     cache = heap_caps_calloc(CACHE_SIZE, sizeof(slot_t), MALLOC_CAP_SPIRAM);
-    if (wants == NULL || lock == NULL || cache == NULL) {
+    airlines = heap_caps_calloc(AIRLINE_MAX, sizeof(airline_t), MALLOC_CAP_SPIRAM);   /* ticket 21 */
+    if (wants == NULL || lock == NULL || cache == NULL || airlines == NULL) {
         ESP_LOGE(TAG, "Not enough memory: no routes");
         return;
     }
@@ -213,4 +292,21 @@ bool routes_get(const char *callsign, route_t *out)
 uint32_t routes_version(void)
 {
     return version;
+}
+
+/* Ticket 21 */
+bool routes_airline(const char *callsign, airline_t *out)
+{
+    if (airlines == NULL || strlen(callsign) < 3) return false;
+    char code[4] = { callsign[0], callsign[1], callsign[2], 0 };
+    xSemaphoreTake(lock, portMAX_DELAY);
+    airline_t *a = airline_find(code);
+    if (a) *out = *a;
+    xSemaphoreGive(lock);
+    return a != NULL && a->found;
+}
+
+void routes_stats(routes_stats_t *out)
+{
+    *out = stats;                              /* a few numbers: a torn read only shows one off */
 }

@@ -82,9 +82,19 @@ size_t mirror_json(char *out, size_t max, const mirror_state_t *s)
             a->lat, a->lon, (long)a->alt_ft, a->on_ground ? "true" : "false", a->gs_kt, a->track_deg,
             a->vrate_fpm, a->pos_age_s, a->source, a->category, a->blocked ? "true" : "false");
         route_t r;
-        if (s->route && a->callsign[0] && s->route(a->callsign, &r) && r.found) {
+        if (s->route && a->callsign[0] && !a->blocked && s->route(a->callsign, &r) && r.found) {
             put(&o, ",");  key_str(&o, "from", r.from.icao);
             put(&o, ",");  key_str(&o, "to", r.to.icao);
+            put(&o, ",");  key_str(&o, "from_iata", r.from.iata);   /* stage 3: names, and the board's */
+            put(&o, ",");  key_str(&o, "to_iata", r.to.iata);       /* honesty check: does it fit?   */
+            put(&o, ",");  key_str(&o, "from_name", r.from.name);
+            put(&o, ",");  key_str(&o, "to_name", r.to.name);
+            put(&o, ",\"rfit\":%s", route_fits(&r, a->lat, a->lon) ? "true" : "false");
+        }
+        airline_t al;
+        if (s->airline && a->callsign[0] && !a->blocked && s->airline(a->callsign, &al)) {
+            put(&o, ",");  key_str(&o, "airline", al.name);
+            put(&o, ",");  key_str(&o, "radio", al.radio);
         }
         put(&o, "}");
     }

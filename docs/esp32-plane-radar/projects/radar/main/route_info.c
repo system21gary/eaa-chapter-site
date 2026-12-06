@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · route_info.c. Ticket 14 (GJA-1021).
+ * ESP32 Plane Radar · route_info.c. Tickets 14 and 21 (GJA-1021, GJA-1028).
  */
 #include "route_info.h"
 
@@ -110,6 +110,68 @@ bool route_parse(const char *json, size_t len, route_t *out)
     if (ok) copy_str(root, "callsign", out->callsign, sizeof(out->callsign));
     out->found = ok;
     cJSON_Delete(root);                                   /* free the tree at once */
+    return ok;
+}
+
+/* --- Ticket 21: adsbdb.com ---------------------------------------------------------
+ * Same idea, other names: "icao_code" not "icao", the route one level down
+ * in "response" > "flightroute", and the airline alongside it.             */
+static bool read_airport_adsbdb(const cJSON *obj, route_airport_t *a)
+{
+    if (!cJSON_IsObject(obj)) return false;
+    const cJSON *lat = cJSON_GetObjectItemCaseSensitive(obj, "latitude");
+    const cJSON *lon = cJSON_GetObjectItemCaseSensitive(obj, "longitude");
+    if (!cJSON_IsNumber(lat) || !cJSON_IsNumber(lon)) return false;
+    copy_str(obj, "icao_code", a->icao, sizeof(a->icao));
+    copy_str(obj, "iata_code", a->iata, sizeof(a->iata));
+    char name[96];
+    copy_str(obj, "name", name, sizeof(name));
+    route_short_name(name, a->name, sizeof(a->name));
+    a->lat = (float)lat->valuedouble;
+    a->lon = (float)lon->valuedouble;
+    return a->icao[0] != '\0';
+}
+
+static bool read_airline(const cJSON *obj, airline_t *al)
+{
+    memset(al, 0, sizeof(*al));
+    if (!cJSON_IsObject(obj)) return false;
+    char name[96], radio[48];
+    copy_str(obj, "icao", al->icao, sizeof(al->icao));
+    copy_str(obj, "name", name, sizeof(name));
+    copy_str(obj, "callsign", radio, sizeof(radio));
+    route_short_name(name, al->name, sizeof(al->name));        /* plain ASCII for the font */
+    route_short_name(radio, al->radio, sizeof(al->radio));
+    al->found = al->name[0] != '\0';
+    return al->found;
+}
+
+bool route_parse_adsbdb(const char *json, size_t len, route_t *out, airline_t *airline)
+{
+    cJSON *root = cJSON_ParseWithLength(json, len);
+    const cJSON *resp = root ? cJSON_GetObjectItemCaseSensitive(root, "response") : NULL;
+    const cJSON *fr = cJSON_IsObject(resp) ? cJSON_GetObjectItemCaseSensitive(resp, "flightroute") : NULL;
+    bool ok = cJSON_IsObject(fr)
+           && read_airport_adsbdb(cJSON_GetObjectItemCaseSensitive(fr, "origin"), &out->from)
+           && read_airport_adsbdb(cJSON_GetObjectItemCaseSensitive(fr, "destination"), &out->to);
+    if (ok) copy_str(fr, "callsign", out->callsign, sizeof(out->callsign));
+    out->found = ok;
+    if (airline) {
+        if (!cJSON_IsObject(fr) || !read_airline(cJSON_GetObjectItemCaseSensitive(fr, "airline"), airline))
+            memset(airline, 0, sizeof(*airline));
+    }
+    cJSON_Delete(root);
+    return ok;
+}
+
+bool airline_parse_adsbdb(const char *json, size_t len, airline_t *out)
+{
+    cJSON *root = cJSON_ParseWithLength(json, len);
+    const cJSON *resp = root ? cJSON_GetObjectItemCaseSensitive(root, "response") : NULL;
+    const cJSON *first = cJSON_IsArray(resp) ? cJSON_GetArrayItem(resp, 0) : resp;   /* a list of one */
+    bool ok = read_airline(first, out);
+    if (!ok) memset(out, 0, sizeof(*out));
+    cJSON_Delete(root);
     return ok;
 }
 

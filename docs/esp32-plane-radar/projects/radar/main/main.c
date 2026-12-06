@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 21 (GJA-1028), stage 1: the radar's picture as data, for any screen.
+ * ESP32 Plane Radar · Ticket 21 (GJA-1028), stage 3: a bigger halo, the airline, a full page per aircraft.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -730,7 +730,6 @@ static int selected = -1;                       /* index into traffic[], -1 = no
 #define DR_MAX_S 15                               /* never guess further ahead than STALE */
 typedef struct {
     lv_obj_t  *box, *icon, *label, *dot;
-    lv_obj_t  *halo;                              /* stage 4: the selected aircraft's glow */
     lv_point_t pts[5];                            /* the icon's outline: lv_line keeps a pointer */
     char       hex[7];                            /* which aircraft it shows; "" = free */
     int        ac;                                /* where that aircraft is in traffic[]; -1 = none */
@@ -821,14 +820,68 @@ static void dr_position(const aircraft_t *a, int64_t now, double *lat, double *l
     geo_move(a->lat, a->lon, a->track_deg, a->gs_kt * secs / 3600.0f, lat, lon);   /* knots x hours = nm */
 }
 
-/* The selected aircraft gets a halo, a see-through circle in its own colour
- * behind the icon, and a thicker outline. The callsign stays as it is.    */
+/* --- The halo (lesson 19; ticket 21, stage 3: twice the icon) ------------------------
+ * One halo, shared: only one aircraft is selected at a time. It lives on the
+ * radar layer, not inside an aircraft's 30 px box (which would clip it), and
+ * is made before the aircraft, so it sits under them. 44 px across, about
+ * twice the icon: 20% over the whole circle, 25% more over the middle 30 px,
+ * so it fades towards the edge. It follows its aircraft as it moves.       */
+#define HALO_D 44
+static lv_obj_t *halo;
+static lv_coord_t halo_x = -1000, halo_y = -1000;
+static uint32_t halo_col;
+
+static void halo_create(void)
+{
+    halo = lv_obj_create(radar_layer);
+    lv_obj_remove_style_all(halo);
+    lv_obj_set_size(halo, HALO_D, HALO_D);
+    lv_obj_set_style_radius(halo, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(halo, LV_OPA_20, 0);
+    lv_obj_clear_flag(halo, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);   /* taps reach the aircraft */
+    lv_obj_add_flag(halo, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *core = lv_obj_create(halo);
+    lv_obj_remove_style_all(core);
+    lv_obj_set_size(core, 30, 30);
+    lv_obj_center(core);
+    lv_obj_set_style_radius(core, LV_RADIUS_CIRCLE, 0);
+    lv_obj_set_style_bg_opa(core, LV_OPA_30, 0);
+    lv_obj_clear_flag(core, LV_OBJ_FLAG_CLICKABLE);
+}
+
+/* Put the halo on blip b (centred on its icon, in its colour); only what changed. */
+static void halo_follow(const blip_t *b)
+{
+    lv_coord_t x = b->x + (b->flip ? BLIP_W - 2 * BLIP_C : 0) + BLIP_C - HALO_D / 2;
+    lv_coord_t y = b->y + BLIP_C - HALO_D / 2;
+    if (x != halo_x || y != halo_y) { lv_obj_set_pos(halo, x, y); halo_x = x; halo_y = y; }
+    if (b->col != halo_col) {
+        lv_color_t c = lv_color_hex(b->col & 0xFFFFFF);
+        lv_obj_set_style_bg_color(halo, c, 0);
+        lv_obj_set_style_bg_color(lv_obj_get_child(halo, 0), c, 0);
+        halo_col = b->col;
+    }
+}
+
+/* After a selection change, or everything moved: on the selected one, or hidden. */
+static void halo_update(void)
+{
+    if (halo == NULL) return;
+    for (int s = 0; s < TRAFFIC_MAX; s++) {
+        if (blips[s].shown && blips[s].sel) {
+            halo_follow(&blips[s]);
+            lv_obj_clear_flag(halo, LV_OBJ_FLAG_HIDDEN);
+            return;
+        }
+    }
+    lv_obj_add_flag(halo, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* The selected aircraft gets a thicker outline (and the halo, above). */
 static void blip_select_state(blip_t *b)
 {
     bool sel = b->ac >= 0 && b->ac == selected;
     if (!b->fresh && sel == b->sel) return;
-    if (sel) lv_obj_clear_flag(b->halo, LV_OBJ_FLAG_HIDDEN);
-    else     lv_obj_add_flag(b->halo, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_line_width(b->icon, sel ? 4 : 3, 0);
     if (sel) lv_obj_move_foreground(b->box);      /* on top of its neighbours */
     b->sel = sel;
@@ -1054,7 +1107,6 @@ static void blip_show(int s, int64_t now)
     int icon_x = flip ? BLIP_W - 2 * BLIP_C : 0; /* icon's place inside the box */
     if (b->fresh || flip != b->flip) {
         lv_obj_set_pos(b->icon, icon_x, 0);
-        lv_obj_set_pos(b->halo, icon_x, 0);              /* stage 4: centred on the icon */
         lv_obj_set_pos(b->dot, icon_x + BLIP_C - 5, BLIP_C - 5);
         lv_obj_set_pos(b->label, flip ? 0 : 2 * BLIP_C + 2, 3);
         lv_obj_set_style_text_align(b->label, flip ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
@@ -1077,6 +1129,7 @@ static void blip_show(int s, int64_t now)
         b->inside = inside;
     }
     blip_label_state(b);
+    if (b->sel && halo && !b->fresh) halo_follow(b);   /* stage 3: the halo goes with it */
     if (inside) {
         lv_color_t col = altitude_color(a);
         if (b->fresh || a->track_deg != b->track || a->category != b->cat) {
@@ -1088,8 +1141,6 @@ static void blip_show(int s, int64_t now)
         if (b->fresh || lv_color_to32(col) != b->col) {
             lv_obj_set_style_line_color(b->icon, col, 0);
             lv_obj_set_style_text_color(b->label, col, 0);
-            lv_obj_set_style_bg_color(b->halo, col, 0);       /* stage 4: the halo matches */
-            lv_obj_set_style_bg_color(lv_obj_get_child(b->halo, 0), col, 0);
             b->col = lv_color_to32(col);
         }
         if (b->fresh || strcmp(a->callsign, b->text) != 0) {
@@ -1149,6 +1200,7 @@ static void blips_highlight(void)
     for (int s = 0; s < TRAFFIC_MAX && radar_layer; s++) {
         if (blips[s].shown) blip_select_state(&blips[s]);
     }
+    halo_update();                                 /* stage 3 */
 }
 
 /* The sweep lights an aircraft up as it passes over it; it dims over 2 s.
@@ -1184,6 +1236,7 @@ static void blips_create(void)
     lv_obj_set_size(radar_layer, RADAR_SIZE, RADAR_SIZE);
     lv_obj_clear_flag(radar_layer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     trails_create();                                  /* first, so trails sit under the aircraft */
+    halo_create();                                    /* stage 3: then the halo, still under them */
     for (int i = 0; i < TRAFFIC_MAX; i++) {          /* all 30, so live data can fill them */
         blip_t *b = &blips[i];
         b->ac = -1;
@@ -1195,24 +1248,6 @@ static void blips_create(void)
         lv_obj_clear_flag(b->box, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(b->box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);  /* hidden until used */
         lv_obj_add_event_cb(b->box, blip_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        /* Stage 4: the halo, made before the icon so it sits behind it. Two
-         * see-through circles, the whole box high (30 px; the icon is about
-         * 20): 20% across, plus 25% in the middle, so it fades at the edge.
-         * Hidden until its aircraft is selected; taps pass through it.   */
-        b->halo = lv_obj_create(b->box);
-        lv_obj_remove_style_all(b->halo);
-        lv_obj_set_size(b->halo, 2 * BLIP_C, 2 * BLIP_C);
-        lv_obj_set_style_radius(b->halo, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(b->halo, LV_OPA_20, 0);
-        lv_obj_clear_flag(b->halo, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
-        lv_obj_add_flag(b->halo, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_t *core = lv_obj_create(b->halo);
-        lv_obj_remove_style_all(core);
-        lv_obj_set_size(core, 2 * BLIP_C - 8, 2 * BLIP_C - 8);
-        lv_obj_center(core);
-        lv_obj_set_style_radius(core, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_opa(core, LV_OPA_30, 0);
-        lv_obj_clear_flag(core, LV_OBJ_FLAG_CLICKABLE);
         b->icon = lv_line_create(b->box);
         lv_obj_set_style_line_width(b->icon, 3, 0);
         lv_obj_set_style_line_rounded(b->icon, true, 0);
@@ -1239,6 +1274,7 @@ static void blips_place(void)
         blips[s].fresh = true;
         blip_show(s, now);
     }
+    halo_update();                                 /* stage 3 */
 }
 
 /* Gliding: every 100 ms, the next 3 blips move to where their aircraft is now.
@@ -2116,9 +2152,12 @@ static void show_lines(lv_obj_t **lines, size_t n, bool on)
 
 /* Fill the detail pane from the selected aircraft. Two pages: the numbers
  * (page 1), or the full type and where it's flying from and to (page 2). */
+static void full_page_fill(void);                  /* stage 3: below */
+
 static void detail_show(void)
 {
     bool none = selected < 0 || (size_t)selected >= traffic_n;
+    if (none) full_page_fill();                        /* stage 3: closes it */
     lv_obj_t *page1[] = { d_reg, d_alt, d_speed, d_route, d_where };
     lv_obj_t *page2[] = { d_desc, d_from, d_to };
     show_lines(&d_call, 1, !none);
@@ -2165,6 +2204,7 @@ static void detail_show(void)
     default:            lv_label_set_text(d_route, "Route ?");    break;
     }
     lv_label_set_text_fmt(d_where, "%.1f nm %03u", a->dist_nm, a->bearing_deg);   /* distance, bearing */
+    full_page_fill();                                        /* stage 3: if it's open, it keeps up */
 }
 
 /* Select an aircraft by index (from the radar or the list): highlight its row,
@@ -2190,10 +2230,83 @@ static void select_aircraft(int idx)
 }
 
 /* The detail pane was tapped: the other page. */
+/* --- The full page (ticket 21, stage 3) ---------------------------------------------
+ * Tap the detail pane: everything about the selected aircraft, the whole
+ * screen, big. It keeps up as new data comes. Tap anywhere to go back.  */
+static lv_obj_t *full_page, *fp_call, *fp_airline, *fp_type, *fp_route, *fp_lines[5];
+
+static void full_page_close_cb(lv_event_t *e) { lv_obj_add_flag(full_page, LV_OBJ_FLAG_HIDDEN); }
+
+static void full_page_create(void)
+{
+    full_page = lv_obj_create(lv_scr_act());             /* made last: on top of the screen */
+    lv_obj_remove_style_all(full_page);
+    lv_obj_set_size(full_page, EXAMPLE_LCD_H_RES, EXAMPLE_LCD_V_RES);
+    lv_obj_set_style_bg_color(full_page, C_PANE, 0);
+    lv_obj_set_style_bg_opa(full_page, LV_OPA_COVER, 0);
+    lv_obj_set_style_pad_all(full_page, 24, 0);
+    lv_obj_set_style_pad_row(full_page, 6, 0);
+    lv_obj_set_flex_flow(full_page, LV_FLEX_FLOW_COLUMN);
+    lv_obj_clear_flag(full_page, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(full_page, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_add_event_cb(full_page, full_page_close_cb, LV_EVENT_CLICKED, NULL);
+    fp_call    = text(full_page, "", &lv_font_montserrat_48, lv_color_white());
+    fp_airline = text(full_page, "", FONT_BIG, lv_color_white());
+    fp_type    = text(full_page, "", FONT_BIG, lv_palette_main(LV_PALETTE_GREY));
+    fp_route   = text(full_page, "", FONT_BIG, lv_palette_main(LV_PALETTE_LIGHT_BLUE));
+    for (int i = 0; i < 5; i++) fp_lines[i] = text(full_page, "", FONT_BIG, lv_color_white());
+    lv_obj_t *hint = text(full_page, "Tap anywhere to go back", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    lv_obj_set_style_pad_top(hint, 10, 0);
+    lv_obj_set_width(fp_route, LV_PCT(100));
+    lv_label_set_long_mode(fp_route, LV_LABEL_LONG_DOT);     /* long airport names: "..." */
+}
+
+
+/* Fill it from the selected aircraft (if it's open); close it if there's none. */
+static void full_page_fill(void)
+{
+    if (full_page == NULL || lv_obj_has_flag(full_page, LV_OBJ_FLAG_HIDDEN)) return;
+    if (selected < 0 || (size_t)selected >= traffic_n) { lv_obj_add_flag(full_page, LV_OBJ_FLAG_HIDDEN); return; }
+    const aircraft_t *a = &traffic[selected];
+    lv_label_set_text(fp_call, a->callsign[0] ? a->callsign : a->hex);
+    lv_obj_set_style_text_color(fp_call, altitude_color(a), 0);
+    airline_t al;
+    if (!a->blocked && routes_airline(a->callsign, &al))
+        lv_label_set_text_fmt(fp_airline, "%s   (radio: \"%s\")", al.name, al.radio);
+    else
+        lv_label_set_text(fp_airline, a->source == AC_SOURCE_OGN ? "Glider network (OGN)" : "");
+    lv_label_set_text_fmt(fp_type, "%s   %s%s%s%s", a->blocked ? "Blocked" : a->reg, a->desc[0] ? a->desc : a->type,
+                          a->desc[0] && a->type[0] ? " (" : "", a->desc[0] ? a->type : "", a->desc[0] && a->type[0] ? ")" : "");
+    route_t r;
+    switch (route_state(a, &r)) {
+    case ROUTE_KNOWN:
+        lv_label_set_text_fmt(fp_route, "%s (%s)  " LV_SYMBOL_RIGHT "  %s (%s)",
+                              r.from.name[0] ? r.from.name : r.from.icao, r.from.iata[0] ? r.from.iata : r.from.icao,
+                              r.to.name[0] ? r.to.name : r.to.icao, r.to.iata[0] ? r.to.iata : r.to.icao);
+        break;
+    case ROUTE_ASKING: lv_label_set_text(fp_route, "Route: looking it up");  break;
+    default:           lv_label_set_text(fp_route, "Route unknown");          break;
+    }
+    char alt[12];
+    traffic_format_altitude(a, alt, sizeof(alt));
+    bool fl = alt[0] == 'F' || alt[0] == 'G';                /* FL350 and GND have no "ft" */
+    int climb = traffic_climb_sign(a);
+    lv_label_set_text_fmt(fp_lines[0], "Altitude  %s%s%s", alt, fl ? "" : " ft",
+                          climb > 0 ? "   climbing" : climb < 0 ? "   descending" : a->on_ground ? "" : "   level");
+    if (a->vrate_fpm && !a->on_ground) lv_label_set_text_fmt(fp_lines[1], "Vertical speed  %+d ft/min", a->vrate_fpm);
+    else                               lv_label_set_text(fp_lines[1], "Vertical speed  -");
+    lv_label_set_text_fmt(fp_lines[2], "Ground speed  %u kt     Track  %03u" "\xC2\xB0", a->gs_kt, a->track_deg);
+    lv_label_set_text_fmt(fp_lines[3], "%.1f nm from %s, bearing %03u" "\xC2\xB0", a->dist_nm, centre->code, a->bearing_deg);
+    lv_label_set_text_fmt(fp_lines[4], "Squawk %s     %s, position %.0f s old", a->squawk[0] ? a->squawk : "-",
+                          a->source == AC_SOURCE_OGN ? "OGN" : "ADS-B", a->pos_age_s);
+}
+
+/* The detail pane was tapped (ticket 21, stage 3): the full page. */
 static void detail_tapped_cb(lv_event_t *e)
 {
-    detail_page2 = !detail_page2;
-    detail_show();
+    if (selected < 0) return;
+    lv_obj_clear_flag(full_page, LV_OBJ_FLAG_HIDDEN);
+    full_page_fill();
 }
 
 /* A row was tapped. */
@@ -2695,8 +2808,9 @@ static void wifi_setup_held_cb(lv_event_t *e)
  * (mirror_json.c), and hands it to mirror.c, which serves it as /data.json.
  * Here, in the LVGL task, everything is consistent: the same table, centre
  * and selection the radar is drawing at this moment.                    */
-static char *mirror_buf;                           /* 16 KB, in PSRAM */
-#define MIRROR_BUF 16384
+static char *mirror_buf;                           /* 24 KB, in PSRAM (stage 3: routes and airlines) */
+static lv_obj_t *routes_info_label;                /* stage 3: Settings, how lookups are going */
+#define MIRROR_BUF (24 * 1024)
 
 static void mirror_timer_cb(lv_timer_t *t)
 {
@@ -2728,7 +2842,18 @@ static void mirror_timer_cb(lv_timer_t *t)
         .arr = mv_arr, .n_arr = mv_arr_n, .dep = mv_dep, .n_dep = mv_dep_n, .ev = mv_ev, .n_ev = mv_ev_n,
         .version = esp_app_get_description()->version,
         .route = routes_get,
+        .airline = routes_airline,                 /* stage 3 */
     };
+    if (routes_info_label) {                       /* stage 3: Settings, once a second, if it changed */
+        routes_stats_t rs;
+        routes_stats(&rs);
+        char t[96];
+        int n = snprintf(t, sizeof(t), "Routes: %" PRIu32 " found (%" PRIu32 " from adsbdb), %" PRIu32 " unknown, %" PRIu32 " failed",
+                         rs.found, rs.found_adsbdb, rs.unknown, rs.failed);
+        if (rs.failed && n > 0 && n < (int)sizeof(t))
+            snprintf(t + n, sizeof(t) - n, " (last: %s HTTP %d)", rs.last_host, rs.last_status);
+        if (strcmp(t, lv_label_get_text(routes_info_label)) != 0) lv_label_set_text(routes_info_label, t);
+    }
     size_t len = mirror_json(mirror_buf, MIRROR_BUF, &s);
     if (len) mirror_publish(mirror_buf, len);
     else ESP_LOGW(TAG, "Mirror: the picture didn't fit in %d bytes", MIRROR_BUF);
@@ -2884,6 +3009,7 @@ static void build_ui(void)
     mem_label    = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     adsb_info_label = text(settings_panel, "adsb.fi: waiting for Wi-Fi", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     ogn_info_label = text(settings_panel, "OGN: starting", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
+    routes_info_label = text(settings_panel, "Routes: none yet", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));   /* stage 3 */
     lv_obj_set_width(ogn_info_label, LV_PCT(100));                  /* long: wraps */
     night_label  = text(settings_panel, "Night mode on", FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
     lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
@@ -2909,6 +3035,7 @@ static void build_ui(void)
 
     build_picker();                                  /* corner chip + hidden picker */
     build_debug_panel();                             /* hidden until Settings > Debug */
+    full_page_create();                              /* stage 3: last, so it covers everything */
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
     lv_timer_create(screen_wdt_cb, 1000, NULL);      /* ticket 20: the screen task is alive */
     if (on_trial) lv_timer_create(ota_trial_cb, 1000, NULL);   /* stage 3: keep it, or go back */
