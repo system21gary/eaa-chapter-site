@@ -54,14 +54,29 @@ static esp_err_t data_get(httpd_req_t *req)
     return err;
 }
 
+/* Stage 2: GET /mirror, the page that draws it. mirror.html is a plain file
+ * in main/, built into the firmware by CMakeLists (EMBED_TXTFILES): the
+ * linker gives us where it starts and ends in flash. TXTFILES adds a '\0'
+ * at the end, which we don't send.                                       */
+extern const char mirror_html_start[] asm("_binary_mirror_html_start");
+extern const char mirror_html_end[] asm("_binary_mirror_html_end");
+
+static esp_err_t page_get(httpd_req_t *req)
+{
+    if (!webconfig_allow(req)) return ESP_OK;
+    httpd_resp_set_type(req, "text/html; charset=utf-8");
+    return httpd_resp_send(req, mirror_html_start, mirror_html_end - mirror_html_start - 1);
+}
+
 void mirror_start(void)
 {
     static bool started;
     httpd_handle_t server = webconfig_server();
     if (started || !server) return;
     const httpd_uri_t u = { .uri = "/data.json", .method = HTTP_GET, .handler = data_get };
-    if (httpd_register_uri_handler(server, &u) == ESP_OK) {
+    const httpd_uri_t p = { .uri = "/mirror", .method = HTTP_GET, .handler = page_get };   /* stage 2 */
+    if (httpd_register_uri_handler(server, &u) == ESP_OK && httpd_register_uri_handler(server, &p) == ESP_OK) {
         started = true;
-        ESP_LOGI(TAG, "Radar data at /data.json");
+        ESP_LOGI(TAG, "Radar mirror at /mirror (data at /data.json)");
     }
 }

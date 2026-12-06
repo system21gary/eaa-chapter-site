@@ -1,0 +1,308 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plane Radar</title>
+<!-- ESP32 Plane Radar · mirror.html: the radar for any screen. Ticket 21 (GJA-1028).
+     Served by the board at /mirror. Every second it asks /data.json for what
+     the board is showing, and redraws it with the board's own rules (same
+     maths, colours and shapes), at whatever size this screen is.
+     Keys: F full screen · Up/Down choose an aircraft · Esc clear. -->
+<style>
+html,body{margin:0;height:100%;background:#000;color:#e8eef5;font-family:system-ui,"Segoe UI",Roboto,sans-serif;overflow:hidden}
+body{font-size:clamp(12px,calc(1.45vmin + 5px),30px)}
+#app{display:grid;grid-template-columns:auto minmax(0,1fr);height:100vh}
+#rw{position:relative;width:min(100vh,62vw);height:min(100vh,62vw);align-self:center}
+#rc{width:100%;height:100%;display:block;cursor:crosshair}
+#ban{position:absolute;left:50%;top:2.2%;transform:translateX(-50%);padding:.35em .9em;border-radius:.45em;font-weight:700;white-space:nowrap;display:none;color:#fff;max-width:92%;overflow:hidden;text-overflow:ellipsis}
+#side{display:flex;flex-direction:column;min-width:0;padding:1em 1.1em;gap:.8em;overflow:hidden;background:#0b1220;border-left:2px solid #25405f}
+#clock{display:flex;align-items:baseline;gap:.8em;flex-wrap:wrap}
+#local{font-size:2.6em;font-weight:800;font-variant-numeric:tabular-nums;line-height:1}
+#zulu{font-size:1.3em;color:#9e9e9e;font-variant-numeric:tabular-nums}
+#date,#stat{color:#9e9e9e}
+#stat b{color:#e8eef5}
+#det{background:#152238;border-radius:.6em;padding:.6em .8em;display:none}
+#det .cs{font-size:1.5em;font-weight:800}
+#det .g{color:#9e9e9e}
+#cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(15em,1fr));gap:1em;min-height:0;flex:1;overflow:hidden}
+.box{min-height:0;overflow:hidden}
+h2{font-size:1em;margin:0 0 .35em;color:#40e08a;text-transform:uppercase;letter-spacing:.08em}
+h3{font-size:.95em;margin:.6em 0 .2em;color:#9e9e9e;font-weight:600}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td{padding:.12em .3em;white-space:nowrap}
+tr.sel td{background:#0d47a1}
+tr.row{cursor:pointer}
+.r{text-align:right}.gr{color:#9e9e9e}.up{color:#4caf50}.dn{color:#ffc107}.lb{color:#03a9f4}.cy{color:#00bcd4}.am{color:#ffc107}.gn{color:#4caf50}
+#foot{color:#607d8b;font-size:.75em}
+@media (max-aspect-ratio:1/1){
+  html,body{overflow:auto}
+  #app{grid-template-columns:1fr;height:auto}
+  #rw{width:100vw;height:100vw}
+  #side{border-left:0;border-top:2px solid #25405f;overflow:visible}
+  #cols{overflow:visible}
+}
+</style></head>
+<body>
+<div id="app">
+  <div id="rw"><canvas id="rc" aria-label="Radar"></canvas><div id="ban"></div></div>
+  <div id="side">
+    <div><div id="clock"><span id="local">--:--:--</span><span id="zulu">--:--Z</span></div><div id="date">Connecting to the radar...</div><div id="stat"></div></div>
+    <div id="det"></div>
+    <div id="cols">
+      <div class="box"><h2>Flights</h2><table id="list"></table></div>
+      <div class="box"><h2>Movements</h2><div id="mv"></div></div>
+    </div>
+    <div id="foot">Plane Radar mirror · Data: adsb.fi, OGN, hexdb.io · F: full screen · ↑↓: choose · Esc: clear</div>
+  </div>
+</div>
+<script>
+"use strict";
+var $ = function (s) { return document.querySelector(s); };
+var D = null, got = 0, lastOk = 0, fails = 0;          /* the board's data, and when it came */
+var mySel = "";                                        /* picked here (the board's own pick shows otherwise) */
+var trails = {};                                       /* hex -> {pts:[[lat,lon]...], t: last added, seen} */
+var RADAR_R = 230, DR_MAX_S = 15, STALE_S = 15;        /* the board's numbers (main.c) */
+var cv = $("#rc"), cx = cv.getContext("2d"), W = 0, R = 0, K = 1, C = 0;
+
+/* --- the board's maths (geo.c), so both draw the same picture --- */
+var D2R = Math.PI / 180;
+function geoFlat(lat0, lon0, lat, lon) {                /* geo_flat(): nm and degrees true */
+  var e = (lon - lon0) * 60 * Math.cos(lat0 * D2R), n = (lat - lat0) * 60;
+  var b = Math.atan2(e, n) / D2R; if (b < 0) b += 360;
+  return [Math.sqrt(e * e + n * n), b];
+}
+function geoMove(lat, lon, trk, nm) {                   /* geo_move() */
+  var t = trk * D2R;
+  return [lat + nm * Math.cos(t) / 60, lon + nm * Math.sin(t) / (60 * Math.cos(lat * D2R))];
+}
+/* dr_position(): its last report, moved on along its track for as long as the report is old */
+function drPos(a, nowMs) {
+  if (D.fix_age < 0 || a.gnd || a.gs === 0) return [a.lat, a.lon];
+  var secs = (D.fix_age + (nowMs - got)) / 1000 + a.age;
+  if (secs > DR_MAX_S) secs = DR_MAX_S;
+  return geoMove(a.lat, a.lon, a.trk, a.gs * secs / 3600);
+}
+/* altitude_color() */
+var PAL = { red: "#f44336", grey: "#9e9e9e", orange: "#ff9800", yellow: "#ffeb3b", green: "#4caf50", blue: "#2196f3", purple: "#9c27b0" };
+function colour(a) {
+  if (a.sq === "7500" || a.sq === "7600" || a.sq === "7700") return PAL.red;
+  if (a.gnd) return PAL.grey;
+  if (a.src === 1) {
+    if (a.gs < 5) return PAL.grey;
+    if (a.alt < 1500) return PAL.orange; if (a.alt < 3000) return PAL.yellow;
+    if (a.alt < 5000) return PAL.green; if (a.alt < 8000) return PAL.blue; return PAL.purple;
+  }
+  if (a.alt < 2000) return PAL.orange; if (a.alt < 10000) return PAL.yellow;
+  if (a.alt < 20000) return PAL.green; if (a.alt < 30000) return PAL.blue; return PAL.purple;
+}
+function altText(a) {                                   /* traffic_format_altitude() */
+  if (a.gnd) return "GND";
+  if (a.alt > 6000) return "FL" + ("00" + Math.floor((a.alt + 50) / 100)).slice(-3);
+  if (a.alt >= 1000) return Math.floor(a.alt / 1000) + "," + ("00" + (a.alt % 1000)).slice(-3);
+  return String(a.alt);
+}
+function climb(a) { return a.gnd ? 0 : a.vs > 300 ? 1 : a.vs < -300 ? -1 : 0; }
+function distText(d) { return d < 100 ? d.toFixed(1) : d < 1000 ? d.toFixed(0) : "999+"; }
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+
+/* --- size: crisp on any screen (device pixels, not CSS pixels) --- */
+function resize() {
+  var r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  W = Math.round(r.width * dpr); cv.width = W; cv.height = W;
+  C = W / 2; R = W / 2 * (230 / 240); K = R / RADAR_R;  /* the board: r 230 in a 480 square */
+}
+window.addEventListener("resize", resize);
+
+function pt(r, deg) { var a = deg * D2R; return [C + r * Math.sin(a), C - r * Math.cos(a)]; }   /* radar_point() */
+
+/* --- trails: one point every 10 s, 3 minutes, forgotten 60 s after last seen (the board's rules) --- */
+function trailsUpdate(nowMs) {
+  for (var i = 0; i < D.ac.length; i++) {
+    var a = D.ac[i], t = trails[a.hex];
+    if (!t) t = trails[a.hex] = { pts: [], t: 0, seen: 0 };
+    t.seen = nowMs;
+    if (nowMs - t.t >= 10000) { t.pts.push(drPos(a, nowMs)); if (t.pts.length > 18) t.pts.shift(); t.t = nowMs; }
+  }
+  for (var h in trails) if (nowMs - trails[h].seen > 60000) delete trails[h];
+}
+
+/* --- drawing --- */
+function draw() {
+  var now = performance.now();
+  if (!W) resize();
+  var g = cx, k = Math.max(1, Math.sqrt(K));         /* icons and text grow more slowly than the radar: room to spare */
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, W);
+  if (!D) { requestAnimationFrame(draw); return; }
+  var range = D.range, ring = "#1f8f5c";
+  g.lineWidth = 2 * K; g.strokeStyle = ring;
+  for (var i = 1; i <= 3; i++) { g.globalAlpha = i === 3 ? 1 : 0.6; g.beginPath(); g.arc(C, C, R * i / 3, 0, 2 * Math.PI); g.stroke(); }
+  g.globalAlpha = 1;
+  for (var deg = 0; deg < 360; deg += 10) { var p1 = pt(R, deg), p2 = pt(R - (deg % 30 === 0 ? 14 : 6) * K, deg); g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.stroke(); }
+  g.fillStyle = ring; g.font = "700 " + Math.round(24 * K) + "px system-ui,sans-serif"; g.textAlign = "center"; g.textBaseline = "middle";
+  ["N", "E", "S", "W"].forEach(function (d, j) { var p = pt(R - 34 * K, j * 90); g.fillText(d, p[0], p[1]); });
+  g.font = Math.round(20 * k) + "px system-ui,sans-serif"; g.fillStyle = PAL.green; g.textAlign = "left"; g.textBaseline = "alphabetic";
+  for (i = 1; i <= 3; i++) { var nm = range * i / 3, q = pt(R * i / 3, 45); g.fillText(nm < 10 ? nm.toFixed(1) : nm.toFixed(0), q[0] + 4 * K, q[1] - 4 * K); }
+  g.textAlign = "center"; g.fillText(D.centre.code, C, C + 44 * K);
+  g.textAlign = "left"; g.fillStyle = PAL.grey; g.fillText("Data: adsb.fi", 6 * K, W - 8 * K);
+
+  /* the sweep (if it's on on the board): a beam and a fading tail, 4 s a turn */
+  if (D.sweep) {
+    var sd = (Date.now() % 4000) / 4000 * 360;
+    for (i = 12; i >= 0; i--) { var e = pt(R - 2 * K, sd - i * 2.5); g.strokeStyle = "rgba(64,224,138," + (0.55 * (1 - i / 13)).toFixed(3) + ")"; g.lineWidth = 2 * K; g.beginPath(); g.moveTo(C, C); g.lineTo(e[0], e[1]); g.stroke(); }
+  }
+
+  var sel = mySel || D.sel, lat0 = D.centre.lat, lon0 = D.centre.lon;
+  /* trails first, under the aircraft */
+  for (var h in trails) {
+    var t = trails[h], a = byHex(h); if (!a || t.pts.length < 1) continue;
+    var cur = drPos(a, now), all = t.pts.concat([cur]), col = colour(a);
+    for (i = 1; i < all.length; i++) {
+      var A = geoFlat(lat0, lon0, all[i - 1][0], all[i - 1][1]), B = geoFlat(lat0, lon0, all[i][0], all[i][1]);
+      if (A[0] > range || B[0] > range) continue;
+      var pa = pt(A[0] / range * R, A[1]), pb = pt(B[0] / range * R, B[1]);
+      g.strokeStyle = col; g.globalAlpha = 0.12 + 0.5 * i / all.length; g.lineWidth = 2 * k;
+      g.beginPath(); g.moveTo(pa[0], pa[1]); g.lineTo(pb[0], pb[1]); g.stroke();
+    }
+  }
+  g.globalAlpha = 1;
+  /* the aircraft */
+  hits = [];
+  for (i = 0; i < D.ac.length; i++) {
+    var ac = D.ac[i], pos = drPos(ac, now), gb = geoFlat(lat0, lon0, pos[0], pos[1]);
+    var inside = gb[0] <= range, p = pt(inside ? gb[0] / range * R : R, gb[1]), c2 = colour(ac);
+    hits.push([p[0], p[1], ac.hex]);
+    if (!inside) { g.fillStyle = PAL.red; g.beginPath(); g.arc(p[0], p[1], 5 * k, 0, 2 * Math.PI); g.fill(); continue; }
+    if (ac.hex === sel) {                                /* the halo (lesson 19) */
+      g.fillStyle = c2; g.globalAlpha = 0.2; g.beginPath(); g.arc(p[0], p[1], 15 * k, 0, 2 * Math.PI); g.fill();
+      g.globalAlpha = 0.3; g.beginPath(); g.arc(p[0], p[1], 11 * k, 0, 2 * Math.PI); g.fill(); g.globalAlpha = 1;
+    }
+    icon(g, p[0], p[1], ac.trk, ac.cat, c2, (ac.hex === sel ? 4 : 3) * k, k);
+    var flip = p[0] > W - 150 * k;
+    g.fillStyle = c2; g.font = Math.round(20 * k) + "px system-ui,sans-serif"; g.textBaseline = "middle"; g.textAlign = flip ? "right" : "left";
+    g.fillText(ac.cs, p[0] + (flip ? -17 : 17) * k, p[1]);
+  }
+  /* the runways, on top (lesson 18), in the board's units: x0.9 */
+  var rw = D.centre.rwy, s = 0.9 * K;
+  if (rw.length) {
+    [["rgba(0,0,0,.7)", 7], ["#cfd8dc", 4]].forEach(function (pass) {
+      g.strokeStyle = pass[0]; g.lineWidth = pass[1] * K; g.lineCap = "round";
+      rw.forEach(function (r) { g.beginPath(); g.moveTo(C + r[0] * s, C + r[1] * s); g.lineTo(C + r[2] * s, C + r[3] * s); g.stroke(); });
+    });
+  } else { g.strokeStyle = PAL.green; g.lineWidth = 2 * K; g.beginPath(); g.moveTo(C - 8 * K, C); g.lineTo(C + 8 * K, C); g.moveTo(C, C - 8 * K); g.lineTo(C, C + 8 * K); g.stroke(); }
+  g.lineCap = "butt";
+  requestAnimationFrame(draw);
+}
+function icon(g, x, y, trk, cat, col, lw, k) {         /* icon_points() */
+  var t = trk * D2R, fx = Math.sin(t), fy = -Math.cos(t), P = [];
+  if (cat === 1) {                                      /* a glider: long wings, a fuselage */
+    [[0, -12], [0, 12], [0, 0], [6, 0], [-10, 0]].forEach(function (q) { P.push([x + (q[0] * fx - q[1] * fy) * k, y + (q[0] * fy + q[1] * fx) * k]); });
+  } else {
+    [[trk, 11], [trk + 145, 9], [trk - 145, 9], [trk, 11]].forEach(function (q) { var r = q[0] * D2R; P.push([x + q[1] * Math.sin(r) * k, y - q[1] * Math.cos(r) * k]); });
+  }
+  g.strokeStyle = col; g.lineWidth = lw; g.lineJoin = "round"; g.lineCap = "round";
+  g.beginPath(); g.moveTo(P[0][0], P[0][1]); for (var i = 1; i < P.length; i++) g.lineTo(P[i][0], P[i][1]); g.stroke();
+}
+var hits = [];
+function byHex(h) { if (!D) return null; for (var i = 0; i < D.ac.length; i++) if (D.ac[i].hex === h) return D.ac[i]; return null; }
+
+/* --- the panel: clock, details, flights, movements --- */
+function panel() {
+  if (!D) return;
+  var since = (performance.now() - got) / 1000;
+  if (D.now) {
+    var u = new Date((D.now + since) * 1000), l = new Date(u.getTime() + D.utc_off * 60000);
+    var hh = l.getUTCHours(), mm = pad(l.getUTCMinutes()), ss = pad(l.getUTCSeconds());
+    $("#local").textContent = D.h12 ? pad(hh % 12 || 12) + ":" + mm + " " + (hh < 12 ? "AM" : "PM") : pad(hh) + ":" + mm + ":" + ss;
+    $("#zulu").textContent = pad(u.getUTCHours()) + ":" + pad(u.getUTCMinutes()) + "Z";
+    $("#date").textContent = l.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric", timeZone: "UTC" }) + "   " + D.zone + "   ·   " + D.centre.name;
+  } else { $("#local").textContent = "--:--:--"; $("#zulu").textContent = "--:--Z"; $("#date").textContent = "Waiting for network time · " + D.centre.name; }
+  var age = Math.round((D.fix_age + (performance.now() - got)) / 1000), inR = 0;
+  var dists = D.ac.map(function (a) { var d = geoFlat(D.centre.lat, D.centre.lon, a.lat, a.lon)[0]; if (d <= D.range) inR++; return d; });
+  $("#stat").innerHTML = D.fix_age < 0 ? D.ac.length + " ac &nbsp;DEMO" : age > STALE_S ? '<span style="color:#f44336">STALE ' + age + "s</span>" : "<b>" + inR + "/" + D.ac.length + "</b> &nbsp;" + age + "s &nbsp;·&nbsp; " + D.range + " nm &nbsp;·&nbsp; " + ["ADS-B", "OGN", "Both"][D.source];
+  /* the banner: can't reach the board, or what the board's banner says */
+  var b = $("#ban"), lost = (performance.now() - lastOk) / 1000;
+  if (lost > 5) { b.textContent = "Can't reach the radar for " + Math.round(lost) + " s: retrying"; b.style.background = "#9a1b1b"; b.style.display = "block"; }
+  else if (D.banner) { b.textContent = D.banner; b.style.background = D.banner_warn ? "#7a4a00" : "#9a1b1b"; b.style.display = "block"; }
+  else b.style.display = "none";
+  /* details of the selected aircraft */
+  var sel = mySel || D.sel, a = byHex(sel), det = $("#det");
+  if (a) {
+    var gb = geoFlat(D.centre.lat, D.centre.lon, a.lat, a.lon), c = climb(a);
+    det.innerHTML = '<div class="cs" style="color:' + colour(a) + '">' + esc(a.cs || a.hex) + '</div><div>' + esc(a.blk ? "Blocked" : a.reg) + " " + esc(a.desc || a.type) + "</div>" +
+      "<div>" + altText(a) + (c > 0 ? ' <span class="up">▲</span>' : c < 0 ? ' <span class="dn">▼</span>' : "") + " &nbsp;" + a.gs + " kt &nbsp;" + a.trk + "°" + (a.vs ? " &nbsp;" + (a.vs > 0 ? "+" : "") + a.vs + " fpm" : "") + "</div>" +
+      '<div class="lb">' + (a.from ? esc(a.from) + " → " + esc(a.to) : "") + '</div><div class="g">' + distText(gb[0]) + " nm, " + Math.round(gb[1]) + "° from " + esc(D.centre.code) + (mySel ? "" : " · selected on the radar") + "</div>";
+    det.style.display = "block";
+  } else det.style.display = "none";
+  /* flights (the board's list) */
+  var rows = "", max = 30;
+  for (var i = 0; i < D.ac.length && i < max; i++) {
+    var f = D.ac[i], cl = climb(f);
+    rows += '<tr class="row' + (f.hex === sel ? " sel" : "") + '" data-hex="' + esc(f.hex) + '"><td>' + esc(f.cs) + '</td><td class="r' + (f.gnd ? " gr" : "") + '">' + altText(f) +
+      '</td><td class="' + (cl > 0 ? "up" : "dn") + '">' + (cl > 0 ? "▲" : cl < 0 ? "▼" : "") + '</td><td class="r gr">' + distText(dists[i]) + "</td></tr>";
+  }
+  $("#list").innerHTML = rows || '<tr><td class="gr">No aircraft</td></tr>';
+  /* movements (the board's Movements tab) */
+  var m = "";
+  if (D.fix_age < 0) m = '<div class="gr">Live data only</div>';
+  else if (!D.mv_ready) m = '<div class="gr">Waiting for the network clock</div>';
+  else {
+    m += '<div class="lb">' + (D.watched !== D.centre.code ? "At " + esc(D.watched) + " (radar: " + esc(D.centre.code) + ")" + (D.linked ? "" : ", held") : "At " + esc(D.watched)) + "</div><h3>Arriving</h3><table>";
+    if (!D.arr.length) m += '<tr><td class="gr">none right now</td></tr>';
+    D.arr.forEach(function (r) { m += '<tr class="row' + (r.hex === sel ? " sel" : "") + '" data-hex="' + esc(r.hex) + '"><td' + (byHex(r.hex) ? "" : ' class="gr"') + ">" + esc(r.cs) + '</td><td class="' + (r.likely ? "am" : "lb") + '">' + (r.likely ? "Likely" : "from " + esc(r.from)) + '</td><td class="r gr">' + (r.eta < 0 ? "-" : r.eta < 1 ? "now" : r.eta + " min") + "</td></tr>"; });
+    m += "</table><h3>Departing</h3><table>";
+    if (!D.dep.length) m += '<tr><td class="gr">none right now</td></tr>';
+    D.dep.forEach(function (r) { m += '<tr class="row' + (r.hex === sel ? " sel" : "") + '" data-hex="' + esc(r.hex) + '"><td' + (byHex(r.hex) ? "" : ' class="gr"') + ">" + esc(r.cs) + '</td><td class="cy">' + (r.to ? "to " + esc(r.to) : "") + '</td><td class="r gr">' + r.dist.toFixed(0) + " nm</td></tr>"; });
+    m += "</table><h3>Movements</h3>";
+    if (!D.log.length) m += '<div class="gr">none yet</div>';
+    D.log.forEach(function (e) {
+      var z = new Date(e.t * 1000), l = new Date((e.t + D.utc_off * 60) * 1000), other = e.field && e.field !== D.watched;
+      m += '<div class="' + (e.arr ? "gn" : "cy") + '">' + pad(z.getUTCHours()) + ":" + pad(z.getUTCMinutes()) + "Z " + pad(l.getUTCHours()) + ":" + pad(l.getUTCMinutes()) + " " + (e.arr ? "ARR" : "DEP") + (e.inf ? "~" : "") + " " + esc(e.cs) +
+        '</div><div class="gr">&nbsp; ' + esc(e.tail) + " " + esc(e.type) + (e.other ? (e.arr ? " from " : " to ") + esc(e.other) : "") + (other ? " at " + esc(e.field) : "") + "</div>";
+    });
+  }
+  $("#mv").innerHTML = m;
+}
+
+/* --- asking the board, once a second --- */
+function poll() {
+  var done = false, x = new XMLHttpRequest();
+  x.open("GET", "/data.json", true); x.timeout = 4000;
+  x.onload = function () {
+    done = true;
+    if (x.status === 200) {
+      try { var d = JSON.parse(x.responseText); if (d && d.v === 1) { D = d; got = performance.now(); lastOk = got; fails = 0; trailsUpdate(got); if (!W) resize(); panel(); } } catch (e) { fails++; }
+    } else fails++;
+    setTimeout(poll, 1000);
+  };
+  x.onerror = x.ontimeout = function () { if (done) return; done = true; fails++; setTimeout(poll, fails > 3 ? 3000 : 1000); };
+  x.send();
+}
+
+/* --- choosing an aircraft: tap it, its row, or Up/Down on a remote --- */
+cv.addEventListener("click", function (ev) {
+  var r = cv.getBoundingClientRect(), dpr = W / r.width, x = (ev.clientX - r.left) * dpr, y = (ev.clientY - r.top) * dpr, best = "", bd = 30 * Math.max(1, K);
+  hits.forEach(function (h) { var d = Math.hypot(h[0] - x, h[1] - y); if (d < bd) { bd = d; best = h[2]; } });
+  mySel = best === mySel ? "" : best; panel();
+});
+document.addEventListener("click", function (ev) {
+  var tr = ev.target.closest ? ev.target.closest("tr.row") : null;
+  if (tr && byHex(tr.getAttribute("data-hex"))) { var h = tr.getAttribute("data-hex"); mySel = mySel === h ? "" : h; panel(); }
+});
+document.addEventListener("keydown", function (ev) {
+  if (!D) return;
+  var list = D.ac.map(function (a) { return a.hex; }), i = list.indexOf(mySel || D.sel);
+  if (ev.key === "ArrowDown") { mySel = list[(i + 1) % list.length] || ""; panel(); ev.preventDefault(); }
+  else if (ev.key === "ArrowUp") { mySel = list[(i - 1 + list.length) % list.length] || ""; panel(); ev.preventDefault(); }
+  else if (ev.key === "Escape") { mySel = ""; panel(); }
+  else if (ev.key === "f" || ev.key === "F") { var el = document.documentElement; if (!document.fullscreenElement && el.requestFullscreen) el.requestFullscreen(); else if (document.exitFullscreen) document.exitFullscreen(); }
+});
+/* keep a laptop or tablet screen awake while it shows the radar (where the browser allows it) */
+function wake() { try { if (navigator.wakeLock) navigator.wakeLock.request("screen").catch(function () {}); } catch (e) {} }
+document.addEventListener("visibilitychange", function () { if (!document.hidden) wake(); });
+wake();
+setInterval(panel, 1000);
+poll();
+requestAnimationFrame(draw);
+</script>
+</body></html>

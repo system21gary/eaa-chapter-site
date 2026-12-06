@@ -100,6 +100,7 @@ static esp_err_t page_get(httpd_req_t *req)
     OUT("select,input:not([type=checkbox]){width:100%%}button{margin-top:1.4rem;width:100%%;font-size:1.15rem;padding:.8rem;border:0;border-radius:.6rem;background:#40e08a;color:#04140b;font-weight:800}");
     OUT(".m{background:#14361f;padding:.6rem;border-radius:.5rem}.n{opacity:.7;font-size:.9rem}</style></head><body><h1>&#9992; Plane Radar</h1>");
     if (msg[0]) OUT("<p class=m>%s</p>", msg);
+    OUT("<p><a href=/mirror style='color:#40e08a;font-weight:700'>&#128250; Open the radar mirror</a> <span class=n>(for a TV, tablet or laptop)</span></p>");   /* ticket 21 */
     OUT("<form method=post action=/save><h2>Where</h2>");
     if (W.sites) {                                             /* site profile: centre and clock together */
         OUT("<label>Site (sets the centre and the clock together)</label><select name=site><option value=0>Keep as below</option>");
