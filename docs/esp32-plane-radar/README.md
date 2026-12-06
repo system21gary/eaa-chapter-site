@@ -26,6 +26,8 @@ open it in any browser, no internet or install needed.
 | 17 Gliders on the radar: an OGN socket task, a C APRS parser (fuzzed), the Devices Database and privacy rules, ADS-B/OGN/Both, glider icons, 5 and 15 nm | GJA-1024 | [lesson-17-gliders.html](lesson-17-gliders.html) |
 | 18 Any airport, remembered: a table generated from OurAirports (7,550 airports with runway diagrams, flash budget), saved in NVS, Movements held at one airport, runways at the radar centre, tap an arriving flight | GJA-1025 | [lesson-18-airports.html](lesson-18-airports.html) |
 | 19 Set it up from a phone: a captive portal (SoftAP, a DNS that always answers, QR code), Wi-Fi saved in NVS, a LAN-only settings page (site profiles, HOME, night hours), planeradar.local | GJA-1026 | [lesson-19-setup-portal.html](lesson-19-setup-portal.html) |
+| 20 Production resilience: the task watchdog restarts a frozen board, per-task patience for network tasks (health.c), restart reasons in RTC memory, a banner when data stops, night dim or screen off per site, OTA updates from the settings page with rollback (two 4 MB slots), a deliberate bad build | GJA-1027 | [lesson-20-resilience.html](lesson-20-resilience.html) |
+| 21 The web mirror: the board publishes its picture as JSON once a second (mirror_json.c, fuzzed), /data.json on the LAN, and a mirror page built into the firmware (EMBED_TXTFILES) that redraws radar, list and Movements with the board's own maths at any size, from phone to TV; Stage 3 (Gary's requests): a halo twice the icon, the airline (adsbdb.com), a second route source, a full page per aircraft, route-lookup counters | GJA-1028 | [lesson-21-web-mirror.html](lesson-21-web-mirror.html) |
 
 ## Firmware projects
 
