@@ -76,3 +76,6 @@ CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
 # after 10 s; it watches the screen, both CPUs and the uptime task.
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
 CONFIG_ESP_TASK_WDT_PANIC=y
+# Lesson 20 stage 3: a new version starts "on trial"; if it restarts before
+# the radar keeps it, the bootloader goes back to the previous one.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y

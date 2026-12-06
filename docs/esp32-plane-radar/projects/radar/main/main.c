@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 20 (GJA-1027), stage 2: at night, dim or screen off, set per site.
+ * ESP32 Plane Radar · Ticket 20 (GJA-1027), stage 3: updates over Wi-Fi, and going back if one fails.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -22,6 +22,8 @@
 #include "driver/i2c.h"
 #include "esp_core_dump.h"
 #include "esp_task_wdt.h"
+#include "esp_ota_ops.h"
+#include "esp_app_desc.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -1443,6 +1445,68 @@ static void memory_task(void *arg)
  * a plain name, so the crash report points straight at it.                     */
 static int *volatile crash_ptr = NULL;     /* volatile: the compiler can't "fix" it */
 
+/* --- Updates over Wi-Fi: the trial (ticket 20) -------------------------------------
+ * After an update the bootloader starts the new version "on trial"
+ * (PENDING_VERIFY). It has 3 minutes to prove itself: reach Wi-Fi and run
+ * a full minute with the screen and network tasks healthy (any watchdog
+ * or crash restarts it). Then we tell the bootloader to keep it. If it
+ * restarts before that, or can't get there in 3 minutes, the bootloader
+ * goes back to the version before, by itself. A version flashed by USB
+ * is never on trial.
+ * OTA_TEST_BAD 1 makes a deliberately broken build, to watch that happen:
+ * it crashes 20 s after starting, every time. Build it, install it from
+ * the page, watch it go back. Then set it to 0 again!                    */
+#define OTA_TEST_BAD 0
+#define TRIAL_OK_S   60
+#define TRIAL_MAX_S  180
+static bool on_trial;
+static char update_note[96];                   /* Settings: "Update to ... rolled back" */
+static lv_obj_t *version_label;
+
+static void ota_boot_check(void)
+{
+    const esp_partition_t *run = esp_ota_get_running_partition();
+    esp_ota_img_states_t state;
+    if (esp_ota_get_state_partition(run, &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY) {
+        on_trial = true;
+        ESP_LOGW(TAG, "New version %s on trial: Wi-Fi and %d s healthy to keep it", esp_app_get_description()->version, TRIAL_OK_S);
+    }
+    const esp_partition_t *bad = esp_ota_get_last_invalid_partition();   /* an update that failed */
+    esp_app_desc_t d;
+    if (bad && esp_ota_get_partition_description(bad, &d) == ESP_OK) {
+        snprintf(update_note, sizeof(update_note), "Update to %.32s failed to start: rolled back", d.version);
+        ESP_LOGW(TAG, "%s", update_note);
+    }
+}
+
+static void ota_trial_cb(lv_timer_t *t)          /* LVGL timer, once a second, while on trial */
+{
+    int64_t up_s = esp_timer_get_time() / 1000000;
+    bool online = net_events && (xEventGroupGetBits(net_events) & NET_ONLINE);
+    static int64_t online_since;
+    if (!online) online_since = 0;
+    else if (online_since == 0) online_since = up_s;
+    if (online_since && up_s - online_since >= TRIAL_OK_S) {
+        esp_ota_mark_app_valid_cancel_rollback();  /* the bootloader keeps it from now on */
+        on_trial = false;
+        ESP_LOGI(TAG, "New version %s passed its trial: kept", esp_app_get_description()->version);
+        lv_label_set_text_fmt(version_label, "Version %s", esp_app_get_description()->version);
+        lv_timer_del(t);
+    } else if (up_s >= TRIAL_MAX_S) {
+        ESP_LOGE(TAG, "New version failed its trial (no Wi-Fi in %d s): going back", TRIAL_MAX_S);
+        esp_ota_mark_app_invalid_rollback_and_reboot();   /* restarts into the old one */
+    }
+}
+
+#if OTA_TEST_BAD
+static void bad_build_task(void *arg)
+{
+    ESP_LOGE(TAG, "OTA_TEST_BAD: this build crashes in 20 s, on purpose");
+    vTaskDelay(pdMS_TO_TICKS(20000));
+    *crash_ptr = 42;                             /* as Debug > Crash: a NULL write */
+}
+#endif
+
 static void crasher_task(void *arg)
 {
     ESP_LOGW(TAG, "Crashing on purpose in 1 s: writing to a NULL pointer");
@@ -2773,6 +2837,9 @@ static void build_ui(void)
     lv_obj_set_width(ogn_info_label, LV_PCT(100));                  /* long: wraps */
     night_label  = text(settings_panel, "Night mode on", FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
     lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
+    version_label = text(settings_panel, "", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));   /* ticket 20 */
+    lv_label_set_text_fmt(version_label, on_trial ? "Version %s (new: on trial)" : "Version %s", esp_app_get_description()->version);
+    if (update_note[0]) text(settings_panel, update_note, FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
     crash_label  = text(settings_panel, last_crash, FONT_PANE, lv_palette_main(LV_PALETTE_RED));
     lv_obj_add_flag(crash_label, LV_OBJ_FLAG_CLICKABLE);    /* tap to clear */
     lv_obj_add_event_cb(crash_label, crash_label_tapped_cb, LV_EVENT_CLICKED, NULL);
@@ -2794,6 +2861,7 @@ static void build_ui(void)
     build_debug_panel();                             /* hidden until Settings > Debug */
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
     lv_timer_create(screen_wdt_cb, 1000, NULL);      /* ticket 20: the screen task is alive */
+    if (on_trial) lv_timer_create(ota_trial_cb, 1000, NULL);   /* stage 3: keep it, or go back */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
     lv_timer_create(adsb_timer_cb, 200, NULL);       /* live traffic: check 5x a second */
     lv_timer_create(motion_timer_cb, MOTION_TICK_MS, NULL);   /* gliding: 3 blips every 100 ms */
@@ -2928,6 +2996,7 @@ void app_main(void)
         ESP_LOGD(TAG, "%-8s %5.1f nm bearing %03u", traffic[i].callsign, traffic[i].dist_nm, traffic[i].bearing_deg);
     }
     crash_report_check();                            /* any crash since last time? */
+    ota_boot_check();                                /* ticket 20: new version on trial? one rolled back? */
     const char *why = health_last_restart();         /* ticket 20: a watchdog? say so */
     if (why[0]) snprintf(last_crash, sizeof(last_crash), "Last restart: %s", why);
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
@@ -2972,6 +3041,9 @@ void app_main(void)
     ESP_LOGI(TAG, "Radar layout shown, range %u nm, brightness %u%%", RANGES_NM[range_idx], brightness);
 
     wifi_start();      /* after the screen exists, so we can show progress */
+#if OTA_TEST_BAD
+    xTaskCreate(bad_build_task, "badbuild", 2048, NULL, 5, NULL);   /* ticket 20: the rollback test */
+#endif
     adsb_watch(watched);                                          /* ticket 15: arrivals/departures here */
     ogn_watch(centre);                                            /* ticket 18: gliders around the radar */
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */

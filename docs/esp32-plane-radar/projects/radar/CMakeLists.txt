@@ -12,6 +12,10 @@ if(EXISTS "${CMAKE_CURRENT_LIST_DIR}/sdkconfig.secrets")
     list(APPEND SDKCONFIG_DEFAULTS "sdkconfig.secrets")
 endif()
 
+# Lesson 20: the radar's version, shown in Settings and on the settings page.
+# Raise it for every update you install over Wi-Fi, so you can tell them apart.
+set(PROJECT_VER "20.3")
+
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 add_compile_options("-Wno-attributes")
 project(lvgl_porting)

@@ -14,6 +14,8 @@
 #include "esp_http_server.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_app_desc.h"
+#include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
 #include "portal.h"
@@ -134,6 +136,28 @@ static esp_err_t page_get(httpd_req_t *req)
     OUT("<h2>Wi-Fi</h2><p class=n>Now on <b>%s</b>. To change it, give the new one; the radar restarts and joins it.</p>", esc);
     OUT("<form method=post action=/wifi><label>New Wi-Fi name</label><input name=ssid maxlength=32 autocapitalize=none>");
     OUT("<label>Its password</label><input name=pass type=password maxlength=63 autocapitalize=none><button>Change Wi-Fi and restart</button></form>");
+    /* Ticket 20: updates over Wi-Fi */
+    const esp_app_desc_t *me = esp_app_get_description();
+    char ver[40];
+    html_escape(me->version, ver, sizeof(ver));
+    OUT("<h2>Update</h2><p class=n>Running <b>%s</b>, built %s %s.</p>", ver, me->date, me->time);
+    const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
+    esp_app_desc_t bd;
+    if (bad && esp_ota_get_partition_description(bad, &bd) == ESP_OK) {
+        html_escape(bd.version, ver, sizeof(ver));
+        OUT("<p class=m style='background:#4a2a08'>The update to <b>%s</b> didn't start properly, so the radar went back to this version.</p>", ver);
+    }
+    if (!esp_ota_get_next_update_partition(NULL)) {
+        OUT("<p class=n>No update slot: flash the Lesson 20 partition table by USB once.</p>");
+    } else {
+        OUT("<label>Firmware file (build\\lvgl_porting.bin)</label><input type=file id=fw accept=.bin>");
+        OUT("<button type=button onclick=up()>Install update</button><p id=us class=n></p>");
+        OUT("<script>function up(){var f=document.getElementById('fw').files[0],s=document.getElementById('us');"
+            "if(!f){s.textContent='Choose the .bin file first.';return}var x=new XMLHttpRequest();x.open('POST','/update');"
+            "x.upload.onprogress=function(e){s.textContent='Sending: '+Math.round(e.loaded*100/e.total)+'%%'};");
+        OUT("x.onload=function(){s.textContent=x.responseText};x.onerror=function(){s.textContent='Lost the connection: try again.'};"
+            "s.textContent='Sending...';x.send(f)}</script>");
+    }
     OUT("<p class=n>Home network only. Data: adsb.fi, OGN, hexdb.io, OurAirports.</p></body></html>");
     return httpd_resp_send_chunk(req, NULL, 0);
 }
@@ -250,6 +274,67 @@ static esp_err_t wifi_post(httpd_req_t *req)
     return ESP_OK;
 }
 
+/* --- Ticket 20: an update, sent from the page -----------------------------------
+ * The browser sends the .bin file as the request body. We write it into the
+ * slot we're NOT running from, piece by piece (4 KB at a time: the whole file
+ * never needs to fit in memory). esp_ota_end() checks it's a complete,
+ * uncorrupted ESP32 image; we also check it's a Plane Radar build. Only
+ * then is it made the one to boot next. If it then fails to start, the
+ * bootloader goes back to this one by itself (see main.c: the trial).  */
+static esp_err_t update_fail(httpd_req_t *req, esp_ota_handle_t ota, const char *why)
+{
+    if (ota) esp_ota_abort(ota);
+    ESP_LOGW(TAG, "Update refused: %s", why);
+    httpd_resp_set_status(req, "400 Bad Request");
+    return httpd_resp_sendstr(req, why);
+}
+
+static esp_err_t update_post(httpd_req_t *req)
+{
+    if (!from_lan(req)) return refuse(req);
+    const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
+    if (!next) return update_fail(req, 0, "No update slot: flash the Lesson 20 partition table by USB once.");
+    if (req->content_len < 64 * 1024 || req->content_len > next->size)
+        return update_fail(req, 0, "Not installed: that file is the wrong size for a radar firmware (build\\lvgl_porting.bin).");
+    char *buf = heap_caps_malloc(4096, MALLOC_CAP_SPIRAM);
+    if (!buf) return update_fail(req, 0, "Not installed: out of memory.");
+    esp_ota_handle_t ota = 0;
+    ESP_LOGI(TAG, "Update: %u bytes into %s", (unsigned)req->content_len, next->label);
+    esp_err_t err = esp_ota_begin(next, req->content_len, &ota);   /* erases just enough of the slot */
+    size_t got = 0;
+    int timeouts = 0;
+    while (err == ESP_OK && got < req->content_len) {
+        size_t want = req->content_len - got < 4096 ? req->content_len - got : 4096;
+        int r = httpd_req_recv(req, buf, want);
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 6) continue;   /* slow Wi-Fi: up to 30 s of silence */
+        if (r <= 0) { err = ESP_FAIL; break; }
+        timeouts = 0;                                            /* data came: count from zero again */
+        if (got == 0 && (uint8_t)buf[0] != 0xE9) {               /* every ESP32 image starts with 0xE9 */
+            free(buf);
+            return update_fail(req, ota, "Not installed: that isn't an ESP32 firmware file.");
+        }
+        err = esp_ota_write(ota, buf, r);
+        got += r;
+    }
+    free(buf);
+    if (err != ESP_OK) return update_fail(req, ota, "Not installed: the upload was cut short. Try again.");
+    err = esp_ota_end(ota);                                     /* checks the whole image */
+    if (err != ESP_OK) return update_fail(req, 0, "Not installed: the file is damaged or incomplete.");
+    esp_app_desc_t d;
+    if (esp_ota_get_partition_description(next, &d) != ESP_OK ||
+        strcmp(d.project_name, esp_app_get_description()->project_name) != 0)
+        return update_fail(req, 0, "Not installed: that's firmware for something else, not the Plane Radar.");
+    if (esp_ota_set_boot_partition(next) != ESP_OK) return update_fail(req, 0, "Not installed: couldn't select it.");
+    ESP_LOGI(TAG, "Update to %s installed: restarting", d.version);
+    char msg[160];
+    snprintf(msg, sizeof(msg), "Installed %.32s. The radar restarts now; it keeps the new version once it has run for a minute.", d.version);
+    httpd_resp_sendstr(req, msg);
+    static esp_timer_handle_t t;                               /* let the answer reach the browser */
+    const esp_timer_create_args_t args = { .callback = restart_cb, .name = "restart" };
+    if (esp_timer_create(&args, &t) == ESP_OK) esp_timer_start_once(t, 2000000);
+    return ESP_OK;
+}
+
 void webconfig_start(const webconfig_t *cfg)
 {
     static httpd_handle_t server;
@@ -265,6 +350,7 @@ void webconfig_start(const webconfig_t *cfg)
         { .uri = "/", .method = HTTP_GET, .handler = page_get },
         { .uri = "/save", .method = HTTP_POST, .handler = save_post },
         { .uri = "/wifi", .method = HTTP_POST, .handler = wifi_post },
+        { .uri = "/update", .method = HTTP_POST, .handler = update_post },   /* ticket 20 */
     };
     for (size_t i = 0; i < sizeof(u) / sizeof(u[0]); i++) httpd_register_uri_handler(server, &u[i]);
     esp_netif_ip_info_t me;
