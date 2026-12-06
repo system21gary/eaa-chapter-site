@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · movements.c. Ticket 15 (GJA-1022).
+ * ESP32 Plane Radar · movements.c. Tickets 15, 18 and 21 (GJA-1022, GJA-1025, GJA-1028).
  */
 #include "movements.h"
 
@@ -39,6 +39,7 @@ typedef struct {
     time_t     departed;         /* when it departed (newest first)      */
     uint16_t   gs_kt;
     time_t     seen;
+    time_t     polled;           /* ticket 21: the poll that last updated it */
 } track_t;
 
 static mv_field_t field;
@@ -72,8 +73,23 @@ static float angle_between(float a, float b)
     return d > 180.0f ? 360.0f - d : d;
 }
 
+/* Ticket 21: never the same event twice. The same flight, the same kind of
+ * event, at the same field, within 10 minutes, with nothing in between, is
+ * the same event (a landing in between is a real circuit: that counts).  */
+#define SAME_EVENT_S 600
+static bool already_logged(const track_t *t, bool arrival, time_t when)
+{
+    for (size_t i = 0; i < log_n; i++) {
+        const mv_event_t *e = &log_[i];
+        if (strcmp(e->callsign, t->callsign) != 0 || strcmp(e->field, field.icao) != 0) continue;
+        return e->arrival == arrival && (when > e->when ? when - e->when : e->when - when) < SAME_EVENT_S;
+    }                                       /* the newest event for this flight decides */
+    return false;
+}
+
 static void log_event(const track_t *t, bool arrival, bool inferred, time_t when)
 {
+    if (already_logged(t, arrival, when)) return;
     memmove(&log_[1], &log_[0], (MV_LOG_MAX - 1) * sizeof(mv_event_t));   /* newest first */
     mv_event_t *e = &log_[0];
     memset(e, 0, sizeof(*e));
@@ -95,16 +111,26 @@ void mv_reset(const mv_field_t *f)
     if (tracks) memset(tracks, 0, MV_TRACK_MAX * sizeof(track_t));   /* the log is kept (ticket 18) */
 }
 
-static track_t *find(const char *hex, bool create, time_t now)
+/* Ticket 21: when the table is full, the longest unseen goes, but never one
+ * updated in this same poll ('poll'): throwing those out made aircraft
+ * "new" again every poll in busy airspace (KLGA), and a departure was
+ * logged again each time. If every slot was used this poll, the newcomer
+ * may take the place of the farthest aircraft that is doing nothing (no
+ * arrival or departure going on), if that one is farther away than it is
+ * ('dist'): the closer an aircraft is to the field, the more it matters. */
+static track_t *find(const char *hex, bool create, time_t now, time_t poll, float dist)
 {
-    track_t *free_slot = NULL, *oldest = &tracks[0];
+    track_t *free_slot = NULL, *oldest = NULL, *farthest = NULL;
     for (int i = 0; i < MV_TRACK_MAX; i++) {
-        if (tracks[i].hex[0] && strcmp(tracks[i].hex, hex) == 0) return &tracks[i];
-        if (!tracks[i].hex[0] && !free_slot) free_slot = &tracks[i];
-        if (tracks[i].seen < oldest->seen) oldest = &tracks[i];
+        track_t *t = &tracks[i];
+        if (t->hex[0] && strcmp(t->hex, hex) == 0) return t;
+        if (!t->hex[0]) { if (!free_slot) free_slot = t; continue; }
+        if (t->polled != poll) { if (!oldest || t->seen < oldest->seen) oldest = t; }
+        else if (t->state == MV_NONE && t->dist_nm > dist && (!farthest || t->dist_nm > farthest->dist_nm)) farthest = t;
     }
     if (!create) return NULL;
-    track_t *t = free_slot ? free_slot : oldest;      /* full: the longest unseen goes */
+    track_t *t = free_slot ? free_slot : oldest ? oldest : farthest;   /* full: the longest unseen goes */
+    if (t == NULL) return NULL;                        /* all busy and closer: wait for next time */
     memset(t, 0, sizeof(*t));
     copy(t->hex, sizeof(t->hex), hex);
     t->seen = now;
@@ -114,15 +140,30 @@ static track_t *find(const char *hex, bool create, time_t now)
 void mv_update(const mv_input_t *ac, size_t n, time_t now)
 {
     if (tracks == NULL) return;                                   /* no memory: no movements */
+    /* Ticket 21: first mark everyone in this poll, so no aircraft in it can be
+     * thrown out to make room for another one in it, wherever it is in the list. */
+    for (size_t i = 0; i < n; i++) {
+        track_t *t = ac[i].hex ? find(ac[i].hex, false, now, now, 0) : NULL;
+        if (t) t->polled = now;
+    }
     for (size_t i = 0; i < n; i++) {
         const mv_input_t *a = &ac[i];
         if (!a->hex || !a->hex[0]) continue;
         time_t fix = now - (time_t)lroundf(a->pos_age_s);       /* when this position was new */
-        bool is_new = find(a->hex, false, now) == NULL;
-        track_t *t = find(a->hex, true, fix);
-        if (!is_new && fix <= t->seen) continue;                  /* the same old position again */
         float dist, brg;
         flat(a->lat, a->lon, &dist, &brg);
+        bool route_here_to   = a->route_to && strcmp(a->route_to, field.icao) == 0;
+        bool route_here_from = a->route_from && strcmp(a->route_from, field.icao) == 0;
+        bool is_new = find(a->hex, false, now, now, dist) == NULL;
+        /* Ticket 21: only start following aircraft that could arrive or depart
+         * here: within 20 nm, or with a route to or from this field. An
+         * overflight 40 nm away at FL350 never could; in busy airspace those
+         * filled the table. (One already followed is always updated.)       */
+        if (is_new && dist > LIKELY_GONE_NM && !route_here_to && !route_here_from) continue;
+        track_t *t = find(a->hex, true, fix, now, dist);
+        if (t == NULL) continue;                                  /* table full this poll: next time */
+        t->polled = now;                                          /* in this poll: not to be thrown out */
+        if (!is_new && fix <= t->seen) continue;                  /* the same old position again */
         int agl = a->on_ground ? 0 : a->alt_ft - field.elev_ft;
         bool descending = !a->on_ground && (a->vrate_fpm < -CLIMB_FPM || (!is_new && t->agl_ft - agl >= 100));
         bool climbing   = !a->on_ground && (a->vrate_fpm > CLIMB_FPM || (!is_new && agl - t->agl_ft >= 100));
@@ -134,8 +175,6 @@ void mv_update(const mv_input_t *ac, size_t n, time_t now)
         copy(t->type, sizeof(t->type), a->type);
         copy(t->from, sizeof(t->from), a->route_from);
         copy(t->to, sizeof(t->to), a->route_to);
-        bool route_here_to   = a->route_to && strcmp(a->route_to, field.icao) == 0;
-        bool route_here_from = a->route_from && strcmp(a->route_from, field.icao) == 0;
 
         /* Departures ---------------------------------------------------- */
         if (is_new && !a->on_ground && agl < DEP_FIRST_AGL && dist <= DEP_FIRST_NM && route_here_from) {

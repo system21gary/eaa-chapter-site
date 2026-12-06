@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /*
- * ESP32 Plane Radar · movements prototype (ticket 15, GJA-1022).
+ * ESP32 Plane Radar · movements prototype (tickets 15, 18 and 21: GJA-1022, GJA-1025, GJA-1028).
  *
  * ADS-B has no "landed" or "took off" messages, so we infer them. This
  * replays saved adsb.fi polls through the SAME state machine as the board's
@@ -25,34 +25,58 @@ import { callsignOk, parseRoute, fits } from './routes.mjs';
 export const EGBB = { icao: 'EGBB', lat: 52.453899, lon: -1.748030, elev: 339 };
 const C = { ARRIVING_NM: 50, ARRIVING_MIN: 30, LIKELY_NM: 15, LIKELY_AGL: 6000, LIKELY_DEG: 30, LIKELY_POLLS: 2,
             LIKELY_GONE_NM: 20, DEPART_GONE_NM: 25, DEPARTING_MAX: 3, GROUND_NM: 3, LOST_NM: 2, LOST_AGL: 500, LOST_S: 30, DEP_FIRST_AGL: 2000,
-            DEP_FIRST_NM: 5, CLIMB_FPM: 300, FORGET_S: 600, SHOW_S: 60 };
+            DEP_FIRST_NM: 5, CLIMB_FPM: 300, FORGET_S: 600, SHOW_S: 60, TRACK_MAX: 128, SAME_EVENT_S: 600 };
 const D2R = Math.PI / 180, PIA = 4, LADD = 8;
 
 /* ---------- movements.c, line for line ---------- */
 export function makeBoard(field) {
   let tracks = new Map(), log = [];
+  const slots = new Array(C.TRACK_MAX).fill(null);              /* ticket 21: the board's table, slot for slot */
   const flat = (lat, lon) => { const e = (lon - field.lon) * 60 * Math.cos(field.lat * D2R), n = (lat - field.lat) * 60;
     let b = Math.atan2(e, n) / D2R; if (b < 0) b += 360; return { dist: Math.fround(Math.hypot(e, n)), brg: b }; };
   const between = (a, b) => { const d = Math.abs(a - b) % 360; return d > 180 ? 360 - d : d; };
+  /* ticket 21: the same flight, same kind of event, same field, within 10 minutes, nothing in between: once */
+  const already = (t, arrival, when) => { const e = log.find(e => e.callsign === t.callsign && e.field === field.icao);
+    return !!e && e.arrival === arrival && Math.abs(when - e.when) < C.SAME_EVENT_S; };
   const event = (t, arrival, inferred, when) => {
-    log.unshift({ when, arrival, inferred, callsign: t.callsign, tail: t.tail, type: t.type, other: (arrival ? t.from : t.to) || '' });
+    if (already(t, arrival, when)) return;
+    log.unshift({ when, arrival, inferred, callsign: t.callsign, tail: t.tail, type: t.type, other: (arrival ? t.from : t.to) || '', field: field.icao });
     log = log.slice(0, 8);
   };
+  /* ticket 21: find(): full table: the longest unseen goes, never one updated in this poll; else the
+     farthest doing nothing, if farther than the newcomer; else the newcomer waits */
+  function create(hex, fix, poll, dist) {
+    let free = -1, oldest = -1, far = -1;
+    for (let i = 0; i < C.TRACK_MAX; i++) {
+      const t = slots[i];
+      if (!t) { if (free < 0) free = i; continue; }
+      if (t.polled !== poll) { if (oldest < 0 || t.seen < slots[oldest].seen) oldest = i; }
+      else if (t.state === 'NONE' && t.dist > dist && (far < 0 || t.dist > slots[far].dist)) far = i;
+    }
+    const i = free >= 0 ? free : oldest >= 0 ? oldest : far;
+    if (i < 0) return null;
+    if (slots[i]) tracks.delete(slots[i].hex);
+    const t = { hex, state: 'NONE', atField: false, wasAirborne: false, descending: false, likely: 0, dist: 0, agl: 0, gs: 0, seen: fix, polled: 0 };
+    slots[i] = t; tracks.set(hex, t); return t;
+  }
   function update(list, now) {
+    for (const a of list) { const t = tracks.get(a.hex); if (t) t.polled = now; }   /* ticket 21: everyone in this poll first */
     for (const a of list) {
       const fix = now - Math.round(Math.fround(a.age));          /* when this position was new */
-      const isNew = !tracks.has(a.hex);
-      if (isNew) tracks.set(a.hex, { hex: a.hex, state: 'NONE', atField: false, wasAirborne: false, descending: false, likely: 0, dist: 0, agl: 0, gs: 0, seen: fix });
-      const t = tracks.get(a.hex);
-      if (!isNew && fix <= t.seen) continue;                      /* the same old position again */
       const { dist, brg } = flat(a.lat, a.lon);
+      const hereTo = a.to === field.icao, hereFrom = a.from === field.icao;
+      const isNew = !tracks.has(a.hex);
+      if (isNew && dist > C.LIKELY_GONE_NM && !hereTo && !hereFrom) continue;   /* ticket 21: can't matter here */
+      const t = isNew ? create(a.hex, fix, now, dist) : tracks.get(a.hex);
+      if (!t) continue;                                           /* table full this poll */
+      t.polled = now;
+      if (!isNew && fix <= t.seen) continue;                      /* the same old position again */
       const agl = a.ground ? 0 : a.alt - field.elev;
       const descending = !a.ground && (a.vrate < -C.CLIMB_FPM || (!isNew && t.agl - agl >= 100));
       const climbing = !a.ground && (a.vrate > C.CLIMB_FPM || (!isNew && agl - t.agl >= 100));
       const closing = !isNew && dist < t.dist;
       const toField = (brg + 180) % 360;
       Object.assign(t, { callsign: a.callsign, tail: a.blocked ? 'Blocked' : a.reg, type: a.type, from: a.from || '', to: a.to || '' });
-      const hereTo = a.to === field.icao, hereFrom = a.from === field.icao;
       if (isNew && !a.ground && agl < C.DEP_FIRST_AGL && dist <= C.DEP_FIRST_NM && hereFrom) { t.state = 'DEPARTED'; t.departed = now; event(t, false, false, now); }
       else if (t.atField && !a.ground && climbing && dist <= C.GROUND_NM && t.state !== 'DEPARTED') { t.state = 'DEPARTED'; t.atField = false; t.departed = now; event(t, false, false, now); }
       if (a.ground && dist <= C.GROUND_NM) {
@@ -72,11 +96,12 @@ export function makeBoard(field) {
       if (!a.ground) t.wasAirborne = true;
       Object.assign(t, { descending, dist, agl, gs: a.gs, alt: a.alt, seen: fix });
     }
-    for (const [hex, t] of tracks) {
+    for (let i = 0; i < C.TRACK_MAX; i++) {                    /* slot order, as movements.c */
+      const t = slots[i]; if (!t) continue;
       if ((t.state === 'ARRIVING' || t.state === 'LIKELY') && now - t.seen >= C.LOST_S && t.dist <= C.LOST_NM && t.agl < C.LOST_AGL && t.descending) {
         t.state = 'LANDED'; event(t, true, true, t.seen);
       }
-      if (now - t.seen > C.FORGET_S) tracks.delete(hex);
+      if (now - t.seen > C.FORGET_S) { tracks.delete(t.hex); slots[i] = null; }
     }
   }
   function arriving() {
