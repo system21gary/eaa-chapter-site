@@ -31,7 +31,7 @@
 #include <stdint.h>
 #include <time.h>
 
-#define MV_TRACK_MAX   64        /* aircraft followed at once            */
+#define MV_TRACK_MAX   128       /* aircraft followed at once (ticket 21: 64 was too few at KLGA) */
 #define MV_LOG_MAX     8         /* events kept: the spec shows the last 8 */
 #define MV_ARRIVING_MAX 8        /* rows in the "Arriving" list           */
 #define MV_DEPARTING_MAX 3       /* rows in the "Departing" list (Gary: 3) */
