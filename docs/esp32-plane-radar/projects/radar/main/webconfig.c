@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · webconfig.c. Tickets 19 and 20 (GJA-1026, GJA-1027).
+ * ESP32 Plane Radar · webconfig.c. Tickets 19, 20 and 21 (GJA-1026, GJA-1027, GJA-1028).
  */
 #include "webconfig.h"
 
@@ -52,6 +52,17 @@ static esp_err_t refuse(httpd_req_t *req)
     ESP_LOGW(TAG, "Refused a request from outside the home network");
     return httpd_resp_send_err(req, HTTPD_403_FORBIDDEN, "The radar's settings are for its home network only");
 }
+
+/* Ticket 21: the same rule, for the mirror's pages. */
+bool webconfig_allow(httpd_req_t *req)
+{
+    if (from_lan(req)) return true;
+    refuse(req);
+    return false;
+}
+
+static httpd_handle_t server;
+httpd_handle_t webconfig_server(void) { return server; }
 
 #define OUT(...) do { char _b[400]; snprintf(_b, sizeof(_b), __VA_ARGS__); httpd_resp_send_chunk(req, _b, HTTPD_RESP_USE_STRLEN); } while (0)
 
@@ -337,13 +348,12 @@ static esp_err_t update_post(httpd_req_t *req)
 
 void webconfig_start(const webconfig_t *cfg)
 {
-    static httpd_handle_t server;
     if (server) return;                                        /* already running (Wi-Fi came back) */
     W = *cfg;
     httpd_config_t hc = HTTPD_DEFAULT_CONFIG();
     hc.task_caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;        /* its stack in PSRAM */
     hc.stack_size = 6144;
-    hc.max_open_sockets = 4;
+    hc.max_open_sockets = 5;                                   /* ticket 21: a TV and a laptop watching too */
     hc.lru_purge_enable = true;
     if (httpd_start(&server, &hc) != ESP_OK) { ESP_LOGE(TAG, "Settings page didn't start"); return; }
     const httpd_uri_t u[] = {

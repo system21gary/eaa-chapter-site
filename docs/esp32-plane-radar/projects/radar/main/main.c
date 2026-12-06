@@ -1,12 +1,13 @@
 /*
- * ESP32 Plane Radar · Ticket 20 (GJA-1027), stage 3: updates over Wi-Fi, and going back if one fails.
+ * ESP32 Plane Radar · Ticket 21 (GJA-1028), stage 1: the radar's picture as data, for any screen.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
  * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar),
  * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion),
  * 14 (routes from hexdb.io), 15 (the Movements board), 17 (gliders, OGN) and
- * 18 (any airport, remembered) and 19 (setup from a phone, settings page).
+ * 18 (any airport, remembered), 19 (setup from a phone, settings page) and
+ * 20 (watchdogs, night, updates over Wi-Fi).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -43,6 +44,8 @@
 #include "airports.h"                /* our own module: airports to centre on */
 #include "geo.h"                     /* our own module: positions, distances */
 #include "health.h"                  /* our own module: watchdogs, why it restarted */
+#include "mirror.h"                  /* our own module: the radar for any screen */
+#include "mirror_json.h"             /* ... and its data */
 #include "routes.h"                  /* our own module: routes from hexdb.io */
 #include "ogn.h"                      /* our own module: gliders (OGN) */
 #include "portal.h"                   /* our own module: Wi-Fi setup from a phone */
@@ -1828,6 +1831,7 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
                                   .find = find_place };
         webconfig_start(&web);                             /* ticket 19: once; later calls do nothing */
         mdns_announce();                                   /* stage 3: http://planeradar.local */
+        mirror_start();                                    /* ticket 21: /data.json on the same server */
     }
 }
 
@@ -2479,6 +2483,7 @@ static lv_obj_t *adsb_info_label;          /* Settings: details of the last fetc
  * Hidden when all is well; not clickable, so taps reach the aircraft.    */
 static lv_obj_t *banner;
 static char banner_text[64];
+static bool banner_warn;                           /* ticket 21: the mirror shows it the same colour */
 static int64_t ogn_lost_us;                        /* when OGN went quiet (0 = connected) */
 
 static void banner_create(void)
@@ -2501,6 +2506,7 @@ static void banner_set(const char *text, bool warning)
 {
     if (strcmp(text, banner_text) == 0) return;
     strlcpy(banner_text, text, sizeof(banner_text));
+    banner_warn = warning;
     if (!text[0]) { lv_obj_add_flag(banner, LV_OBJ_FLAG_HIDDEN); return; }
     lv_label_set_text(banner, text);
     lv_obj_set_style_bg_color(banner, warning ? lv_palette_darken(LV_PALETTE_AMBER, 3) : lv_palette_darken(LV_PALETTE_RED, 2), 0);
@@ -2684,6 +2690,50 @@ static void wifi_setup_held_cb(lv_event_t *e)
     esp_restart();
 }
 
+/* --- The mirror (ticket 21) ----------------------------------------------------------
+ * Once a second the screen task writes down what it is showing, as JSON
+ * (mirror_json.c), and hands it to mirror.c, which serves it as /data.json.
+ * Here, in the LVGL task, everything is consistent: the same table, centre
+ * and selection the radar is drawing at this moment.                    */
+static char *mirror_buf;                           /* 16 KB, in PSRAM */
+#define MIRROR_BUF 16384
+
+static void mirror_timer_cb(lv_timer_t *t)
+{
+    if (mirror_buf == NULL) return;
+    time_t now = time(NULL);
+    bool clock_ok = now > 1700000000;
+    struct tm lt = { 0 }, ut = { 0 };
+    char abbr[8] = "";
+    int off_min = 0;
+    if (clock_ok) {                                /* local time = UTC + this many minutes */
+        localtime_r(&now, &lt);
+        gmtime_r(&now, &ut);
+        int days = lt.tm_yday - ut.tm_yday;
+        if (days > 1) days = -1;                   /* across New Year */
+        if (days < -1) days = 1;
+        off_min = days * 1440 + (lt.tm_hour - ut.tm_hour) * 60 + (lt.tm_min - ut.tm_min);
+        strftime(abbr, sizeof(abbr), "%Z", &lt);
+    }
+    int64_t us = esp_timer_get_time();
+    mirror_state_t s = {
+        .ac = traffic, .n = traffic_n,
+        .fix_age_ms = fix_us ? (us - fix_us) / 1000 : -1,
+        .selected = (selected >= 0 && (size_t)selected < traffic_n) ? traffic[selected].hex : "",
+        .centre = centre, .runways = RUNWAYS, .watched = watched, .linked = linked,
+        .range_nm = RANGES_NM[range_idx], .source = source, .sweep = sweep_on, .brightness = brightness,
+        .banner = banner_text, .banner_warning = banner_warn,
+        .now = clock_ok ? now : 0, .utc_offset_min = off_min, .zone_abbr = abbr, .h12 = clock_12h,
+        .movements_ready = mv_clock,
+        .arr = mv_arr, .n_arr = mv_arr_n, .dep = mv_dep, .n_dep = mv_dep_n, .ev = mv_ev, .n_ev = mv_ev_n,
+        .version = esp_app_get_description()->version,
+        .route = routes_get,
+    };
+    size_t len = mirror_json(mirror_buf, MIRROR_BUF, &s);
+    if (len) mirror_publish(mirror_buf, len);
+    else ESP_LOGW(TAG, "Mirror: the picture didn't fit in %d bytes", MIRROR_BUF);
+}
+
 static void build_ui(void)
 {
     lv_obj_t *scr = lv_scr_act();
@@ -2864,6 +2914,7 @@ static void build_ui(void)
     if (on_trial) lv_timer_create(ota_trial_cb, 1000, NULL);   /* stage 3: keep it, or go back */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
     lv_timer_create(adsb_timer_cb, 200, NULL);       /* live traffic: check 5x a second */
+    lv_timer_create(mirror_timer_cb, 1000, NULL);    /* ticket 21: the picture as data, once a second */
     lv_timer_create(motion_timer_cb, MOTION_TICK_MS, NULL);   /* gliding: 3 blips every 100 ms */
     lv_timer_create(declutter_timer_cb, DECLUTTER_MS, NULL);  /* crowded labels take turns */
 }
@@ -2997,6 +3048,8 @@ void app_main(void)
     }
     crash_report_check();                            /* any crash since last time? */
     ota_boot_check();                                /* ticket 20: new version on trial? one rolled back? */
+    mirror_init();                                   /* ticket 21: before the screen publishes to it */
+    mirror_buf = heap_caps_malloc(MIRROR_BUF, MALLOC_CAP_SPIRAM);
     const char *why = health_last_restart();         /* ticket 20: a watchdog? say so */
     if (why[0]) snprintf(last_crash, sizeof(last_crash), "Last restart: %s", why);
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */

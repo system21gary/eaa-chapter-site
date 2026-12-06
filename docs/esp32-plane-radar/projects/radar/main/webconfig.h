@@ -1,6 +1,6 @@
 /*
  * ESP32 Plane Radar · webconfig.h: the settings page, on your home network.
- * Tickets 19 and 20 (GJA-1026, GJA-1027).
+ * Tickets 19, 20 and 21 (GJA-1026, GJA-1027, GJA-1028).
  *
  * Once the radar is on your Wi-Fi, open http://<its IP address> (Settings
  * shows it) from a phone or PC on the same network. LAN only: a request
@@ -14,6 +14,7 @@
 #include <stdint.h>
 
 #include "airports.h"
+#include "esp_http_server.h"
 
 typedef struct {
     char    centre[8];        /* radar centre, an airport code ("EGBB")         */
@@ -45,3 +46,7 @@ typedef struct {
 
 /* Start the page (call once, when Wi-Fi has an address). */
 void webconfig_start(const webconfig_t *cfg);
+
+/* Ticket 21: other pages on the same web server (the radar mirror). */
+httpd_handle_t webconfig_server(void);            /* NULL until started */
+bool webconfig_allow(httpd_req_t *req);           /* home network? if not: 403 sent, false */
