@@ -14,7 +14,7 @@ endif()
 
 # Lesson 20: the radar's version, shown in Settings and on the settings page.
 # Raise it for every update you install over Wi-Fi, so you can tell them apart.
-set(PROJECT_VER "21.3")
+set(PROJECT_VER "21.4")
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 add_compile_options("-Wno-attributes")

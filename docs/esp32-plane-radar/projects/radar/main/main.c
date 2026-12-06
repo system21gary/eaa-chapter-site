@@ -2203,7 +2203,12 @@ static void detail_show(void)
     case ROUTE_ASKING:  lv_label_set_text(d_route, "Route ...");  break;
     default:            lv_label_set_text(d_route, "Route ?");    break;
     }
-    lv_label_set_text_fmt(d_where, "%.1f nm %03u", a->dist_nm, a->bearing_deg);   /* distance, bearing */
+    /* LVGL's own printf (lv_label_set_text_fmt) has no decimals: "%.1f" printed
+     * "f", and anything after it read the wrong argument (it crashed the full
+     * page). The C library's snprintf has them: write the text, then set it. */
+    char where[32];
+    snprintf(where, sizeof(where), "%.1f nm %03u", a->dist_nm, a->bearing_deg);   /* distance, bearing */
+    lv_label_set_text(d_where, where);
     full_page_fill();                                        /* stage 3: if it's open, it keeps up */
 }
 
@@ -2296,9 +2301,12 @@ static void full_page_fill(void)
     if (a->vrate_fpm && !a->on_ground) lv_label_set_text_fmt(fp_lines[1], "Vertical speed  %+d ft/min", a->vrate_fpm);
     else                               lv_label_set_text(fp_lines[1], "Vertical speed  -");
     lv_label_set_text_fmt(fp_lines[2], "Ground speed  %u kt     Track  %03u" "\xC2\xB0", a->gs_kt, a->track_deg);
-    lv_label_set_text_fmt(fp_lines[3], "%.1f nm from %s, bearing %03u" "\xC2\xB0", a->dist_nm, centre->code, a->bearing_deg);
-    lv_label_set_text_fmt(fp_lines[4], "Squawk %s     %s, position %.0f s old", a->squawk[0] ? a->squawk : "-",
-                          a->source == AC_SOURCE_OGN ? "OGN" : "ADS-B", a->pos_age_s);
+    char line[96];                                       /* decimals: snprintf, not LVGL's printf */
+    snprintf(line, sizeof(line), "%.1f nm from %s, bearing %03u" "\xC2\xB0", a->dist_nm, centre->code, a->bearing_deg);
+    lv_label_set_text(fp_lines[3], line);
+    snprintf(line, sizeof(line), "Squawk %s     %s, position %.0f s old", a->squawk[0] ? a->squawk : "-",
+             a->source == AC_SOURCE_OGN ? "OGN" : "ADS-B", a->pos_age_s);
+    lv_label_set_text(fp_lines[4], line);
 }
 
 /* The detail pane was tapped (ticket 21, stage 3): the full page. */
