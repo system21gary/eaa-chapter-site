@@ -1,7 +1,8 @@
 /*
- * ESP32 Plane Radar · ogn.c. Tickets 17 and 19 (GJA-1024, GJA-1026).
+ * ESP32 Plane Radar · ogn.c. Tickets 17, 19 and 20 (GJA-1024, GJA-1026, GJA-1027).
  */
 #include "ogn.h"
+#include "health.h"                     /* ticket 20: the watchdog for network tasks */
 
 #include <ctype.h>
 #include <errno.h>
@@ -86,8 +87,11 @@ static void ogn_task(void *arg)
     char *buf = heap_caps_malloc(BUF_SIZE, MALLOC_CAP_SPIRAM);   /* not scarce internal RAM */
     uint32_t backoff_s = 5;
     if (!buf) { ESP_LOGE(TAG, "No PSRAM"); vTaskDelete(NULL); }
+    health_id_t hb = health_watch("ogn", 150);             /* ticket 20 */
     for (;;) {
+        health_idle(hb);                                   /* waiting for Wi-Fi: fine */
         xEventGroupWaitBits(net_events, online, pdFALSE, pdTRUE, portMAX_DELAY);
+        health_beat(hb);
         const airport_t *w = watched;
         if (!enabled || !w) { vTaskDelay(pdMS_TO_TICKS(1000)); continue; }
 
@@ -98,6 +102,7 @@ static void ogn_task(void *arg)
             if (s >= 0 && connect(s, ai->ai_addr, ai->ai_addrlen) != 0) { close(s); s = -1; }
         }
         if (ai) freeaddrinfo(ai);
+        health_beat(hb);                                   /* DNS and connect are done, either way */
         if (s < 0) {
             ESP_LOGW(TAG, "Can't connect to %s: next try in %" PRIu32 " s", SERVER, backoff_s);
             vTaskDelay(pdMS_TO_TICKS(backoff_s * 1000));
@@ -115,8 +120,9 @@ static void ogn_task(void *arg)
         int64_t last_rx = esp_timer_get_time(), last_ka = last_rx;
         size_t len = 0;
         while (enabled && watched == w) {
-            int r = recv(s, buf + len, BUF_SIZE - 1 - len, 0);
+            int r = recv(s, buf + len, BUF_SIZE - 1 - len, 0);   /* at most 5 s */
             int64_t now = esp_timer_get_time();
+            health_beat(hb);
             if (r > 0) {
                 last_rx = now;
                 backoff_s = 5;

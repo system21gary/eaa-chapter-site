@@ -72,3 +72,7 @@ CONFIG_LWIP_MAX_SOCKETS=16
 CONFIG_MDNS_TASK_CREATE_FROM_SPIRAM=y
 CONFIG_MDNS_MEMORY_ALLOC_SPIRAM=y
 # CONFIG_MDNS_ENABLE_CONSOLE_CLI is not set
+# Lesson 20: the task watchdog restarts a frozen board (it used to only warn),
+# after 10 s; it watches the screen, both CPUs and the uptime task.
+CONFIG_ESP_TASK_WDT_TIMEOUT_S=10
+CONFIG_ESP_TASK_WDT_PANIC=y

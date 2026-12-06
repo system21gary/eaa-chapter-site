@@ -1,7 +1,8 @@
 /*
- * ESP32 Plane Radar · adsb.c. Tickets 12, 15, 17 and 18 (GJA-1019, GJA-1022, GJA-1024, GJA-1025).
+ * ESP32 Plane Radar · adsb.c. Tickets 12, 15, 17, 18 and 20 (GJA-1019, GJA-1022, GJA-1024, GJA-1025, GJA-1027).
  */
 #include "adsb.h"
+#include "health.h"                     /* ticket 20: the watchdog for network tasks */
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -154,10 +155,13 @@ static void adsb_task(void *arg)
     }
     ESP_LOGI(TAG, "Task started, waiting for Wi-Fi");
     bool first_fetch = true;
+    health_id_t hb = health_watch("adsb", 150);            /* ticket 20: longest wait is 60 s + a slow fetch */
 
     for (;;) {
         /* Sleep until Wi-Fi has an IP address (instant if it already has). */
+        health_idle(hb);                                   /* waiting for Wi-Fi is not being stuck */
         xEventGroupWaitBits(net_events, online, pdFALSE, pdTRUE, portMAX_DELAY);
+        health_beat(hb);
 
         double lat, lon;
         unsigned range_nm;
@@ -261,6 +265,7 @@ static void adsb_task(void *arg)
 
         wait_ms = ok ? POLL_MS : (wait_ms * 2 > BACKOFF_MAX_MS ? BACKOFF_MAX_MS : wait_ms * 2);
         if (!ok) ESP_LOGI(TAG, "Next try in %" PRIu32 " s", wait_ms / 1000);
+        health_beat(hb);                                   /* done one: alive */
         ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));   /* wait, or wake early on refresh */
     }
 }

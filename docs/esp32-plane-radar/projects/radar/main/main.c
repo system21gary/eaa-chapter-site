@@ -1,12 +1,12 @@
 /*
- * ESP32 Plane Radar · Ticket 19 (GJA-1026), stage 3: the page by name, http://planeradar.local
+ * ESP32 Plane Radar · Ticket 20 (GJA-1027), stage 1: watchdogs, and saying plainly when data stops.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
  * 08 (radar canvas and sweep), 09 (geo maths, aircraft on the radar),
  * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion),
  * 14 (routes from hexdb.io), 15 (the Movements board), 17 (gliders, OGN) and
- * 18 (any airport, remembered).
+ * 18 (any airport, remembered) and 19 (setup from a phone, settings page).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -21,6 +21,7 @@
 
 #include "driver/i2c.h"
 #include "esp_core_dump.h"
+#include "esp_task_wdt.h"
 #include "esp_event.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -39,6 +40,7 @@
 #include "adsb.h"                    /* our own module: live traffic from adsb.fi */
 #include "airports.h"                /* our own module: airports to centre on */
 #include "geo.h"                     /* our own module: positions, distances */
+#include "health.h"                  /* our own module: watchdogs, why it restarted */
 #include "routes.h"                  /* our own module: routes from hexdb.io */
 #include "ogn.h"                      /* our own module: gliders (OGN) */
 #include "portal.h"                   /* our own module: Wi-Fi setup from a phone */
@@ -666,6 +668,8 @@ static void rwy_draw_cb(lv_event_t *e)
     }
 }
 
+static void banner_create(void);                 /* ticket 20: with the data status, below */
+
 static void runways_create(void)
 {
     rwy_obj = lv_obj_create(lv_scr_act());
@@ -701,6 +705,7 @@ static int selected = -1;                       /* index into traffic[], -1 = no
 #define DR_MAX_S 15                               /* never guess further ahead than STALE */
 typedef struct {
     lv_obj_t  *box, *icon, *label, *dot;
+    lv_obj_t  *halo;                              /* stage 4: the selected aircraft's glow */
     lv_point_t pts[5];                            /* the icon's outline: lv_line keeps a pointer */
     char       hex[7];                            /* which aircraft it shows; "" = free */
     int        ac;                                /* where that aircraft is in traffic[]; -1 = none */
@@ -791,12 +796,14 @@ static void dr_position(const aircraft_t *a, int64_t now, double *lat, double *l
     geo_move(a->lat, a->lon, a->track_deg, a->gs_kt * secs / 3600.0f, lat, lon);   /* knots x hours = nm */
 }
 
-/* The selected aircraft gets a blue box behind it and a thicker outline. */
+/* The selected aircraft gets a halo, a see-through circle in its own colour
+ * behind the icon, and a thicker outline. The callsign stays as it is.    */
 static void blip_select_state(blip_t *b)
 {
     bool sel = b->ac >= 0 && b->ac == selected;
     if (!b->fresh && sel == b->sel) return;
-    lv_obj_set_style_bg_opa(b->box, sel ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+    if (sel) lv_obj_clear_flag(b->halo, LV_OBJ_FLAG_HIDDEN);
+    else     lv_obj_add_flag(b->halo, LV_OBJ_FLAG_HIDDEN);
     lv_obj_set_style_line_width(b->icon, sel ? 4 : 3, 0);
     if (sel) lv_obj_move_foreground(b->box);      /* on top of its neighbours */
     b->sel = sel;
@@ -1022,6 +1029,7 @@ static void blip_show(int s, int64_t now)
     int icon_x = flip ? BLIP_W - 2 * BLIP_C : 0; /* icon's place inside the box */
     if (b->fresh || flip != b->flip) {
         lv_obj_set_pos(b->icon, icon_x, 0);
+        lv_obj_set_pos(b->halo, icon_x, 0);              /* stage 4: centred on the icon */
         lv_obj_set_pos(b->dot, icon_x + BLIP_C - 5, BLIP_C - 5);
         lv_obj_set_pos(b->label, flip ? 0 : 2 * BLIP_C + 2, 3);
         lv_obj_set_style_text_align(b->label, flip ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
@@ -1055,6 +1063,8 @@ static void blip_show(int s, int64_t now)
         if (b->fresh || lv_color_to32(col) != b->col) {
             lv_obj_set_style_line_color(b->icon, col, 0);
             lv_obj_set_style_text_color(b->label, col, 0);
+            lv_obj_set_style_bg_color(b->halo, col, 0);       /* stage 4: the halo matches */
+            lv_obj_set_style_bg_color(lv_obj_get_child(b->halo, 0), col, 0);
             b->col = lv_color_to32(col);
         }
         if (b->fresh || strcmp(a->callsign, b->text) != 0) {
@@ -1160,8 +1170,24 @@ static void blips_create(void)
         lv_obj_clear_flag(b->box, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_add_flag(b->box, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);  /* hidden until used */
         lv_obj_add_event_cb(b->box, blip_clicked_cb, LV_EVENT_CLICKED, (void *)(intptr_t)i);
-        lv_obj_set_style_radius(b->box, 6, 0);
-        lv_obj_set_style_bg_color(b->box, lv_palette_darken(LV_PALETTE_BLUE, 3), 0);
+        /* Stage 4: the halo, made before the icon so it sits behind it. Two
+         * see-through circles, the whole box high (30 px; the icon is about
+         * 20): 20% across, plus 25% in the middle, so it fades at the edge.
+         * Hidden until its aircraft is selected; taps pass through it.   */
+        b->halo = lv_obj_create(b->box);
+        lv_obj_remove_style_all(b->halo);
+        lv_obj_set_size(b->halo, 2 * BLIP_C, 2 * BLIP_C);
+        lv_obj_set_style_radius(b->halo, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(b->halo, LV_OPA_20, 0);
+        lv_obj_clear_flag(b->halo, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(b->halo, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_t *core = lv_obj_create(b->halo);
+        lv_obj_remove_style_all(core);
+        lv_obj_set_size(core, 2 * BLIP_C - 8, 2 * BLIP_C - 8);
+        lv_obj_center(core);
+        lv_obj_set_style_radius(core, LV_RADIUS_CIRCLE, 0);
+        lv_obj_set_style_bg_opa(core, LV_OPA_30, 0);
+        lv_obj_clear_flag(core, LV_OBJ_FLAG_CLICKABLE);
         b->icon = lv_line_create(b->box);
         lv_obj_set_style_line_width(b->icon, 3, 0);
         lv_obj_set_style_line_rounded(b->icon, true, 0);
@@ -1347,11 +1373,17 @@ static void wifi_show(const char *text, lv_color_t color, bool big)
 
 /* A second, independent task: counts seconds and posts them. It never waits
  * for the screen, and the screen never waits for it.                        */
+/* Ticket 20: the uptime task is also the watchdogs' heartbeat. The task
+ * watchdog watches it (10 s), and once a second it checks that the
+ * network tasks are still beating (health.c).                        */
 static void uptime_task(void *arg)
 {
     uint32_t seconds = 0;
+    esp_task_wdt_add(NULL);                  /* watched: if this loop stops, restart */
     for (;;) {
         vTaskDelay(pdMS_TO_TICKS(1000));     /* sleep politely; other tasks run */
+        esp_task_wdt_reset();                /* "still here" */
+        health_check();                      /* and the network tasks? */
         ui_msg_t m = { .kind = MSG_UPTIME, .seconds = ++seconds };
         xQueueSend(ui_queue, &m, 0);         /* 0 = never block if full        */
     }
@@ -1401,11 +1433,12 @@ static void crasher_task(void *arg)
 
 static void hog_task(void *arg)
 {
-    ESP_LOGW(TAG, "Hogging core 0 for 8 s without ever sleeping...");
-    int64_t end = esp_timer_get_time() + 8 * 1000000;
+    ESP_LOGW(TAG, "Hogging core 0 for 15 s without ever sleeping...");
+    int64_t end = esp_timer_get_time() + 15 * 1000000;
     while (esp_timer_get_time() < end) {
-        /* No vTaskDelay: the IDLE task on core 0 never gets a turn, so after
-         * 5 s the task watchdog reports it. The screen (core 1) keeps going. */
+        /* No vTaskDelay: the IDLE task on core 0 never gets a turn. Ticket 20:
+         * after 10 s the task watchdog restarts the board (it used to only
+         * report it), and Settings says why.                              */
     }
     ESP_LOGI(TAG, "Hog finished, core 0 is free again");
     vTaskDelete(NULL);
@@ -1486,7 +1519,7 @@ static void build_debug_panel(void)
     lv_obj_set_style_text_font(title, &lv_font_montserrat_24, 0);
     lv_obj_set_style_text_color(title, lv_color_white(), 0);
     debug_button(debug_panel, "Crash: NULL pointer",  lv_palette_main(LV_PALETTE_RED),   debug_crash_cb);
-    debug_button(debug_panel, "Hang core 0 for 8 s",  lv_palette_main(LV_PALETTE_AMBER), debug_hang_cb);
+    debug_button(debug_panel, "Hang core 0 (restarts)", lv_palette_main(LV_PALETTE_AMBER), debug_hang_cb);
     debug_button(debug_panel, "Memory report now",    lv_palette_main(LV_PALETTE_BLUE),  debug_mem_cb);
     debug_button(debug_panel, "Close",                lv_palette_main(LV_PALETTE_GREY),  debug_close_cb);
     lv_obj_add_flag(debug_panel, LV_OBJ_FLAG_HIDDEN);
@@ -1507,17 +1540,26 @@ static void setup_panel_show(void)
     lv_obj_set_style_bg_color(p, lv_color_hex(0x0b1220), 0);
     lv_obj_set_style_border_color(p, lv_palette_main(LV_PALETTE_GREEN), 0);
     lv_obj_clear_flag(p, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_style_pad_all(p, 16, 0);                     /* stage 4: known room inside */
     char join[96];
     snprintf(join, sizeof(join), "WIFI:T:WPA;S:%s;P:%s;;", portal_ssid(), portal_password());
-    lv_obj_t *qr = lv_qrcode_create(p, 260, lv_color_black(), lv_color_white());
+    /* Stage 4: the code was 280 px with its border and ran under the text.
+     * Now 220 px on a 244 px white card (cameras need a white margin),
+     * on the left; the text starts 30 px to the right of the card.       */
+    lv_obj_t *card = lv_obj_create(p);
+    lv_obj_remove_style_all(card);
+    lv_obj_set_size(card, 244, 244);
+    lv_obj_set_style_bg_color(card, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(card, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(card, 6, 0);
+    lv_obj_align(card, LV_ALIGN_LEFT_MID, 0, 0);
+    lv_obj_t *qr = lv_qrcode_create(card, 220, lv_color_black(), lv_color_white());
     lv_qrcode_update(qr, join, strlen(join));
-    lv_obj_set_style_border_color(qr, lv_color_white(), 0);   /* a white margin: cameras need it */
-    lv_obj_set_style_border_width(qr, 10, 0);
-    lv_obj_align(qr, LV_ALIGN_LEFT_MID, 10, 0);
+    lv_obj_center(qr);
     lv_obj_t *t = text(p, "", FONT_BIG, lv_color_white());
     lv_obj_set_width(t, 450);
     lv_label_set_long_mode(t, LV_LABEL_LONG_WRAP);
-    lv_obj_align(t, LV_ALIGN_TOP_RIGHT, -6, 6);
+    lv_obj_align(t, LV_ALIGN_TOP_RIGHT, 0, 0);
     lv_label_set_text_fmt(t, "Set up Wi-Fi from your phone\n\n"
                              "1. Scan the code with the camera,\n    or join Wi-Fi \"%s\",\n    password %s\n\n"
                              "2. The setup page opens by itself\n    (or go to http://192.168.4.1)\n\n"
@@ -1572,6 +1614,17 @@ static void config_set(const radar_config_t *c)
     portEXIT_CRITICAL(&cfg_lock);
     ui_msg_t m = { .kind = MSG_CONFIG };
     xQueueSend(ui_queue, &m, pdMS_TO_TICKS(100));
+}
+
+/* Ticket 20: the screen's own watchdog entry. The LVGL task can't be added
+ * to the task watchdog directly (the adapter owns it), so it is a "user":
+ * this LVGL timer feeds it once a second. If the screen task hangs, the
+ * timer stops, and 10 s later the board restarts instead of freezing.  */
+static esp_task_wdt_user_handle_t screen_wdt;
+static void screen_wdt_cb(lv_timer_t *t)
+{
+    if (screen_wdt == NULL) esp_task_wdt_add_user("screen", &screen_wdt);   /* first time: join */
+    else esp_task_wdt_reset_user(screen_wdt);
 }
 
 static void ui_queue_timer_cb(lv_timer_t *t)
@@ -2332,8 +2385,70 @@ static lv_obj_t *adsb_info_label;          /* Settings: details of the last fetc
  * After 60 s without data the aircraft are cleared: better an empty radar
  * than a confident picture that is a minute out of date.                 */
 #define DROP_S 60
+/* --- Saying plainly when something is wrong (ticket 20) -------------------------------
+ * A banner across the top of the radar whenever the picture can't be trusted:
+ * no Wi-Fi, no new traffic, or no gliders. It says what, for how long and
+ * what the radar is doing about it, so a frozen picture never looks fine.
+ * Hidden when all is well; not clickable, so taps reach the aircraft.    */
+static lv_obj_t *banner;
+static char banner_text[64];
+static int64_t ogn_lost_us;                        /* when OGN went quiet (0 = connected) */
+
+static void banner_create(void)
+{
+    banner = lv_label_create(lv_scr_act());
+    lv_obj_set_style_text_font(banner, FONT_PANE, 0);
+    lv_obj_set_style_text_color(banner, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(banner, LV_OPA_80, 0);
+    lv_obj_set_style_radius(banner, 8, 0);
+    lv_obj_set_style_pad_hor(banner, 12, 0);
+    lv_obj_set_style_pad_ver(banner, 6, 0);
+    lv_obj_align(banner, LV_ALIGN_TOP_MID, RADAR_CX - EXAMPLE_LCD_H_RES / 2, 10);   /* top middle of the radar */
+    lv_obj_clear_flag(banner, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_add_flag(banner, LV_OBJ_FLAG_HIDDEN);
+}
+
+/* Show 'text' (red, or amber if only a warning), or hide it with "".
+ * Only touches the screen when the text changes.                      */
+static void banner_set(const char *text, bool warning)
+{
+    if (strcmp(text, banner_text) == 0) return;
+    strlcpy(banner_text, text, sizeof(banner_text));
+    if (!text[0]) { lv_obj_add_flag(banner, LV_OBJ_FLAG_HIDDEN); return; }
+    lv_label_set_text(banner, text);
+    lv_obj_set_style_bg_color(banner, warning ? lv_palette_darken(LV_PALETTE_AMBER, 3) : lv_palette_darken(LV_PALETTE_RED, 2), 0);
+    lv_obj_clear_flag(banner, LV_OBJ_FLAG_HIDDEN);
+}
+
+static void banner_update(unsigned age_s)
+{
+    if (banner == NULL) return;
+    char t[64] = "";
+    bool warning = false;
+    bool online = net_events && (xEventGroupGetBits(net_events) & NET_ONLINE);
+    ogn_status_t og;
+    ogn_status(&og);
+    int64_t now = esp_timer_get_time();
+    if (og.connected || source == ADSB_SOURCE_ADSB) ogn_lost_us = 0;
+    else if (ogn_lost_us == 0) ogn_lost_us = now;
+    unsigned ogn_s = ogn_lost_us ? (unsigned)((now - ogn_lost_us) / 1000000) : 0;
+
+    if (!online) {
+        snprintf(t, sizeof(t), "No Wi-Fi: reconnecting");
+    } else if (last_data_us != 0 && age_s > DROP_S) {
+        snprintf(t, sizeof(t), "No traffic data for %u min: retrying", age_s / 60);
+    } else if (last_data_us != 0 && age_s > STALE_S) {
+        snprintf(t, sizeof(t), "No new traffic for %u s: retrying", age_s);
+    } else if (ogn_s > 60) {                       /* OGN reconnects by itself: a minute's grace */
+        snprintf(t, sizeof(t), "No gliders (OGN) for %u min: reconnecting", ogn_s / 60);
+        warning = true;
+    }
+    banner_set(t, warning);
+}
+
 static void data_status_show(void)
 {
+    banner_update(last_data_us ? (unsigned)((esp_timer_get_time() - last_data_us) / 1000000) : 0);
     if (last_data_us == 0) {
         lv_label_set_text_fmt(count_label, "%u ac  DEMO", (unsigned)traffic_n);
         lv_obj_set_style_text_color(count_label, lv_palette_main(LV_PALETTE_GREY), 0);
@@ -2507,6 +2622,7 @@ static void build_ui(void)
     sweep_update_running();                             /* saved choice: on or off */
     blips_create();                                     /* aircraft, on top of the sweep */
     runways_create();                                   /* stage 4: the runways, on top of the aircraft */
+    banner_create();                                    /* ticket 20: on top of everything on the radar */
 
     /* ---- Right top: two tabs. Flights (a header row, then rows that
      * scroll) or Movements (ticket 15). ---- */
@@ -2654,6 +2770,7 @@ static void build_ui(void)
     build_picker();                                  /* corner chip + hidden picker */
     build_debug_panel();                             /* hidden until Settings > Debug */
     lv_timer_create(ui_queue_timer_cb, 100, NULL);   /* drain the queue 10x a second */
+    lv_timer_create(screen_wdt_cb, 1000, NULL);      /* ticket 20: the screen task is alive */
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
     lv_timer_create(adsb_timer_cb, 200, NULL);       /* live traffic: check 5x a second */
     lv_timer_create(motion_timer_cb, MOTION_TICK_MS, NULL);   /* gliding: 3 blips every 100 ms */
@@ -2782,6 +2899,8 @@ void app_main(void)
         ESP_LOGD(TAG, "%-8s %5.1f nm bearing %03u", traffic[i].callsign, traffic[i].dist_nm, traffic[i].bearing_deg);
     }
     crash_report_check();                            /* any crash since last time? */
+    const char *why = health_last_restart();         /* ticket 20: a watchdog? say so */
+    if (why[0]) snprintf(last_crash, sizeof(last_crash), "Last restart: %s", why);
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */
     adsb_queue = xQueueCreate(2, sizeof(adsb_batch_t *));   /* a pointer per batch */

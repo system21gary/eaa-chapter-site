@@ -1,7 +1,8 @@
 /*
- * ESP32 Plane Radar · routes.c. Ticket 14 (GJA-1021).
+ * ESP32 Plane Radar · routes.c. Tickets 14 and 20 (GJA-1021, GJA-1027).
  */
 #include "routes.h"
+#include "health.h"                     /* ticket 20: the watchdog for network tasks */
 
 #include <inttypes.h>
 #include <stdio.h>
@@ -103,15 +104,20 @@ static void routes_task(void *arg)
     }
     ESP_LOGI(TAG, "Task started");
 
+    health_id_t hb = health_watch("routes", 120);         /* ticket 20: a slow lookup, or a 30 s pause */
     for (;;) {
         want_t w;
+        health_idle(hb);                                    /* ticket 20: waiting for work is fine */
         xQueueReceive(wants, &w, portMAX_DELAY);
+        health_beat(hb);
         xSemaphoreTake(lock, portMAX_DELAY);
         bool known = find(w.callsign) != NULL;
         xSemaphoreGive(lock);
         if (known) continue;                  /* asked before: never twice */
 
+        health_idle(hb);                                    /* ... and for Wi-Fi */
         xEventGroupWaitBits(net_events, online, pdFALSE, pdTRUE, portMAX_DELAY);
+        health_beat(hb);
         int64_t wait_us = next_ok_us - esp_timer_get_time();
         if (wait_us > 0) vTaskDelay(pdMS_TO_TICKS(wait_us / 1000 + 1));   /* be polite */
 

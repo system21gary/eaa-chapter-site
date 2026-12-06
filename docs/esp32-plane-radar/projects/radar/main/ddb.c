@@ -1,10 +1,11 @@
 /*
- * ESP32 Plane Radar · ddb.c. Ticket 17 (GJA-1024).
+ * ESP32 Plane Radar · ddb.c. Tickets 17 and 20 (GJA-1024, GJA-1027).
  * The same pattern as routes.c (ticket 14): a queue of wanted ids, a cache,
  * and a task with its stack in PSRAM. One request asks for up to 10 ids:
  *   https://ddb.glidernet.org/download/?j=1&device_id=DD1234,7C3072,...
  */
 #include "ddb.h"
+#include "health.h"                     /* ticket 20: the watchdog for network tasks */
 
 #include <stdio.h>
 #include <string.h>
@@ -84,10 +85,13 @@ static void ddb_task(void *arg)
     reply_t reply = { .data = heap_caps_malloc(REPLY_MAX, MALLOC_CAP_SPIRAM) };
     esp_http_client_handle_t client = NULL;
     if (!reply.data) { ESP_LOGE(TAG, "No PSRAM"); vTaskDelete(NULL); }
+    health_id_t hb = health_watch("ddb", 120);         /* ticket 20: a slow lookup, or a 30 s pause */
     for (;;) {
         char ids[BATCH][7];
         int n = 0;
+        health_idle(hb);                                    /* ticket 20: waiting for work is fine */
         xQueueReceive(wants, ids[0], portMAX_DELAY);        /* wait for the first */
+        health_beat(hb);
         n = 1;
         vTaskDelay(pdMS_TO_TICKS(GAP_MS));                   /* polite, and collects a batch */
         while (n < BATCH && xQueueReceive(wants, ids[n], 0) == pdTRUE) {
@@ -101,7 +105,9 @@ static void ddb_task(void *arg)
         xSemaphoreGive(lock);
         if (k == 0) continue;
 
+        health_idle(hb);                                    /* ... and for Wi-Fi */
         xEventGroupWaitBits(net_events, online, pdFALSE, pdTRUE, portMAX_DELAY);
+        health_beat(hb);
         char url[sizeof(DDB_URL) + BATCH * 7];
         int len = snprintf(url, sizeof(url), "%s", DDB_URL);
         for (int i = 0; i < k; i++) len += snprintf(url + len, sizeof(url) - len, "%s%s", i ? "," : "", ids[i]);
