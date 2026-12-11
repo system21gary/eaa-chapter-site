@@ -152,8 +152,8 @@ scripts/                   start.sh, smoke.mjs, members-audit.mjs,
                            rerender-html.mjs, borrow-notify-test.mjs
 litestream.yml             continuous backup configuration
 fly.toml, Dockerfile       Fly app and image
-outreach/                  a short walkthrough brochure for the chapter
-                           (HTML + scripts to render a PDF; needs puppeteer)
+outreach/                  not part of the site: website marketing collateral
+                           (slide deck, cost explorer) and meeting notes
 ```
 
 Dependencies: express, express-session, express-rate-limit, helmet,
@@ -834,8 +834,6 @@ reporting PROBLEM: no bucket yet); member edit and removal (committed in
     About page's history.
 11. Minor: the footer's copyright year is computed when the server starts.
 12. Optional: scrub secrets from Git history (after rotating).
-13. The outreach brochure (`outreach/`) needs puppeteer to render its PDF; not
-    installed in the last container.
 
 ---
 

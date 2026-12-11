@@ -1,56 +1,59 @@
 # Outreach
 
-A print walkthrough of the site for **Ted Simons**, chapter president —
-following up on the conversation we had about giving 1699 a proper website.
-
-**`EAA-1699-website-walkthrough.pdf`** is the thing to send or print. Twelve
-pages: where it came from, what a visitor sees, the Members Corner, the Tool
-Locker and its lending workflow, how joining works, why it took an evening
-rather than a winter, how members' details are looked after, and what's needed
-from the chapter to finish it.
-
-It's written peer to peer — a member showing another member what's been built.
-It isn't a sales document and doesn't pitch anything; the tooling that produced
-the site gets named twice, in passing, because "this took one evening" is not a
-credible claim without saying how.
-
-## Regenerating it
-
-Needs a running dev server with the demo content seeded, and a Chrome binary.
-
-```bash
-npm run seed                      # demo content
-npm run dev                       # leave running in another terminal
-node scripts/smoke.mjs            # sets the admin password the capture signs in with
-node outreach/capture.mjs         # screenshots -> outreach/shots/
-node outreach/make-pdf.mjs        # brochure.html -> the PDF
-```
-
-Point `CHROME_PATH` at a Chrome/Chromium binary if the default isn't right, and
-`PUPPETEER_ROOT` at wherever `puppeteer-core` is installed.
-
-## How the screenshots are framed
-
-`capture.mjs` gives every shot a viewport height matching the aspect ratio it's
-placed at in the brochure, plus a scroll offset. The site header is sticky, so
-scrolling past the page heading still leaves the navigation in frame — that's
-what makes a shot read as *a page* rather than as a band of dark blue.
-
-Every screenshot runs the full width of the text column. A screenshot placed at
-half width shrinks the site's own type to roughly 3pt on paper, which nobody can
-read.
-
-## Contents
+Material about the chapter website that isn't part of it. Nothing here is
+served, the app doesn't reference it, and it is left out of the Docker image
+(`.dockerignore`). If the chapter ever takes the repository over, this is the
+one directory to drop.
 
 | | |
 |---|---|
-| `brochure.html` | Source. US Letter, print CSS, no web fonts and no emoji so it renders identically wherever it's printed. |
-| `capture.mjs` | Screenshot capture. |
-| `make-pdf.mjs` | HTML → PDF, and fails loudly if an image didn't load. |
-| `shots/` | Generated screenshots. Safe to delete and regenerate. |
+| `website-marketing-collateral/` | The demo-night slide deck and the hosting-cost explorer behind its cost slide. |
+| `meetings/` | Meeting notes: talking points and action items, PDF plus the HTML it was printed from. |
 
-## Note
+## Website marketing collateral
 
-This folder is about the site but isn't part of it — nothing here is served,
-and the app doesn't reference it. If the chapter ever takes the repository over,
-this is the one directory to drop.
+### `demo-night-slides.html`
+
+A 17-slide deck used to present the site at the December 2026 chapter meeting:
+why the members built their own site rather than renting one, a walkthrough of
+the public side, the Members Corner and officer tools, public versus
+members-only, privacy, "no passwords stored", server-side security, backups, a
+hosting-cost slide (normal month, pancake-breakfast month, 4× photos forecast)
+and the ask. Written for a non-technical audience.
+
+It is one self-contained file: every image (logo, watermark, breakfast cartoon)
+is embedded as base64, so it can be copied anywhere and opened in Chrome or
+Edge on its own. To change an image, re-embed it from `../../public/img` as a
+data URI.
+
+| Key | |
+|---|---|
+| → / Space / PageDown / click | next slide (presentation clickers work) |
+| ← / PageUp | back |
+| F | full screen |
+| N | speaker notes |
+| Home / End | first / last |
+
+Ctrl+P (landscape) prints one slide per page as a paper backup. Cost figures
+come from the November 2026 Fly.io invoice ($6.30) and the list prices in the
+cost explorer; edit the `data-costs` attributes on slide 13 if they change.
+
+### `eaa-flyio-cost-explorer.html`
+
+An interactive calculator for the monthly Fly.io + Tigris bill: sliders for
+traffic, page weight, storage, disk and requests, plus one-tap "what if"
+scenarios. Prices as checked on December 3, 2026.
+
+## Meeting notes
+
+`meetings/YYYY-MM-DD-meeting-notes.html` is the source and the `.pdf` beside it
+is what gets shared. Short talking points and action items rather than formal
+minutes, styled like the site (header band, amber headings, the chapter logo
+embedded). US English, US date order.
+
+To make a PDF after editing the HTML, open it in Chrome or Edge, press Ctrl+P,
+choose Save as PDF, Letter, with **Background graphics** switched on.
+
+**This repository is public.** Meeting notes name members and mention chapter
+finances; keep anything that shouldn't be public in the site's members-only
+Documents section instead.

@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EAA Chapter 1699 — Fly.io Cost Explorer</title>
+<style>
+:root{--bg:#ffffff;--surface:#f8fafc;--surface-muted:#eef2f7;--text:#0f172a;--muted:#64748b;--border:#cbd5e1;--accent:#2563eb;--on-accent:#ffffff}
+@media (prefers-color-scheme: dark){:root{--bg:#0b1220;--surface:#111827;--surface-muted:#1f2937;--text:#f1f5f9;--muted:#94a3b8;--border:#334155;--accent:#60a5fa;--on-accent:#0b1220}}
+body{margin:0;background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,sans-serif}
+*{box-sizing:border-box}
+input[type=range]{width:100%;accent-color:var(--accent);height:28px;cursor:pointer}
+.bar-track{background:var(--surface-muted);border:1px solid var(--border);border-radius:999px;height:14px;overflow:hidden}
+.bar-fill{height:100%;border-radius:999px;transition:width .45s cubic-bezier(.22,1,.36,1)}
+.row{display:flex;justify-content:space-between;gap:12px;align-items:baseline}
+.muted{color:var(--muted);font-size:12px;line-height:1.35}
+.val{font-weight:700;white-space:nowrap}
+.card{background:var(--surface);border:1px solid var(--border);border-radius:14px;padding:12px}
+.seg{display:flex;height:14px;border-radius:999px;overflow:hidden;background:var(--surface-muted);border:1px solid var(--border)}
+.seg>div{transition:width .45s cubic-bezier(.22,1,.36,1);height:100%}
+button{border:1px solid var(--border);background:var(--surface);color:var(--text);border-radius:999px;padding:6px 10px;font-size:12px;cursor:pointer}
+button.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+@media print{body{background:#fff;color:#000}.card{border-color:#999;break-inside:avoid}}
+</style>
+</head>
+<body>
+<div style="padding:14px;max-width:680px;margin:0 auto;">
+<div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;"><div><div style="font-size:17px;font-weight:800;">EAA Chapter 1699 — Fly.io Cost Explorer</div>
+<div class="muted">Baseline Nov 2026: $6.30/mo &nbsp;•&nbsp; Drag the sliders — the total animates live</div></div><button id="resetBtn" style="flex:none;font-weight:700;">↺ Reset to current</button></div>
+
+<div class="card" style="text-align:center;margin:12px 0;">
+  <div class="muted" style="letter-spacing:.08em;text-transform:uppercase;">Estimated monthly total</div>
+  <div id="total" style="font-size:44px;font-weight:850;line-height:1.05;color:var(--accent);">$6.30</div>
+  <div id="annual" class="muted">$75.60 / year</div>
+  <div style="margin-top:10px;">
+    <div class="seg"><div id="sCompute" style="background:#3b82f6"></div><div id="sBandwidth" style="background:#06b6d4"></div><div id="sVolume" style="background:#f59e0b"></div><div id="sTigrisStore" style="background:#22c55e"></div><div id="sTigrisReq" style="background:#a855f7"></div></div>
+    <div class="muted" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:7px;justify-content:center;"><span style="color:#3b82f6">■ Compute</span><span style="color:#06b6d4">■ Bandwidth</span><span style="color:#f59e0b">■ Volume</span><span style="color:#22c55e">■ Tigris storage</span><span style="color:#a855f7">■ Tigris requests</span></div>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:12px;"><div style="font-weight:800;margin-bottom:4px;">What if…</div><div class="muted" style="margin-bottom:9px;">One tap sets all the sliders. Tap Reset to come back to current.</div><div id="whatifBtns" style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+<button data-whatif="traffic10"><b>10× traffic</b><br><span class="muted">5,000 visits — ~$6.45</span></button>
+<button data-whatif="traffic100"><b>100× traffic</b><br><span class="muted">50,000 visits — ~$7.96</span></button>
+<button data-whatif="viral"><b>Viral, 1,000× traffic</b><br><span class="muted">500,000 visits — ~$23.40</span></button>
+<button data-whatif="flyin"><b>Busy fly-in weekend</b><br><span class="muted">10,000 visits, heavy 3MB pages — ~$6.89</span></button>
+<button data-whatif="photos10"><b>10× photos</b><br><span class="muted">50GB in Tigris — ~$7.21</span></button>
+<button data-whatif="photos100"><b>100× photos</b><br><span class="muted">500GB in Tigris — ~$16.21</span></button>
+<button data-whatif="disk25"><b>Disk fills up</b><br><span class="muted">25GB Fly Volume — ~$9.91</span></button>
+<button data-whatif="requests2"><b>Tigris requests double</b><br><span class="muted">1M Class A — ~$8.82</span></button>
+<button data-whatif="requests4"><b>Requests run away, 4×</b><br><span class="muted">2M Class A — ~$13.80</span></button>
+<button data-whatif="everything"><b>Everything grows</b><br><span class="muted">100× traffic + 100GB photos + 10GB disk + 1GB machine — ~$14.22</span></button>
+</div></div>
+
+<div style="display:grid;gap:12px;">
+  <div class="card"><div class="row"><label for="visits" style="font-weight:700;">Monthly visits — traffic</label><span class="val" id="visitsVal"></span></div><input id="visits" type="range" min="0" max="1000" step="1"><div class="row muted"><span>100 visits</span><span id="bwDetail"></span><span>500,000 visits</span></div></div>
+  <div class="card"><div class="row"><label for="pageMB" style="font-weight:700;">Average page weight</label><span class="val" id="pageMBVal"></span></div><input id="pageMB" type="range" min="0.2" max="5" step="0.1"><div class="muted">Served via Fly at $0.02/GB. Photos served from Tigris have $0 egress, so this is the worst case.</div></div>
+  <div class="card"><div class="row"><label for="tigrisGB" style="font-weight:700;">Tigris storage — photos / files</label><span class="val" id="tigrisGBVal"></span></div><input id="tigrisGB" type="range" min="0" max="500" step="1"><div class="row muted"><span>First 5GB free, then $0.02/GB</span><span id="tigrisStoreDetail"></span></div></div>
+  <div class="card"><div class="row"><label for="volumeGB" style="font-weight:700;">Fly Volume — app / database disk</label><span class="val" id="volumeGBVal"></span></div><input id="volumeGB" type="range" min="1" max="100" step="1"><div class="row muted"><span>$0.15/GB on provisioned size</span><span id="volumeDetail"></span></div></div>
+  <div class="card"><div class="row"><label for="classA" style="font-weight:700;">Tigris Class A requests / month</label><span class="val" id="classAVal"></span></div><input id="classA" type="range" min="10000" max="2000000" step="1000"><div class="row muted"><span>PUT / COPY / POST / LIST at $0.005 per 1,000, first 10k free</span><span id="classADetail"></span></div><div class="muted" style="margin-top:6px;">Baseline is ~502,000. This is the line that rose $1.84 to $2.46 — visitors do not drive it, app polling/listing does.</div></div>
+  <div class="card"><div style="font-weight:700;margin-bottom:8px;">Machine size</div><div style="display:flex;gap:8px;flex-wrap:wrap;" id="machineBtns"><button data-machine="3.69">Current: 1x / 512MB — $3.69</button><button data-machine="6.70">1x / 1GB — $6.70</button><button data-machine="13.39">2x / 2GB — $13.39</button></div><div class="muted" style="margin-top:7px;">A step change only if the site gets slow or runs out of memory. Traffic alone does not trigger it.</div></div>
+</div>
+
+<div class="card" style="margin-top:12px;"><div style="font-weight:700;margin-bottom:8px;">Breakdown</div><div id="breakdown" style="display:grid;gap:7px;font-size:13px;"></div><div class="muted" style="margin-top:9px;">To hit $10/mo on bandwidth alone at 1.5MB/page you need ~185GB out, about 126,000 visits/month. To hit $10 on Tigris storage alone you need ~190GB stored. Based on Fly.io and Tigris list prices checked Dec 3, 2026, and Gary's Nov 2026 invoice HOFYJEYJ-0002 ($6.30).</div></div>
+</div>
+<script>
+let state={visits:500,pageMB:1.5,tigrisGB:5,volumeGB:1,classA:502000,compute:3.69};
+let displayed=null, raf=null;
+const $=id=>document.getElementById(id);
+const fmt=n=>n.toLocaleString('en-US');
+const money=n=>'$'+n.toFixed(2);
+function visitsFromSlider(v){return Math.round(100*Math.pow(5000,v/1000)/10)*10}
+function sliderFromVisits(v){return Math.round(1000*Math.log(v/100)/Math.log(5000))}
+function calc(s){const egressGB=s.visits*s.pageMB/1024;const bandwidth=egressGB*0.02;const gets=s.visits*10;const classB=Math.max(0,gets-100000)/1000*0.0005;const classACost=Math.max(0,s.classA-10000)/1000*0.005;const tigrisReq=classACost+classB;const tigrisStore=Math.max(0,s.tigrisGB-5)*0.02;const volume=s.volumeGB*0.15;const total=s.compute+bandwidth+volume+tigrisStore+tigrisReq;return{egressGB,bandwidth,gets,classB,classACost,tigrisReq,tigrisStore,volume,compute:s.compute,total}}
+function animateTotal(target){if(displayed===null)displayed=target;const start=displayed,t0=performance.now();if(raf)cancelAnimationFrame(raf);const step=t=>{const p=Math.min(1,(t-t0)/350),e=1-Math.pow(1-p,3);displayed=start+(target-start)*e;$('total').textContent=money(displayed);if(p<1)raf=requestAnimationFrame(step)};raf=requestAnimationFrame(step)}
+function render(){const c=calc(state);$('visits').value=sliderFromVisits(state.visits);$('pageMB').value=state.pageMB;$('tigrisGB').value=state.tigrisGB;$('volumeGB').value=state.volumeGB;$('classA').value=state.classA;$('visitsVal').textContent=fmt(state.visits)+' visits';$('pageMBVal').textContent=state.pageMB.toFixed(1)+' MB / visit';$('tigrisGBVal').textContent=fmt(state.tigrisGB)+' GB';$('volumeGBVal').textContent=fmt(state.volumeGB)+' GB';$('classAVal').textContent=fmt(state.classA);$('bwDetail').textContent=c.egressGB.toFixed(1)+' GB out = '+money(c.bandwidth);$('tigrisStoreDetail').textContent=money(c.tigrisStore)+'/mo';$('volumeDetail').textContent=money(c.volume)+'/mo';$('classADetail').textContent=money(c.classACost)+'/mo + GETs '+money(c.classB);$('annual').textContent=money(c.total*12)+' / year  •  '+(c.total>=6.30?'+':'-')+money(Math.abs(c.total-6.30))+' vs $6.30 baseline';animateTotal(c.total);[['sCompute',c.compute],['sBandwidth',c.bandwidth],['sVolume',c.volume],['sTigrisStore',c.tigrisStore],['sTigrisReq',c.tigrisReq]].forEach(([id,v])=>{$(id).style.width=(c.total?v/c.total*100:0)+'%'});document.querySelectorAll('#machineBtns button').forEach(b=>b.classList.toggle('active',parseFloat(b.dataset.machine)===state.compute));const rows=[['Compute (fixed, always-on)',c.compute,'#3b82f6'],['Bandwidth — '+c.egressGB.toFixed(1)+' GB out',c.bandwidth,'#06b6d4'],['Fly Volume — '+state.volumeGB+' GB',c.volume,'#f59e0b'],['Tigris storage — '+state.tigrisGB+' GB',c.tigrisStore,'#22c55e'],['Tigris requests — Class A '+money(c.classACost)+' + GETs '+money(c.classB),c.tigrisReq,'#a855f7']];$('breakdown').innerHTML=rows.map(r=>'<div><div class="row"><span><span style="color:'+r[2]+'">■</span> '+r[0]+'</span><span class="val">'+money(r[1])+'</span></div><div class="bar-track" style="margin-top:4px;"><div class="bar-fill" style="background:'+r[2]+';width:'+(c.total?Math.max(2,r[1]/c.total*100):0)+'%"></div></div></div>').join('')}
+function update(p){state={...state,...p};render()}
+$('visits').addEventListener('input',e=>update({visits:visitsFromSlider(parseInt(e.target.value,10))}));
+$('pageMB').addEventListener('input',e=>update({pageMB:parseFloat(e.target.value)}));
+$('tigrisGB').addEventListener('input',e=>update({tigrisGB:parseInt(e.target.value,10)}));
+$('volumeGB').addEventListener('input',e=>update({volumeGB:parseInt(e.target.value,10)}));
+$('classA').addEventListener('input',e=>update({classA:parseInt(e.target.value,10)}));
+document.querySelectorAll('#machineBtns button').forEach(b=>b.addEventListener('click',()=>update({compute:parseFloat(b.dataset.machine)})));
+const BASE={visits:500,pageMB:1.5,tigrisGB:5,volumeGB:1,classA:502000,compute:3.69};
+const WHATIFS={traffic10:{visits:5000},traffic100:{visits:50000},viral:{visits:500000},flyin:{visits:10000,pageMB:3},photos10:{tigrisGB:50},photos100:{tigrisGB:500},disk25:{volumeGB:25},requests2:{classA:1004000},requests4:{classA:2000000},everything:{visits:50000,tigrisGB:100,volumeGB:10,compute:6.70}};
+document.querySelectorAll('#whatifBtns button').forEach(b=>b.addEventListener('click',()=>{state={...BASE,...WHATIFS[b.dataset.whatif]};render()}));
+$('resetBtn').addEventListener('click',()=>{state={...BASE};render()});
+render();
+</script>
+</body>
+</html>

@@ -5,7 +5,6 @@ data
 !.env.example
 .git
 .gitignore
-outreach/shots
-outreach/*.pdf
+outreach
 npm-debug.log*
 *.local
