@@ -14,6 +14,8 @@ Names are made plain ASCII (the screen's font has no accents).
 Each airport also gets a small runway diagram (ticket 18, stage 4): the
 runways' real layout and directions, scaled so the airport fits about 56
 pixels across (a long runway fills it; a short field's runways look short).
+Ticket 23 (weather): each runway also gets its two names ("15", "33") and
+its direction in degrees TRUE, for headwind and crosswind (RUNWAY_INFO[]).
 Run it again to refresh the data; then build as usual.
 """
 import csv, math, os, re, sys, unicodedata, urllib.request
@@ -49,18 +51,45 @@ def num(x):
     try: return float(x)
     except (TypeError, ValueError): return None
 
+def heading(r, coords):
+    """Ticket 23: runway r's direction from its 'le' end to its 'he' end,
+    degrees TRUE, and whether it's only approximate. Best: from the two
+    ends' positions. Next: OurAirports' le_heading_degT, if it agrees with
+    the runway's number (a few are plain wrong: Benalla's 17L says 060).
+    Last: the number itself ("15" -> 150), which is MAGNETIC: within
+    about 20 degrees almost everywhere, so marked approximate."""
+    digits = re.sub(r'[^0-9]', '', r['le_ident'])
+    by_number = int(digits) * 10 % 360 if digits and 1 <= int(digits) <= 36 else None
+    if coords:
+        e1, n1, e2, n2 = coords
+        if (e1, n1) != (e2, n2):
+            return round(math.degrees(math.atan2(e2 - e1, n2 - n1))) % 360, 0
+    h = num(r['le_heading_degT'])
+    if h is not None and (by_number is None or abs((h - by_number + 180) % 360 - 180) <= 30):
+        return round(h) % 360, 0
+    if by_number is not None:
+        return by_number, 1
+    return 0, 1
+
+def names(r):
+    """The two ends' names as painted on the runway: "15", "33", "09L"."""
+    clean = lambda x: re.sub(r'[^0-9A-Za-z]', '', x or '')[:3].upper()
+    return clean(r['le_ident']), clean(r['he_ident'])
+
 def diagram(lat0, lon0, rwys):
-    """Runways -> [(x1, y1, x2, y2), ...] in pixels around the airport, north up.
+    """Runways -> ([(x1, y1, x2, y2), ...], [(le, he, hdg, approx), ...]) in
+    pixels around the airport, north up, (x1, y1) being the 'le' end.
     Not to scale: the airport is fitted to a fixed size, so it stays readable
     at every range; a 12,000 ft runway fills it, shorter fields look smaller."""
     k = math.cos(math.radians(lat0))
-    segs, placed = [], {}
+    segs, placed, info = [], {}, []
     for r in rwys:                                             # 1: runways with both ends known
         a = (num(r['le_latitude_deg']), num(r['le_longitude_deg']), num(r['he_latitude_deg']), num(r['he_longitude_deg']))
         if None in a: continue
         e1, n1 = (a[1] - lon0) * 60 * k * 6076, (a[0] - lat0) * 60 * 6076   # feet east, north
         e2, n2 = (a[3] - lon0) * 60 * k * 6076, (a[2] - lat0) * 60 * 6076
         segs.append([e1, n1, e2, n2])
+        info.append(names(r) + heading(r, (e1, n1, e2, n2)))
         placed[re.sub(r'[^0-9]', '', r['le_ident'])] = ((e1 + e2) / 2, (n1 + n2) / 2, math.atan2(e2 - e1, n2 - n1))
     for r in rwys:                                             # 2: the rest: direction from the number
         if None not in (num(r['le_latitude_deg']), num(r['he_latitude_deg'])): continue
@@ -75,14 +104,18 @@ def diagram(lat0, lon0, rwys):
         cx += side * 700 * math.cos(hdg); cy -= side * 700 * math.sin(hdg)
         dx, dy = half * math.sin(hdg), half * math.cos(hdg)
         segs.append([cx - dx, cy - dy, cx + dx, cy + dy])
-    if not segs: return []
+        if digits in placed:                                   # its partner's measured direction
+            info.append(names(r) + (round(math.degrees(hdg)) % 360, 0))
+        else:
+            info.append(names(r) + heading(r, None))
+    if not segs: return [], []
     xs = [v for s in segs for v in (s[0], s[2])]; ys = [v for s in segs for v in (s[1], s[3])]
     mx, my = (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2  # centre the drawing on the runways
     extent = max(max(abs(x - mx) for x in xs), max(abs(y - my) for y in ys), 1)
     longest = max(num(r['length_ft']) or 0 for r in rwys)
     size = 12 + 16 * min(1.0, longest / 12000)               # half-size in pixels: 12..28
     f = size / extent
-    return [(round((s[0] - mx) * f), round(-(s[1] - my) * f), round((s[2] - mx) * f), round(-(s[3] - my) * f)) for s in segs]
+    return [(round((s[0] - mx) * f), round(-(s[1] - my) * f), round((s[2] - mx) * f), round(-(s[3] - my) * f)) for s in segs], info
 
 def main():
     if len(sys.argv) > 1: print('(the CSV files are now found or downloaded in tools/)')
@@ -117,7 +150,8 @@ def main():
         name = plain(r['name'])
         for cut in (' International', ' Airport', ' Airfield'):     # too long for the picker? tidy it
             if len(name) > 40: name = name.replace(cut, '')
-        keep.append((code, icao, iata, name[:40].rstrip(), lat, lon, elev, rank, diagram(lat, lon, by_airport.get(ident, []))))
+        segs, info = diagram(lat, lon, by_airport.get(ident, []))
+        keep.append((code, icao, iata, name[:40].rstrip(), lat, lon, elev, rank, segs, info))
     keep.sort(key=lambda k: k[0])
     with open(OUT, 'w', encoding='ascii') as f:
         f.write('/*\n * ESP32 Plane Radar - airports_data.c: GENERATED by tools/make_airports.py.\n')
@@ -134,13 +168,22 @@ def main():
                 f.write('{%d,%d,%d,%d},' % seg); n += 1
             if k[8]: f.write('\n')
         f.write('{0,0,0,0}};\n\n')
+        f.write('/* Ticket 23: every runway\'s names and direction, in the same order as RUNWAYS[]:\n')
+        f.write(' * le, he, degrees true from le to he, 1 = approximate (from the number). */\n')
+        f.write('const runway_info_t RUNWAY_INFO[] = {\n')
+        for k in keep:
+            for le, he, hdg, approx in k[9]:
+                f.write('{"%s","%s",%d,%d},' % (le, he, hdg, approx))
+            if k[9]: f.write('\n')
+        f.write('{"","",0,0}};\n\n')
         f.write('/* code, icao, iata, name, lat, lon, elev ft, rank (0 large, 1 medium, 2 small),\n * runways: how many, first in RUNWAYS[]. Sorted by code. */\n')
         f.write('const airport_t AIRPORTS[] = {\n')
         for k, fi in zip(keep, first):
-            code, icao, iata, name, lat, lon, elev, rank, segs = k
+            code, icao, iata, name, lat, lon, elev, rank, segs, info = k
             f.write(f'{{"{code}","{icao}","{iata}","{name}",{lat:.6f}f,{lon:.6f}f,{elev},{rank},{len(segs)},{fi if segs else 0}}},\n')
         f.write('};\nconst size_t AIRPORT_COUNT = sizeof(AIRPORTS) / sizeof(AIRPORTS[0]);\n')
     print(f'Runway diagrams: {n} runways at {sum(1 for k in keep if k[8])} of {len(keep)} airports')
+    print(f'Runway directions: {sum(1 for k in keep for i in k[9] if i[3])} of {n} approximate (from the runway number)')
     print(f'Wrote {OUT}: {len(keep)} airports ({os.path.getsize(OUT) // 1024} KB of C source)')
 
 if __name__ == '__main__':

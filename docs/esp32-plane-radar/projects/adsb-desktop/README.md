@@ -1,4 +1,4 @@
-# adsb-desktop (tickets 11, 14 to 17: GJA-1018, GJA-1021 to GJA-1024)
+# adsb-desktop (tickets 11, 14 to 17 and 23: GJA-1018, GJA-1021 to GJA-1024)
 
 Desktop prototype of the radar's ADS-B feed. Prove the data on the PC first;
 the board gets the same logic in ticket 12.
@@ -120,3 +120,36 @@ node ogn.mjs --at -34.4,147.0 --km 300 --minutes 4 --ddb   # anywhere (latitude,
   heard, including one named "EGBB" 3.6 nm west of the airport.
 
 Data: the Open Glider Network (https://www.glidernet.org).
+
+## Weather (ticket 23): `weather.mjs`
+
+The airport's METAR and TAF from aviationweather.gov, with the headwind and
+crosswind on each runway. The same logic, line for line, as the board's
+`wx.c` (lesson 23), and the runway directions come from the radar's own
+`radar/main/airports_data.c`.
+
+```
+node weather.mjs                                  # EGBB (the radar's HOME)
+node weather.mjs KALB                             # any airport in the radar's table
+node weather.mjs 5B2                              # no METAR: the nearest within 50 nm (KSCH)
+node weather.mjs EGBB --wind 290/18G30            # pretend wind: try the sums
+node weather.mjs --file fixtures/weather-synthetic.json EGBB   # offline
+node weather.mjs KALB --save                      # also keep the raw reply in captures/
+```
+
+- API: `https://aviationweather.gov/api/data/metar?format=json&taf=true&ids=KALB`
+  (or `&bbox=lat0,lon0,lat1,lon1`, 3 decimals at most). 200 is JSON, 204 is
+  "no report", 502 and 504 mean "try again soon", 429 is the rate limit
+  (100 requests a minute; the board asks every 10 minutes).
+- Fields that bite: `wdir` is a number, `"VRB"` or missing; `visib` is a
+  number or `"10+"`; anything can be `null`.
+- Wind is in degrees **true**; runway numbers are magnetic. Headwind and
+  crosswind use the runway's true direction from its two ends' coordinates
+  (`RUNWAY_INFO[]`, written by `radar/tools/make_airports.py`); `~` marks the
+  ones only known from the runway number.
+- `fixtures/weather-synthetic.json` is made-up: five awkward reports (gusts,
+  fog, variable wind, a missing direction, nulls).
+
+Data: aviationweather.gov (NOAA Aviation Weather Center). For interest, not a
+briefing.
+

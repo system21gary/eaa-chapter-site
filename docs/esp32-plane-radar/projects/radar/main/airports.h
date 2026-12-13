@@ -3,6 +3,7 @@
  * Ticket 10 (GJA-1017) started with 9 hand-typed airports. Ticket 18
  * (GJA-1025): about 18,000, generated from OurAirports by
  * tools/make_airports.py into airports_data.c (kept in flash).
+ * Ticket 23 (weather): runway names and true directions too.
  */
 #pragma once
 #include <stddef.h>
@@ -24,10 +25,22 @@ typedef struct {
     uint16_t rwy_first;   /* ... starting at RUNWAYS[rwy_first]                */
 } airport_t;
 
+/* Ticket 23 (weather): each runway's names and direction, one for every
+ * RUNWAYS[] entry, in the same order. Its diagram's (x1, y1) is the 'le'
+ * end: "15" at Birmingham, "33" being the 'he' end, the other way.     */
+typedef struct {
+    char     le[4], he[4];  /* the names painted on each end: "15", "33", "09L"  */
+    uint16_t hdg;           /* direction from the le end to the he end, degrees
+                               TRUE (0..359): the way you fly landing on "15"     */
+    uint8_t  approx;        /* 1: only from the runway number (magnetic), so
+                               within about 20 degrees; 0: from its real ends     */
+} runway_info_t;
+
 /* The generated table (airports_data.c), sorted by code. */
 extern const airport_t AIRPORTS[];
 extern const size_t AIRPORT_COUNT;
 extern const runway_t RUNWAYS[];
+extern const runway_info_t RUNWAY_INFO[];      /* ticket 23 */
 
 /* Find by shown code, ICAO or IATA, ignoring upper/lower case. NULL if
  * unknown. An exact code or ICAO match wins over an IATA match.         */
