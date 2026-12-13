@@ -1,6 +1,7 @@
 /*
  * ESP32 Plane Radar · mirror_json.h: the radar's picture, as data.
  * Ticket 21 (GJA-1028). Stage 3: the airline, airport names, does the route fit.
+ * Ticket 23 (weather): the centre's METAR and TAF, and each runway's wind.
  *
  * The board has no video output, so a big screen gets the data, not the
  * pixels: everything the radar draws, as JSON, for the mirror page
@@ -17,6 +18,7 @@
 #include "movements.h"
 #include "route_info.h"
 #include "traffic.h"
+#include "wx.h"
 
 typedef struct {
     const aircraft_t *ac;          /* the table the radar shows, nearest first */
@@ -44,6 +46,9 @@ typedef struct {
     const char *version;
     bool (*route)(const char *callsign, route_t *out);   /* routes_get; may be NULL */
     bool (*airline)(const char *callsign, airline_t *out);   /* stage 3: routes_airline; may be NULL */
+    const wx_report_t *wx;         /* ticket 23: the centre's weather; NULL = none (yet) */
+    float wx_dist_nm;              /* 0: its own report; else a stand-in this far away  */
+    bool wx_none_near;             /* asked: no report within 50 nm                       */
 } mirror_state_t;
 
 /* Write the JSON into out[max]. Returns its length, or 0 if it didn't fit

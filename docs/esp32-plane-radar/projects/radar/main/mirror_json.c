@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · mirror_json.c. Ticket 21 (GJA-1028).
+ * ESP32 Plane Radar · mirror_json.c. Ticket 21 (GJA-1028); the weather: ticket 23.
  */
 #include "mirror_json.h"
 
@@ -37,6 +37,39 @@ static void str(out_t *o, const char *s)
 
 static void key_str(out_t *o, const char *key, const char *val) { put(o, "\"%s\":", key); str(o, val); }
 
+/* Ticket 23: the weather, with the words and each runway's wind worked out
+ * here, by the board's own code (wx.c), so the page can't disagree.     */
+static void put_weather(out_t *o, const mirror_state_t *s)
+{
+    const wx_report_t *w = s->wx;
+    if (w == NULL) { put(o, s->wx_none_near ? "{\"none\":true}" : "null"); return; }
+    char t[160];
+    put(o, "{");
+    key_str(o, "st", w->station);
+    put(o, ",\"d\":%.2f,\"obs\":%lld,", s->wx_dist_nm, (long long)w->obs);
+    key_str(o, "cat", wx_cat_name(w->cat));
+    put(o, ",\"wdir\":%d,\"wspd\":%d,\"wgst\":%d,", w->wdir, w->wspd, w->wgst);
+    wx_wind_text(w, t, sizeof(t));  key_str(o, "wind", t);   put(o, ",");
+    wx_vis_text(w, t, sizeof(t));   key_str(o, "vis", t);    put(o, ",");
+    wx_cloud_text(w, t, sizeof(t)); key_str(o, "cloud", t);  put(o, ",");
+    wx_temp_text(w, t, sizeof(t));  key_str(o, "temp", t);   put(o, ",");
+    wx_qnh_text(w, t, sizeof(t));   key_str(o, "qnh", t);    put(o, ",");
+    key_str(o, "wxs", w->weather);  put(o, ",");
+    key_str(o, "raw", w->raw);      put(o, ",");
+    key_str(o, "taf", w->taf);
+    wx_rwy_t rw[12];
+    int best;
+    size_t n = wx_runways(w, s->centre, rw, 12, &best);
+    put(o, ",\"best\":%d,\"rw\":[", best);
+    for (size_t i = 0; i < n; i++) {
+        put(o, "%s{", i ? "," : "");
+        key_str(o, "n", rw[i].name);
+        put(o, ",\"i\":%u,\"hd\":%.1f,\"x\":%.1f,\"g\":%.1f,\"ap\":%s}", rw[i].idx, rw[i].head_kt, rw[i].cross_kt,
+            rw[i].gust_cross_kt, rw[i].approx ? "true" : "false");
+    }
+    put(o, "]}");
+}
+
 size_t mirror_json(char *out, size_t max, const mirror_state_t *s)
 {
     out_t o = { out, 0, max, false };
@@ -62,7 +95,9 @@ size_t mirror_json(char *out, size_t max, const mirror_state_t *s)
         const runway_t *r = &s->runways[c->rwy_first + i];
         put(&o, "%s[%d,%d,%d,%d]", i ? "," : "", r->x1, r->y1, r->x2, r->y2);
     }
-    put(&o, "]},\"watched\":");
+    put(&o, "]},\"wx\":");
+    put_weather(&o, s);
+    put(&o, ",\"watched\":");
     str(&o, s->watched ? s->watched->code : "");
     put(&o, ",\"linked\":%s,", s->linked ? "true" : "false");
 
