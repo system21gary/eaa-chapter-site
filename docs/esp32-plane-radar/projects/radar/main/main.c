@@ -1,5 +1,5 @@
 /*
- * ESP32 Plane Radar · Ticket 21 (GJA-1028), stage 3: a bigger halo, the airline, a full page per aircraft.
+ * ESP32 Plane Radar · Ticket 23 (weather), stage 2: the airport's METAR and TAF, wind on each runway.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -7,7 +7,8 @@
  * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion),
  * 14 (routes from hexdb.io), 15 (the Movements board), 17 (gliders, OGN) and
  * 18 (any airport, remembered), 19 (setup from a phone, settings page) and
- * 20 (watchdogs, night, updates over Wi-Fi).
+ * 20 (watchdogs, night, updates over Wi-Fi) and 21 (the web mirror: a halo,
+ * the airline, a full page per aircraft).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -52,6 +53,7 @@
 #include "webconfig.h"                /* our own module: the settings page */
 #include "mdns.h"                     /* espressif/mdns: a name instead of an IP address */
 #include "traffic.h"                 /* our own module: the aircraft table */
+#include "weather.h"                 /* our own module: METAR and TAF (ticket 23) */
 #include "waveshare_rgb_lcd_port.h"
 
 #if !LV_FONT_MONTSERRAT_48
@@ -1932,6 +1934,7 @@ static void wifi_start(void)
 static lv_style_t style_row, style_cell;
 static lv_obj_t *list_rows, *count_label;
 static lv_obj_t *tab_flights, *tab_moves, *flights_view, *moves_view;   /* ticket 15 */
+static lv_obj_t *tab_wx, *wx_view;                                     /* ticket 23 */
 static lv_obj_t *d_call, *d_reg, *d_alt, *d_speed, *d_route, *d_where, *d_hint;   /* detail pane lines */
 static lv_obj_t *d_desc, *d_from, *d_to;         /* page 2: full type, from, to */
 static bool detail_page2;                        /* tap the pane to switch pages */
@@ -2087,22 +2090,25 @@ static void moves_show(void)
     }
 }
 
-/* Tabs: Flights (the list) or Movements. */
-static void tabs_show(bool moves)
+/* Tabs: Flights (the list), Movements, or Wx (ticket 23: the weather). */
+typedef enum { TAB_FLIGHTS, TAB_MOVES, TAB_WX } tab_id_t;
+static void wx_show(void);                                  /* ticket 23: below, with the weather */
+static void wx_chip_show(void);
+
+static void tabs_show(tab_id_t t)
 {
-    lv_obj_set_style_bg_opa(tab_flights, moves ? LV_OPA_TRANSP : LV_OPA_COVER, 0);
-    lv_obj_set_style_bg_opa(tab_moves, moves ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
-    if (moves) {
-        lv_obj_add_flag(flights_view, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(moves_view, LV_OBJ_FLAG_HIDDEN);
-        moves_show();
-    } else {
-        lv_obj_add_flag(moves_view, LV_OBJ_FLAG_HIDDEN);
-        lv_obj_clear_flag(flights_view, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *tabs[] = { tab_flights, tab_moves, tab_wx }, *views[] = { flights_view, moves_view, wx_view };
+    for (int i = 0; i < 3; i++) {
+        lv_obj_set_style_bg_opa(tabs[i], i == (int)t ? LV_OPA_COVER : LV_OPA_TRANSP, 0);
+        if (i == (int)t) lv_obj_clear_flag(views[i], LV_OBJ_FLAG_HIDDEN);
+        else lv_obj_add_flag(views[i], LV_OBJ_FLAG_HIDDEN);
     }
+    if (t == TAB_MOVES) moves_show();
+    if (t == TAB_WX) wx_show();
 }
-static void tab_flights_cb(lv_event_t *e) { tabs_show(false); }
-static void tab_moves_cb(lv_event_t *e)   { tabs_show(true); }
+static void tab_flights_cb(lv_event_t *e) { tabs_show(TAB_FLIGHTS); }
+static void tab_moves_cb(lv_event_t *e)   { tabs_show(TAB_MOVES); }
+static void tab_wx_cb(lv_event_t *e)      { tabs_show(TAB_WX); }
 
 /* Hold the Movements tab: unlink (keep watching this airport) or link again. */
 static void tab_moves_held_cb(lv_event_t *e)
@@ -2111,14 +2117,14 @@ static void tab_moves_held_cb(lv_event_t *e)
     settings_save_u8("lnk", linked);
     if (linked) watched_set(centre);
     ESP_LOGI(TAG, "Movements %s: watching %s", linked ? "linked to the radar" : "held", watched->code);
-    tabs_show(true);
+    tabs_show(TAB_MOVES);
 }
 
-static lv_obj_t *tab(lv_obj_t *parent, const char *t, int x, lv_event_cb_t cb)
+static lv_obj_t *tab(lv_obj_t *parent, const char *t, int x, int w, lv_event_cb_t cb)
 {
     lv_obj_t *b = lv_obj_create(parent);
     lv_obj_remove_style_all(b);
-    lv_obj_set_size(b, 142, 32);
+    lv_obj_set_size(b, w, 32);                                  /* ticket 23: three tabs, three widths */
     lv_obj_set_pos(b, x, 0);
     lv_obj_set_style_radius(b, 6, 0);
     lv_obj_set_style_bg_color(b, lv_palette_darken(LV_PALETTE_BLUE, 3), 0);
@@ -2357,6 +2363,7 @@ static void list_show(void)
  * NAME is shown first, so a slip of the finger changes nothing until you tap
  * Switch. Then the radar, list and detail all re-centre on it.             */
 static lv_obj_t *picker, *pick_confirm_row, *pick_name, *centre_chip_label;
+static lv_obj_t *centre_chip;                               /* ticket 23: its edge shows VFR, IFR... */
 static lv_obj_t *pick_presets, *pick_type_row, *pick_ta, *pick_msg, *pick_kb;
 static const airport_t *pick_pending;              /* chosen, not yet confirmed */
 #define RECENT_MAX 4
@@ -2426,6 +2433,9 @@ static void centre_set(const airport_t *a)
     lv_label_set_text(centre_chip_label, a->code);
     if (rwy_obj) lv_obj_invalidate(rwy_obj);                 /* stage 4: this airport's runways */
     ogn_watch(a);                                            /* ticket 18: gliders follow the radar */
+    weather_watch(a);                                        /* ticket 23: and the weather */
+    wx_chip_show();                                          /* its colour, when it comes */
+    wx_show();
     if (linked) watched_set(a);                              /* Movements follows too, unless unlinked */
     adsb_refresh_now();                                      /* fetch the new area straight away */
     ESP_LOGI(TAG, "Centre: %s, %s (%.4f, %.4f)", a->code, a->name, a->lat, a->lon);
@@ -2526,7 +2536,7 @@ static lv_obj_t *flex_row(lv_obj_t *parent)
 static void build_picker(void)
 {
     /* The centre's code in the radar's top-left corner: tap to change it. */
-    lv_obj_t *chip = lv_btn_create(lv_scr_act());
+    lv_obj_t *chip = centre_chip = lv_btn_create(lv_scr_act());
     lv_obj_set_size(chip, 96, 44);
     lv_obj_set_pos(chip, 6, 6);
     lv_obj_add_event_cb(chip, pick_open_cb, LV_EVENT_CLICKED, NULL);
@@ -2811,6 +2821,176 @@ static void wifi_setup_held_cb(lv_event_t *e)
     esp_restart();
 }
 
+/* --- The weather (ticket 23) ---------------------------------------------------------
+ * weather.c fetches the METAR and TAF for the radar's centre in the
+ * background; here, in the LVGL task, we take a copy when there's a new one
+ * (weather_version) and show it on the Wx tab. Like Movements, the tab is
+ * rebuilt only when it's showing. Once a minute the age is brought up to date.
+ * The corner chip's edge takes the flight category's colour: green VFR,
+ * blue MVFR, red IFR, magenta LIFR (aviationweather.gov's colours).      */
+#define WX_OLD_S       (90 * 60)                   /* a METAR this old: amber, "old"   */
+#define WX_CROSS_WARN  15                          /* knots: crosswind (gusts too) in amber */
+static weather_t *wx;                              /* in PSRAM: about 1.4 KB  */
+static lv_obj_t *wx_age_label;                     /* "17:50Z, 12 min ago" on the Wx tab */
+static lv_obj_t *weather_info_label;               /* Settings: how it's going */
+
+/* "17:50Z, 12 min ago" (or just "17:50Z" until the clock is set). */
+static int wx_age_text(char *out, size_t len)
+{
+    struct tm z;
+    gmtime_r(&wx->r.obs, &z);
+    time_t now = time(NULL);
+    if (now < 1700000000 || wx->r.obs == 0 || now < wx->r.obs) {
+        snprintf(out, len, "%02d:%02dZ", z.tm_hour, z.tm_min);
+        return 0;
+    }
+    int age = (int)(now - wx->r.obs);
+    if (age < 120 * 60) snprintf(out, len, "%02d:%02dZ, %d min ago", z.tm_hour, z.tm_min, age / 60);
+    else snprintf(out, len, "%02d:%02dZ, %d h ago", z.tm_hour, z.tm_min, age / 3600);
+    return age;
+}
+
+static lv_obj_t *wx_line(const char *t, lv_color_t color, bool wrap)
+{
+    lv_obj_t *l = text(wx_view, t, FONT_PANE, color);
+    lv_obj_set_width(l, LV_PCT(100));
+    lv_label_set_long_mode(l, wrap ? LV_LABEL_LONG_WRAP : LV_LABEL_LONG_DOT);
+    return l;
+}
+
+static void wx_chip_show(void)
+{
+    if (centre_chip == NULL || wx == NULL) return;
+    bool show = wx->have && strcmp(wx->code, centre->code) == 0 && wx->r.cat != WX_CAT_UNKNOWN;
+    lv_obj_set_style_border_width(centre_chip, show ? 4 : 0, 0);
+    if (show) lv_obj_set_style_border_color(centre_chip, lv_color_hex(wx_cat_rgb(wx->r.cat)), 0);
+}
+
+static void wx_show(void)
+{
+    if (wx_view == NULL || wx == NULL || lv_obj_has_flag(wx_view, LV_OBJ_FLAG_HIDDEN)) return;
+    wx_age_label = NULL;                                /* about to go, with the rest */
+    lv_obj_clean(wx_view);
+    lv_color_t grey = lv_palette_main(LV_PALETTE_GREY), amber = lv_palette_main(LV_PALETTE_AMBER);
+    bool online = net_events && (xEventGroupGetBits(net_events) & NET_ONLINE);
+    if (strcmp(wx->code, centre->code) != 0) {         /* nothing yet for this airport */
+        wx_line(online ? "Asking aviationweather.gov..." : "Weather needs Wi-Fi", grey, true);
+        return;
+    }
+    if (!wx->have) {
+        char t[64];
+        snprintf(t, sizeof(t), "No METAR within %d nm of %s", WEATHER_NEAR_NM, centre->code);
+        wx_line(t, grey, true);
+        return;
+    }
+    const wx_report_t *r = &wx->r;
+    char t[112];
+
+    lv_obj_t *row = list_row(wx_view);                  /* EGBB  VFR  17:50Z, 12 min ago */
+    lv_obj_set_style_pad_column(row, 8, 0);
+    cell(row, r->station, 62, LV_TEXT_ALIGN_LEFT, lv_color_white());
+    cell(row, wx_cat_name(r->cat), 58, LV_TEXT_ALIGN_LEFT, lv_color_hex(wx_cat_rgb(r->cat)));
+    int age = wx_age_text(t, sizeof(t));
+    wx_age_label = cell(row, t, 158, LV_TEXT_ALIGN_RIGHT, age > WX_OLD_S ? amber : grey);
+    lv_obj_set_style_text_font(wx_age_label, &lv_font_montserrat_16, 0);
+    if (wx->dist_nm > 0) {                              /* a stand-in: say so, every time */
+        snprintf(t, sizeof(t), "%s has none: from %s, %ld nm", centre->code, r->station, lroundf(wx->dist_nm));
+        wx_line(t, amber, true);
+    }
+    wx_wind_text(r, t, sizeof(t));
+    char w2[160];                                       /* room for any of the texts above */
+    snprintf(w2, sizeof(w2), "Wind %s", t);
+    wx_line(w2, lv_color_white(), false);
+    wx_vis_text(r, t, sizeof(t));
+    snprintf(w2, sizeof(w2), "Vis %s%s%s", t, r->weather[0] ? "  " : "", r->weather);
+    wx_line(w2, lv_color_white(), false);
+    wx_cloud_text(r, t, sizeof(t));
+    snprintf(w2, sizeof(w2), "Cloud %s", t);
+    wx_line(w2, lv_color_white(), true);
+    char tq[32];
+    wx_temp_text(r, t, sizeof(t));
+    wx_qnh_text(r, tq, sizeof(tq));
+    snprintf(w2, sizeof(w2), "%s   %s", t, tq);
+    wx_line(w2, lv_color_white(), false);
+
+    /* Each runway's into-wind end: headwind, and crosswind (with gusts). */
+    wx_rwy_t rw[12];
+    int best;
+    size_t n = wx_runways(r, centre, rw, 12, &best);
+    if (n == 0) {
+        wx_line("No runways known here", grey, false);
+    } else if (best < 0) {
+        wx_line(r->wspd == 0 ? "Calm: any runway" : "No steady wind: no favourite", grey, false);
+    } else {
+        lv_obj_t *head = list_row(wx_view);
+        cell(head, "Rwy", 64, LV_TEXT_ALIGN_LEFT, grey);
+        cell(head, "Head", 72, LV_TEXT_ALIGN_RIGHT, grey);
+        cell(head, "Cross", 140, LV_TEXT_ALIGN_RIGHT, grey);
+        for (size_t i = 0; i < n; i++) {
+            const wx_rwy_t *e = &rw[i];
+            lv_obj_t *rr = list_row(wx_view);
+            snprintf(t, sizeof(t), "%s%s", e->approx ? "~" : "", e->name);
+            cell(rr, t, 64, LV_TEXT_ALIGN_LEFT, (int)i == best ? lv_palette_main(LV_PALETTE_GREEN) : lv_color_white());
+            snprintf(t, sizeof(t), "%ld", lroundf(e->head_kt));
+            cell(rr, t, 72, LV_TEXT_ALIGN_RIGHT, e->head_kt < -0.5f ? amber : lv_color_white());   /* tailwind */
+            long c = labs(lroundf(e->cross_kt)), g = labs(lroundf(e->gust_cross_kt));
+            const char *side = c == 0 ? "" : e->cross_kt > 0 ? " R" : " L";
+            if (g > c) snprintf(t, sizeof(t), "%ld%s, G%ld", c, side, g);
+            else snprintf(t, sizeof(t), "%ld%s", c, side);
+            cell(rr, t, 140, LV_TEXT_ALIGN_RIGHT, (g > c ? g : c) >= WX_CROSS_WARN ? amber : lv_color_white());
+        }
+    }
+    wx_line("METAR", grey, false);
+    wx_line(r->raw, lv_palette_main(LV_PALETTE_LIGHT_BLUE), true);
+    if (r->taf[0]) {
+        wx_line("TAF", grey, false);
+        wx_line(r->taf, lv_palette_main(LV_PALETTE_LIGHT_BLUE), true);
+    }
+    lv_obj_t *src = wx_line("aviationweather.gov (NOAA). For interest: not a briefing.", grey, true);
+    lv_obj_set_style_text_font(src, &lv_font_montserrat_16, 0);
+}
+
+/* Runs in the LVGL task, once a second: anything new? The tab is redrawn
+ * only when the report itself changes (a redraw scrolls back to the top,
+ * which is no fun halfway down a TAF); once a minute just the age moves on. */
+static void weather_timer_cb(lv_timer_t *t)
+{
+    static uint32_t seen;
+    static int ticks;
+    static char shown[48];                             /* which report the tab shows */
+    if (wx == NULL) return;
+    if (weather_version() != seen) {
+        seen = weather_version();
+        weather_get(wx);
+        wx_chip_show();
+        char key[48];
+        snprintf(key, sizeof(key), "%s %d%d %s %ld %u", wx->code, wx->have, wx->none_near, wx->r.station,
+                 (long)wx->r.obs, (unsigned)strlen(wx->r.taf));
+        if (strcmp(key, shown) != 0) {
+            strlcpy(shown, key, sizeof(shown));
+            wx_show();
+        }
+        ticks = 59;                                    /* the Settings line: now */
+    }
+    if (++ticks < 60) return;
+    ticks = 0;                                         /* once a minute: */
+    char a[40] = "nothing yet";
+    if (wx_age_label && wx->have) {
+        int age = wx_age_text(a, sizeof(a));
+        lv_label_set_text(wx_age_label, a);
+        lv_obj_set_style_text_color(wx_age_label, lv_palette_main(age > WX_OLD_S ? LV_PALETTE_AMBER : LV_PALETTE_GREY), 0);
+    }
+    if (weather_info_label) {
+        weather_stats_t st;
+        weather_stats(&st);
+        if (wx->have) wx_age_text(a, sizeof(a));
+        else if (strcmp(wx->code, centre->code) == 0) snprintf(a, sizeof(a), "none within %d nm", WEATHER_NEAR_NM);
+        lv_label_set_text_fmt(weather_info_label, "Weather: %s %s; %" PRIu32 " asked, %" PRIu32 " failed%s",
+                              wx->have ? wx->r.station : "", a, st.asked, st.failed,
+                              st.failed ? (st.last_status ? " (server busy)" : " (network)") : "");
+    }
+}
+
 /* --- The mirror (ticket 21) ----------------------------------------------------------
  * Once a second the screen task writes down what it is showing, as JSON
  * (mirror_json.c), and hands it to mirror.c, which serves it as /data.json.
@@ -2898,8 +3078,9 @@ static void build_ui(void)
      * scroll) or Movements (ticket 15). ---- */
     list_styles_init();
     lv_obj_t *list = pane(488, 0, 312, 300);
-    tab_flights = tab(list, "Flights", 0, tab_flights_cb);
-    tab_moves   = tab(list, "Movements", 152, tab_moves_cb);
+    tab_flights = tab(list, "Flights", 0, 80, tab_flights_cb);     /* ticket 23: 80 + 4 + 128 + 4 + 78 = 294, */
+    tab_moves   = tab(list, "Movements", 84, 128, tab_moves_cb);   /* the pane's inside width            */
+    tab_wx      = tab(list, "Wx", 216, 78, tab_wx_cb);
     lv_obj_add_event_cb(tab_moves, tab_moves_held_cb, LV_EVENT_LONG_PRESSED, NULL);   /* ticket 18 */
     flights_view = lv_obj_create(list);
     lv_obj_remove_style_all(flights_view);
@@ -2912,6 +3093,12 @@ static void build_ui(void)
     lv_obj_set_pos(moves_view, 0, 38);
     lv_obj_set_flex_flow(moves_view, LV_FLEX_FLOW_COLUMN);
     lv_obj_set_scroll_dir(moves_view, LV_DIR_VER);           /* drag to scroll */
+    wx_view = lv_obj_create(list);                           /* ticket 23: the weather, the same way */
+    lv_obj_remove_style_all(wx_view);
+    lv_obj_set_size(wx_view, LV_PCT(100), 244);
+    lv_obj_set_pos(wx_view, 0, 38);
+    lv_obj_set_flex_flow(wx_view, LV_FLEX_FLOW_COLUMN);
+    lv_obj_set_scroll_dir(wx_view, LV_DIR_VER);
     lv_obj_t *head = list_row(flights_view);
     cell(head, "Flight", 104, LV_TEXT_ALIGN_LEFT, lv_palette_main(LV_PALETTE_GREY));
     cell(head, "Alt", 76, LV_TEXT_ALIGN_RIGHT, lv_palette_main(LV_PALETTE_GREY));
@@ -2965,7 +3152,7 @@ static void build_ui(void)
     gear_btn = button(row, LV_SYMBOL_SETTINGS, 48, 44, settings_open_cb, NULL);
     show_range();
     list_show();                                           /* fill the list (needs count_label) */
-    tabs_show(false);                                      /* Flights first */
+    tabs_show(TAB_FLIGHTS);                                /* Flights first */
     detail_show();                                         /* "Tap a flight" until you do */
 
     /* ---- Settings panel (hidden): tickets 03-06 live here now ---- */
@@ -3018,6 +3205,7 @@ static void build_ui(void)
     adsb_info_label = text(settings_panel, "adsb.fi: waiting for Wi-Fi", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     ogn_info_label = text(settings_panel, "OGN: starting", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));
     routes_info_label = text(settings_panel, "Routes: none yet", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));   /* stage 3 */
+    weather_info_label = text(settings_panel, "Weather: nothing yet", FONT_PANE, lv_palette_main(LV_PALETTE_GREY));   /* ticket 23 */
     lv_obj_set_width(ogn_info_label, LV_PCT(100));                  /* long: wraps */
     night_label  = text(settings_panel, "Night mode on", FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
     lv_obj_add_flag(night_label, LV_OBJ_FLAG_HIDDEN);
@@ -3050,6 +3238,7 @@ static void build_ui(void)
     lv_timer_create(clock_timer_cb, 250, NULL);      /* clock: check 4x a second    */
     lv_timer_create(adsb_timer_cb, 200, NULL);       /* live traffic: check 5x a second */
     lv_timer_create(mirror_timer_cb, 1000, NULL);    /* ticket 21: the picture as data, once a second */
+    lv_timer_create(weather_timer_cb, 1000, NULL);   /* ticket 23: new weather? */
     lv_timer_create(motion_timer_cb, MOTION_TICK_MS, NULL);   /* gliding: 3 blips every 100 ms */
     lv_timer_create(declutter_timer_cb, DECLUTTER_MS, NULL);  /* crowded labels take turns */
 }
@@ -3185,6 +3374,7 @@ void app_main(void)
     ota_boot_check();                                /* ticket 20: new version on trial? one rolled back? */
     mirror_init();                                   /* ticket 21: before the screen publishes to it */
     mirror_buf = heap_caps_malloc(MIRROR_BUF, MALLOC_CAP_SPIRAM);
+    wx = heap_caps_calloc(1, sizeof(weather_t), MALLOC_CAP_SPIRAM);   /* ticket 23 */
     const char *why = health_last_restart();         /* ticket 20: a watchdog? say so */
     if (why[0]) snprintf(last_crash, sizeof(last_crash), "Last restart: %s", why);
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
@@ -3237,6 +3427,8 @@ void app_main(void)
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
     routes_start(net_events, NET_ONLINE);                         /* so does this one */
     ogn_start(net_events, NET_ONLINE);                            /* ticket 17: gliders (and the DDB) */
+    weather_start(net_events, NET_ONLINE);                        /* ticket 23: METAR and TAF */
+    weather_watch(centre);
     adsb_set_source(source <= ADSB_SOURCE_BOTH ? source : ADSB_SOURCE_BOTH);   /* as saved */
     ogn_show_unnamed(ogn_unnamed);                   /* ticket 19: as saved */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */

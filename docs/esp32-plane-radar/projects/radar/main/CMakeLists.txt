@@ -19,6 +19,8 @@ idf_component_register(
         "health.c"
         "mirror_json.c"
         "mirror.c"
+        "wx.c"
+        "weather.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."
