@@ -51,6 +51,9 @@ typedef struct {
     const wx_report_t *wx;         /* ticket 23: the centre's weather; NULL = none (yet) */
     float wx_dist_nm;              /* 0: its own report; else a stand-in this far away  */
     bool wx_none_near;             /* asked: no report within 50 nm                       */
+    bool wx_awos;                  /* ticket 25: the airport's own AWOS                    */
+    const char *wx_taf_from;       /*   with an AWOS: whose TAF it is ("" or NULL: none)   */
+    float wx_taf_nm;               /*   and how far away                                   */
     const ru_result_t *use;        /* ticket 24: the runway in use here; NULL = nothing yet */
 } mirror_state_t;
 

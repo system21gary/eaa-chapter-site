@@ -1,7 +1,8 @@
 /*
- * ESP32 Plane Radar · Ticket 24 (runway in use), stage 3: on the mirror too.
- * Stage 2: which runway they're really using, worked out from the traffic,
- * on the Wx tab and the radar.
+ * ESP32 Plane Radar · Ticket 25 (the airport's own weather station), stage 3:
+ * on the mirror too. Stage 2: 5B2's AWOS every minute, read from its METAR
+ * text (metar.c, awos.c), on the Wx tab, the arrow and the runways. The TAF
+ * still from a neighbour.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -10,8 +11,9 @@
  * 14 (routes from hexdb.io), 15 (the Movements board), 17 (gliders, OGN) and
  * 18 (any airport, remembered), 19 (setup from a phone, settings page) and
  * 20 (watchdogs, night, updates over Wi-Fi), 21 (the web mirror: a halo,
- * the airline, a full page per aircraft) and 23 (the weather: METAR, TAF,
- * the wind on each runway, the arrow).
+ * the airline, a full page per aircraft), 23 (the weather: METAR, TAF,
+ * the wind on each runway, the arrow) and 24 (the runway in use, from the
+ * traffic; on the mirror too).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -3077,9 +3079,23 @@ static void wx_radar_update(void)
     if (rwy_obj) lv_obj_invalidate(rwy_obj);
 }
 
+static void wx_fill(void);
+
+/* Ticket 25: an AWOS sends a new report every minute, and each one rebuilds
+ * the tab. Put the reader back where they were, not at the top.          */
 static void wx_show(void)
 {
     if (wx_view == NULL || wx == NULL || lv_obj_has_flag(wx_view, LV_OBJ_FLAG_HIDDEN)) return;
+    lv_coord_t y = lv_obj_get_scroll_y(wx_view);
+    wx_fill();
+    if (y > 0) {
+        lv_obj_update_layout(wx_view);                  /* how tall it is now ... */
+        lv_obj_scroll_to_y(wx_view, y, LV_ANIM_OFF);    /* ... so LVGL can scroll back (as far as it goes) */
+    }
+}
+
+static void wx_fill(void)
+{
     wx_age_label = NULL;                                /* about to go, with the rest */
     lv_obj_clean(wx_view);
     lv_color_t grey = lv_palette_main(LV_PALETTE_GREY), amber = lv_palette_main(LV_PALETTE_AMBER);
@@ -3111,7 +3127,10 @@ static void wx_show(void)
     int age = wx_age_text(t, sizeof(t));
     wx_age_label = cell(row, t, 158, LV_TEXT_ALIGN_RIGHT, age > WX_OLD_S ? amber : grey);
     lv_obj_set_style_text_font(wx_age_label, &lv_font_montserrat_16, 0);
-    if (wx->dist_nm > 0) {                              /* a stand-in: say so, every time */
+    if (wx->awos) {                                     /* ticket 25: its own, every minute */
+        snprintf(t, sizeof(t), "%s's own weather station (AWOS)", centre->code);
+        wx_line(t, lv_palette_main(LV_PALETTE_GREEN), true);
+    } else if (wx->dist_nm > 0) {                       /* a stand-in: say so, every time */
         snprintf(t, sizeof(t), "%s has none: from %s, %ld nm", centre->code, r->station, lroundf(wx->dist_nm));
         wx_line(t, amber, true);
     }
@@ -3158,13 +3177,19 @@ static void wx_show(void)
             cell(rr, t, 140, LV_TEXT_ALIGN_RIGHT, (g > c ? g : c) >= WX_CROSS_WARN ? amber : lv_color_white());
         }
     }
-    wx_line("METAR", grey, false);
+    wx_line(wx->awos ? "METAR (from the AWOS, each minute)" : "METAR", grey, false);
     wx_line(r->raw, lv_palette_main(LV_PALETTE_LIGHT_BLUE), true);
     if (r->taf[0]) {
-        wx_line("TAF", grey, false);
+        if (wx->awos && wx->taf_nm > 0) {               /* ticket 25: a neighbour's forecast: whose */
+            snprintf(t, sizeof(t), "TAF: %s's, %ld nm away", wx->taf_from, lroundf(wx->taf_nm));
+            wx_line(t, grey, false);
+        } else {
+            wx_line("TAF", grey, false);
+        }
         wx_line(r->taf, lv_palette_main(LV_PALETTE_LIGHT_BLUE), true);
     }
-    lv_obj_t *src = wx_line("aviationweather.gov (NOAA). For interest: not a briefing.", grey, true);
+    lv_obj_t *src = wx_line(wx->awos ? "The AWOS: online.saiawos.com. TAF: aviationweather.gov (NOAA). For interest: not a briefing."
+                                     : "aviationweather.gov (NOAA). For interest: not a briefing.", grey, true);
     lv_obj_set_style_text_font(src, &lv_font_montserrat_16, 0);
 }
 
@@ -3206,8 +3231,8 @@ static void weather_timer_cb(lv_timer_t *t)
         weather_stats(&st);
         if (wx->have) wx_age_text(a, sizeof(a));
         else if (strcmp(wx->code, centre->code) == 0) snprintf(a, sizeof(a), "none within %d nm", WEATHER_NEAR_NM);
-        lv_label_set_text_fmt(weather_info_label, "Weather: %s %s; %" PRIu32 " asked, %" PRIu32 " failed%s",
-                              wx->have ? wx->r.station : "", a, st.asked, st.failed,
+        lv_label_set_text_fmt(weather_info_label, "Weather: %s%s %s; %" PRIu32 " asked, %" PRIu32 " failed%s",
+                              wx->have ? wx->r.station : "", wx->have && wx->awos ? " AWOS" : "", a, st.asked, st.failed,
                               st.failed ? (st.last_status ? " (server busy)" : " (network)") : "");
     }
 }
@@ -3256,6 +3281,9 @@ static void mirror_timer_cb(lv_timer_t *t)
         .wx = (wx && wx->have && strcmp(wx->code, centre->code) == 0) ? &wx->r : NULL,
         .wx_dist_nm = wx ? wx->dist_nm : 0,
         .wx_none_near = wx && !wx->have && wx->none_near && strcmp(wx->code, centre->code) == 0,
+        .wx_awos = wx && wx->have && wx->awos && strcmp(wx->code, centre->code) == 0,   /* ticket 25 */
+        .wx_taf_from = wx ? wx->taf_from : "",
+        .wx_taf_nm = wx ? wx->taf_nm : 0,
         .use = use,                                /* ticket 24: mirror_json checks it's this centre's */
     };
     if (routes_info_label) {                       /* stage 3: Settings, once a second, if it changed */

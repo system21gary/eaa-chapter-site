@@ -69,7 +69,7 @@ tr.row{cursor:pointer}
       <div class="box"><h2>Movements</h2><div id="mv"></div></div>
       <div class="box" id="wxb"><h2>Weather</h2><div id="wx"></div></div>
     </div>
-    <div id="foot">Plane Radar mirror · Data: adsb.fi, OGN, hexdb.io, adsbdb.com, aviationweather.gov · F: full screen · ↑↓: choose · Enter: full page · Esc: back</div>
+    <div id="foot">Plane Radar mirror · Data: adsb.fi, OGN, hexdb.io, adsbdb.com, aviationweather.gov, saiawos.com (5B2) · F: full screen · ↑↓: choose · Enter: full page · Esc: back</div>
   </div>
 </div>
 <script>
@@ -276,7 +276,8 @@ function wxBox() {
     var z = new Date(w.obs * 1000), age = wxAge(), ago = age > 0 ? (age < 7200 ? Math.floor(age / 60) + " min ago" : Math.floor(age / 3600) + " h ago") : "";
     h += '<div><b>' + esc(w.st) + '</b> &nbsp;<span class="cat" style="color:' + (CAT[w.cat] || "#9e9e9e") + '">' + esc(w.cat) + '</span> &nbsp;<span class="' + (age > 90 * 60 ? "am" : "gr") + '">' +
       pad(z.getUTCHours()) + ":" + pad(z.getUTCMinutes()) + "Z" + (ago ? ", " + ago : "") + "</span></div>";
-    if (w.d > 0) h += '<div class="am">' + esc(D.centre.code) + " has none: from " + esc(w.st) + ", " + Math.round(w.d) + " nm</div>";
+    if (w.aw) h += '<div class="gn">' + esc(D.centre.code) + "&#39;s own weather station (AWOS)</div>";   /* ticket 25 */
+    else if (w.d > 0) h += '<div class="am">' + esc(D.centre.code) + " has none: from " + esc(w.st) + ", " + Math.round(w.d) + " nm</div>";
     h += "<table><tr><td>Wind</td><td>" + esc(w.wind) + "</td></tr><tr><td>Vis</td><td>" + esc(w.vis) + (w.wxs ? " &nbsp;" + esc(w.wxs) : "") + "</td></tr>" +
       "<tr><td>Cloud</td><td style=\"white-space:normal\">" + esc(w.cloud) + "</td></tr><tr><td>Temp</td><td>" + esc(w.temp) + "</td></tr><tr><td>Pressure</td><td>" + esc(w.qnh) + "</td></tr></table>";
     if (!w.rw.length) h += '<div class="gr">No runways known here</div>';
@@ -290,8 +291,11 @@ function wxBox() {
       });
       h += "</table>";
     }
-    h += '<h3>METAR</h3><div class="raw">' + esc(w.raw) + "</div>" + (w.taf ? '<h3>TAF</h3><div class="raw">' + esc(w.taf) + "</div>" : "") +
-      '<div class="gr" style="font-size:.75em;margin-top:.5em">aviationweather.gov (NOAA). For interest: not a briefing.</div>';
+    var tafHead = w.aw && w.tn > 0 ? "TAF: " + esc(w.tf) + "&#39;s, " + Math.round(w.tn) + " nm away" : "TAF";   /* ticket 25: whose */
+    h += '<h3>METAR' + (w.aw ? ' <span class="gr">(from the AWOS, each minute)</span>' : "") + '</h3><div class="raw">' + esc(w.raw) + "</div>" +
+      (w.taf ? "<h3>" + tafHead + '</h3><div class="raw">' + esc(w.taf) + "</div>" : "") +
+      '<div class="gr" style="font-size:.75em;margin-top:.5em">' + (w.aw ? "The AWOS: online.saiawos.com. TAF: aviationweather.gov (NOAA)." : "aviationweather.gov (NOAA).") +
+      " For interest: not a briefing.</div>";
   }
   if (h !== wxShown) { wxShown = h; $("#wx").innerHTML = h; }   /* unchanged: leave it (and its scroll) alone */
 }

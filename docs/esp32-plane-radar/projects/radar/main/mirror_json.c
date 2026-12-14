@@ -59,6 +59,11 @@ static void put_weather(out_t *o, const mirror_state_t *s)
     key_str(o, "wxs", w->weather);  put(o, ",");
     key_str(o, "raw", w->raw);      put(o, ",");
     key_str(o, "taf", w->taf);
+    if (s->wx_awos) {                                       /* ticket 25: "aw": the AWOS; "tf", "tn": whose TAF */
+        put(o, ",\"aw\":true,");
+        key_str(o, "tf", s->wx_taf_from ? s->wx_taf_from : "");
+        put(o, ",\"tn\":%.1f", s->wx_taf_nm);
+    }
     wx_rwy_t rw[12];
     int best;
     size_t n = wx_runways(w, s->centre, rw, 12, &best);
