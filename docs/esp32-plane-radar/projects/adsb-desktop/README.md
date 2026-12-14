@@ -1,4 +1,4 @@
-# adsb-desktop (tickets 11, 14 to 17, 23 and 24: GJA-1018, GJA-1021 to GJA-1024)
+# adsb-desktop (tickets 11, 14 to 17, 23, 24 and 25: GJA-1018, GJA-1021 to GJA-1024)
 
 Desktop prototype of the radar's ADS-B feed. Prove the data on the PC first;
 the board gets the same logic in ticket 12.
@@ -180,3 +180,36 @@ node runways.mjs EGBB --file captures/runways-EGBB-....jsonl    # play a saved r
   don't count, then a change to 15. Recordings of real traffic stay in
   `captures/` (adsb.fi data: personal, non-commercial; not republished).
 
+
+## The airport's own weather station (ticket 25): `awos.mjs`, `metar.mjs`
+
+Saratoga County (5B2) has an AWOS that measures every minute but sends
+nothing to aviationweather.gov, so weather.mjs shows Albany's (18 nm away).
+Its maker, SAI, shows it on a web page, which gets its numbers from
+`webgetjson.php`: about 1.4 KB of JSON with a METAR made fresh each minute.
+`awos.mjs` reads that one line with `metar.mjs`, a METAR reader that works
+from the text (aviationweather.gov's JSON comes decoded; this doesn't). The
+same rules, line for line, as the board's `radar/main/metar.c` and `awos.c`
+(lesson 25).
+
+```
+node awos.mjs --file fixtures/awos-5b2-synthetic.jsonl   # offline: made-up minutes, the awkward ones
+node awos.mjs                                            # 5B2 now, and Albany's for comparison (and its TAF)
+node awos.mjs --watch                                    # one line a minute (Ctrl+C to stop)
+node awos.mjs --watch --save                             # ... and keep each reply in captures/
+node metar.mjs "METAR EGBB 142250Z 20004KT 9999 FEW030 08/05 Q1019"   # any METAR, group by group
+```
+
+- Only the METAR line is read. The JSON's `timestamp` comes from the
+  server's clock, which was 14 hours out; its `wndDir` wanders while the
+  wind is calm.
+- Missing values come as M (`MMMMMKT`, `09/MM`). A minute with no wind
+  isn't used: the last good one stays. After 20 minutes with nothing new the
+  board goes back to aviationweather.gov's nearest report.
+- Airports with a feed are listed in `AWOS_SITES`, here and in
+  `radar/main/awos.c`: just 5B2 for now.
+- Polite: once a minute at most (SAI's page asks every 6 s). Not a published
+  service, "advisory use only": for interest, never a briefing.
+- `fixtures/awos-5b2-synthetic.jsonl` is made up: calm, a wind, variable, an
+  "M" minute, gusts and snow, a broken reply, fog, then a station that stops
+  for over 20 minutes.
