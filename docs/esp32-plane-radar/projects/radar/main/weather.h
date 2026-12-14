@@ -1,6 +1,6 @@
 /*
  * ESP32 Plane Radar · weather.h: the radar airport's METAR and TAF.
- * Ticket 23 (weather).
+ * Ticket 23 (weather); ticket 25 (the airport's own weather station).
  *
  * A background task asks aviationweather.gov (NOAA) for the airport's
  * latest METAR and TAF every 10 minutes, and straight away when the radar
@@ -12,6 +12,12 @@
  * with one within 50 nm stands in, and the screen says which and how far:
  * honest, like "~" on the Movements board. Its weather is for guidance,
  * never a briefing.
+ *
+ * Ticket 25: an airport with its own weather station on the web (awos.h)
+ * gets that instead, every minute: its own wind, not a neighbour's. The
+ * TAF still comes from aviationweather.gov (an AWOS makes no forecast):
+ * the screen says whose. If the AWOS stops (20 minutes with nothing
+ * new), the METAR comes back, with the stand-in's name, as before.
  *
  * The screen task copies the latest with weather_get() and checks
  * weather_version() to know when to redraw: the network never touches LVGL.
@@ -33,6 +39,9 @@ typedef struct {
     float       dist_nm;                   /* from that airport to the station (0: its own)     */
     bool        none_near;                 /* asked: no report within WEATHER_NEAR_NM           */
     int64_t     fetched_us;                /* esp_timer time of the last good answer            */
+    bool        awos;                      /* ticket 25: r is the airport's own AWOS            */
+    char        taf_from[5];               /*   with an AWOS: whose TAF r.taf is ("" none)       */
+    float       taf_nm;                    /*   and how far away it is                           */
     wx_report_t r;
 } weather_t;
 

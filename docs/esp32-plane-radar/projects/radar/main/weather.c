@@ -1,12 +1,14 @@
 /*
- * ESP32 Plane Radar · weather.c. Ticket 23 (weather).
+ * ESP32 Plane Radar · weather.c. Ticket 23 (weather); ticket 25 (an AWOS).
  */
 #include "weather.h"
+#include "awos.h"                       /* ticket 25: the airport's own weather station */
 #include "health.h"                     /* ticket 20: the watchdog for network tasks */
 
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 
 #include "esp_crt_bundle.h"
 #include "esp_heap_caps.h"
@@ -95,7 +97,8 @@ static int fetch(const char *url, reply_t *reply)
     if (status != 200 && status != 204) {
         stats.failed++;
         stats.last_status = status;
-        ESP_LOGW(TAG, "%s: HTTP %d", url + strlen(API), status);   /* 502/504: "try again soon" */
+        bool ours = strncmp(url, API, strlen(API)) == 0;          /* ticket 25: not every address is the API's */
+        ESP_LOGW(TAG, "%s: HTTP %d", ours ? url + strlen(API) : url, status);   /* 502/504: "try again soon" */
     }
     return status;
 }
@@ -118,17 +121,39 @@ static void publish(const weather_t *w, uint32_t gen)
     xSemaphoreGive(lock);
 }
 
+/* Ticket 25: what to show. The AWOS while it's fresh, with the TAF from
+ * aviationweather.gov's answer (its own airport's, or the stand-in's). */
+static void with_awos(weather_t *out, const weather_t *metar, const wx_report_t *awos, const char *code, int64_t got_us)
+{
+    memset(out, 0, sizeof(*out));
+    strlcpy(out->code, code, sizeof(out->code));
+    out->have = true;
+    out->awos = true;
+    out->fetched_us = got_us;
+    out->r = *awos;
+    if (metar->have && strcmp(metar->code, code) == 0 && metar->r.taf[0]) {
+        strlcpy(out->r.taf, metar->r.taf, sizeof(out->r.taf));
+        strlcpy(out->taf_from, metar->r.station, sizeof(out->taf_from));
+        out->taf_nm = metar->dist_nm;
+    }
+}
+
 static void weather_task(void *arg)
 {
     reply_t reply = { .data = heap_caps_malloc(REPLY_MAX, MALLOC_CAP_SPIRAM) };
-    weather_t *w = heap_caps_calloc(1, sizeof(weather_t), MALLOC_CAP_SPIRAM);   /* the one being made */
-    if (reply.data == NULL || w == NULL) {
+    weather_t *w = heap_caps_calloc(1, sizeof(weather_t), MALLOC_CAP_SPIRAM);       /* the one being made */
+    weather_t *metar = heap_caps_calloc(1, sizeof(weather_t), MALLOC_CAP_SPIRAM);   /* ticket 25: aviationweather.gov's last */
+    wx_report_t *awos = heap_caps_calloc(1, sizeof(wx_report_t), MALLOC_CAP_SPIRAM); /* ticket 25: the AWOS's last good one */
+    if (reply.data == NULL || w == NULL || metar == NULL || awos == NULL) {
         ESP_LOGE(TAG, "No PSRAM: no weather");
         vTaskDelete(NULL);
     }
     char station[5] = "";                    /* where the last report came from ... */
     uint32_t station_gen = 0;                /* ... for this 'want' (gen 0 = none)  */
-    uint32_t wait_s = 0, failures = 0;
+    uint32_t failures = 0, awos_failures = 0, gen = 0;
+    int64_t metar_due_us = 0, awos_due_us = 0, awos_got_us = 0;
+    bool shown_awos = false;
+    uint32_t wait_s = 0;
     char url[160];
 
     health_id_t hb = health_watch("weather", 120);
@@ -144,60 +169,109 @@ static void weather_task(void *arg)
         xSemaphoreGive(lock);
         if (a.code[0] == '\0') { wait_s = EVERY_S; continue; }
         if (station_gen != a.gen) station[0] = '\0';     /* a new airport (or HOME moved): find its station */
-
-        memset(w, 0, sizeof(*w));
-        strlcpy(w->code, a.code, sizeof(w->code));
-        int status = 0;
-        bool got = false;
-        /* 1. Its own station (or the stand-in we found last time). */
-        const char *ask = station[0] ? station : a.icao;
-        if (ask[0]) {
-            snprintf(url, sizeof(url), API "&taf=true&ids=%s", ask);
-            status = fetch(url, &reply);
-            health_beat(hb);
-            got = status == 200 && wx_parse_nearest(reply.data, reply.len, a.lat, a.lon, WEATHER_NEAR_NM, &w->r, &w->dist_nm);
-            if (status == 204 || (status == 200 && !got)) station[0] = '\0';   /* it has nothing: look around */
+        if (gen != a.gen) {                                /* ticket 25: and ask both now */
+            gen = a.gen;
+            metar_due_us = awos_due_us = 0;
+            memset(metar, 0, sizeof(*metar));
+            awos_got_us = 0;
+            failures = awos_failures = 0;
+            shown_awos = false;
         }
-        /* 2. No report there: the nearest with one, in a box about 100 nm across. */
-        if (!got && (status == 204 || status == 200 || !ask[0])) {
-            double dlat = WEATHER_NEAR_NM / 60.0, dlon = dlat / fmax(cos(a.lat * M_PI / 180), 0.1);
-            snprintf(url, sizeof(url), API "&bbox=%.3f,%.3f,%.3f,%.3f",
-                     fmax(a.lat - dlat, -90), fmax(a.lon - dlon, -180), fmin(a.lat + dlat, 90), fmin(a.lon + dlon, 180));
-            status = fetch(url, &reply);
-            health_beat(hb);
-            if (status == 200 && wx_parse_nearest(reply.data, reply.len, a.lat, a.lon, WEATHER_NEAR_NM, &w->r, &w->dist_nm)) {
-                char near[5];
-                strlcpy(near, w->r.station, sizeof(near));
-                snprintf(url, sizeof(url), API "&taf=true&ids=%s", near);   /* again, with its TAF */
+        const char *feed = awos_url(a.code);               /* ticket 25: NULL for most airports */
+        bool changed = false;
+
+        /* 1. aviationweather.gov, every 10 minutes: the METAR and TAF. */
+        if (esp_timer_get_time() >= metar_due_us) {
+            memset(w, 0, sizeof(*w));
+            strlcpy(w->code, a.code, sizeof(w->code));
+            int status = 0;
+            bool got = false;
+            /* 1a. Its own station (or the stand-in we found last time). */
+            const char *ask = station[0] ? station : a.icao;
+            if (ask[0]) {
+                snprintf(url, sizeof(url), API "&taf=true&ids=%s", ask);
                 status = fetch(url, &reply);
                 health_beat(hb);
-                if (status == 200) wx_parse_nearest(reply.data, reply.len, a.lat, a.lon, WEATHER_NEAR_NM, &w->r, &w->dist_nm);
-                got = true;                                /* the box's report stands, TAF or not */
-                status = 200;
-            } else if (status == 204 || status == 200) {
-                w->none_near = true;                       /* a real answer: nothing near */
-                got = true;
-                status = 200;
+                got = status == 200 && wx_parse_nearest(reply.data, reply.len, a.lat, a.lon, WEATHER_NEAR_NM, &w->r, &w->dist_nm);
+                if (status == 204 || (status == 200 && !got)) station[0] = '\0';   /* it has nothing: look around */
+            }
+            /* 1b. No report there: the nearest with one, in a box about 100 nm across. */
+            if (!got && (status == 204 || status == 200 || !ask[0])) {
+                double dlat = WEATHER_NEAR_NM / 60.0, dlon = dlat / fmax(cos(a.lat * M_PI / 180), 0.1);
+                snprintf(url, sizeof(url), API "&bbox=%.3f,%.3f,%.3f,%.3f",
+                         fmax(a.lat - dlat, -90), fmax(a.lon - dlon, -180), fmin(a.lat + dlat, 90), fmin(a.lon + dlon, 180));
+                status = fetch(url, &reply);
+                health_beat(hb);
+                if (status == 200 && wx_parse_nearest(reply.data, reply.len, a.lat, a.lon, WEATHER_NEAR_NM, &w->r, &w->dist_nm)) {
+                    char near[5];
+                    strlcpy(near, w->r.station, sizeof(near));
+                    snprintf(url, sizeof(url), API "&taf=true&ids=%s", near);   /* again, with its TAF */
+                    status = fetch(url, &reply);
+                    health_beat(hb);
+                    if (status == 200) wx_parse_nearest(reply.data, reply.len, a.lat, a.lon, WEATHER_NEAR_NM, &w->r, &w->dist_nm);
+                    got = true;                            /* the box's report stands, TAF or not */
+                    status = 200;
+                } else if (status == 204 || status == 200) {
+                    w->none_near = true;                   /* a real answer: nothing near */
+                    got = true;
+                    status = 200;
+                }
+            }
+            if (got && status == 200) {
+                w->have = !w->none_near;
+                if (w->have) {
+                    strlcpy(station, w->r.station, sizeof(station));   /* ask it directly next time */
+                    station_gen = a.gen;
+                    if (strcmp(w->r.station, a.icao) == 0) w->dist_nm = 0;   /* its own */
+                }
+                w->fetched_us = esp_timer_get_time();
+                *metar = *w;                               /* kept: the AWOS may want its TAF */
+                changed = true;
+                failures = 0;
+                metar_due_us = esp_timer_get_time() + EVERY_S * 1000000LL;
+                if (w->have) ESP_LOGI(TAG, "%s: %s%s", a.code, w->r.raw, w->r.taf[0] ? " (and a TAF)" : "");
+                else ESP_LOGI(TAG, "%s: no METAR within %d nm", a.code, WEATHER_NEAR_NM);
+            } else {
+                failures++;                                /* keep the last report; try again soon */
+                uint32_t s = RETRY_S << (failures < 4 ? failures - 1 : 3);
+                metar_due_us = esp_timer_get_time() + (int64_t)(s > EVERY_S ? EVERY_S : s) * 1000000LL;
             }
         }
-        if (got && status == 200) {
-            w->have = !w->none_near;
-            if (w->have) {
-                strlcpy(station, w->r.station, sizeof(station));   /* ask it directly next time */
-                station_gen = a.gen;
-                if (strcmp(w->r.station, a.icao) == 0) w->dist_nm = 0;   /* its own */
+
+        /* 2. Ticket 25: the airport's own AWOS, every minute. */
+        if (feed && esp_timer_get_time() >= awos_due_us) {
+            int status = fetch(feed, &reply);
+            health_beat(hb);
+            if (status == 200 && awos_parse(reply.data, reply.len, time(NULL), awos)) {
+                awos->lat = (float)a.lat;                  /* it doesn't say where it is: we know */
+                awos->lon = (float)a.lon;
+                awos_got_us = esp_timer_get_time();
+                awos_failures = 0;
+                changed = true;
+                awos_due_us = awos_got_us + AWOS_EVERY_S * 1000000LL;
+                ESP_LOGI(TAG, "%s AWOS: %s", a.code, awos->raw);
+            } else {                                       /* trouble, or an "M" minute: keep the last */
+                awos_failures++;
+                uint32_t s = AWOS_EVERY_S << (awos_failures < 3 ? awos_failures - 1 : 2);   /* 1, 2, 4 min */
+                awos_due_us = esp_timer_get_time() + (int64_t)s * 1000000LL;
+                if (status == 200) ESP_LOGW(TAG, "%s AWOS: no wind in it, keeping the last", a.code);
             }
-            w->fetched_us = esp_timer_get_time();
-            publish(w, a.gen);
-            failures = 0;
-            wait_s = EVERY_S;
-            if (w->have) ESP_LOGI(TAG, "%s: %s%s", a.code, w->r.raw, w->r.taf[0] ? " (and a TAF)" : "");
-            else ESP_LOGI(TAG, "%s: no METAR within %d nm", a.code, WEATHER_NEAR_NM);
-        } else {
-            failures++;                                    /* keep the last report; try again soon */
-            wait_s = RETRY_S << (failures < 4 ? failures - 1 : 3);
-            if (wait_s > EVERY_S) wait_s = EVERY_S;
         }
+
+        /* 3. What to show: the AWOS while its latest is under 20 minutes old. */
+        time_t now = time(NULL);
+        bool fresh = feed && awos_got_us && awos->obs && now >= awos->obs && now - awos->obs <= AWOS_FRESH_S;
+        if (changed || fresh != shown_awos) {
+            if (fresh) with_awos(w, metar, awos, a.code, awos_got_us);
+            else *w = *metar;
+            if (fresh || metar->code[0]) publish(w, a.gen);   /* nothing at all yet: wait */
+            shown_awos = fresh;
+        }
+
+        int64_t due = metar_due_us;
+        if (feed && awos_due_us < due) due = awos_due_us;
+        int64_t ms = (due - esp_timer_get_time()) / 1000;
+        wait_s = ms <= 0 ? 0 : (uint32_t)((ms + 999) / 1000);
         if (!still_wanted(a.gen)) wait_s = 0;              /* moved meanwhile: go again now */
     }
 }

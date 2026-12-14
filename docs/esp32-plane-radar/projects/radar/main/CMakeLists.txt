@@ -22,6 +22,8 @@ idf_component_register(
         "wx.c"
         "weather.c"
         "runway_use.c"
+        "metar.c"
+        "awos.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."
