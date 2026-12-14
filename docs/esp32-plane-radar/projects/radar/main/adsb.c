@@ -1,5 +1,6 @@
 /*
- * ESP32 Plane Radar · adsb.c. Tickets 12, 15, 17, 18 and 20 (GJA-1019, GJA-1022, GJA-1024, GJA-1025, GJA-1027).
+ * ESP32 Plane Radar · adsb.c. Tickets 12, 15, 17, 18 and 20 (GJA-1019, GJA-1022, GJA-1024, GJA-1025, GJA-1027);
+ * ticket 24 (the runway in use).
  */
 #include "adsb.h"
 #include "health.h"                     /* ticket 20: the watchdog for network tasks */
@@ -37,6 +38,7 @@ static EventBits_t online;
 static QueueHandle_t out_queue;
 static adsb_where_fn where;
 static const airport_t *volatile watched;   /* set by the screen task (adsb_watch) */
+static const airport_t *volatile runways_at;   /* ticket 24: the centre (adsb_runways_at) */
 static volatile uint8_t source_mode = ADSB_SOURCE_ADSB;   /* ticket 17: ADS-B, OGN or both */
 
 #define MOVEMENTS_NM 50                      /* spec: arrivals from 50 nm out */
@@ -102,6 +104,40 @@ static void movements_step(const aircraft_t *all, size_t n, mv_input_t *in, char
     }
 }
 
+/* Ticket 24: the runway in use at the centre. Every aircraft goes in, OGN
+ * ones too (gliders at 5B2 use the runways); runway_use.c keeps only those
+ * low and near. 'in' is PSRAM scratch space, PARSE_MAX long.             */
+static void runways_step(const aircraft_t *all, size_t n, ru_input_t *in, adsb_batch_t *b)
+{
+    static const airport_t *field;
+    const airport_t *w = runways_at;
+    if (w == NULL) return;
+    if (w != field) {                        /* a new airport: start afresh */
+        ru_field_t f = { .lat = w->lat, .lon = w->lon, .elev_ft = w->elev_ft,
+                         .rwy = &RUNWAY_INFO[w->rwy_first], .n = w->rwy_count };
+        strlcpy(f.code, w->code, sizeof(f.code));
+        ru_reset(&f);
+        field = w;
+    }
+    time_t now = time(NULL);
+    if (now < CLOCK_OK) return;              /* movements need the real time */
+    for (size_t i = 0; i < n; i++) {
+        const aircraft_t *a = &all[i];
+        in[i] = (ru_input_t){ a->hex, a->callsign, a->lat, a->lon, a->alt_ft, a->on_ground,
+                              a->gs_kt, a->track_deg, a->vrate_fpm, a->pos_age_s };
+    }
+    ru_result_t *r = &b->use;
+    ru_get(r, now);
+    time_t had = r->n_seen ? r->seen[0].when : 0;   /* for the log: anything new? */
+    ru_update(in, n, now);
+    ru_get(r, now);
+    b->use_ready = true;
+    if (r->n_seen && r->seen[0].when != had)
+        ESP_LOGI(TAG, "Runway: %s %s on %s; in use: %s (%u of %u)", r->seen[0].callsign,
+                 r->seen[0].arrival ? "landing" : "taking off", r->seen[0].name,
+                 r->rwy >= 0 ? r->names : "?", r->votes, r->of);
+}
+
 /* The downloaded text grows in PSRAM as the pieces arrive. */
 typedef struct {
     char  *data;
@@ -147,9 +183,10 @@ static void adsb_task(void *arg)
     aircraft_t *all = heap_caps_calloc(PARSE_MAX, sizeof(aircraft_t), MALLOC_CAP_SPIRAM);
     mv_input_t *mv_in = heap_caps_calloc(PARSE_MAX, sizeof(mv_input_t), MALLOC_CAP_SPIRAM);
     char (*mv_ends)[2][5] = heap_caps_calloc(PARSE_MAX, sizeof(*mv_ends), MALLOC_CAP_SPIRAM);
+    ru_input_t *ru_in = heap_caps_calloc(PARSE_MAX, sizeof(ru_input_t), MALLOC_CAP_SPIRAM);   /* ticket 24 */
     esp_http_client_handle_t client = NULL;
     uint32_t wait_ms = POLL_MS;
-    if (all == NULL || mv_in == NULL || mv_ends == NULL) {
+    if (all == NULL || mv_in == NULL || mv_ends == NULL || ru_in == NULL) {
         ESP_LOGE(TAG, "No PSRAM for the parse buffer");
         vTaskDelete(NULL);
     }
@@ -251,6 +288,7 @@ static void adsb_task(void *arg)
             adsb_batch_t *b = heap_caps_calloc(1, sizeof(*b), MALLOC_CAP_SPIRAM);
             if (b) {
                 if (mode != ADSB_SOURCE_OGN) movements_step(all, total, mv_in, mv_ends, b);   /* ADS-B only, before the cut */
+                runways_step(all, total, ru_in, b);           /* ticket 24: everyone, before the cut */
                 b->n = total < TRAFFIC_MAX ? total : TRAFFIC_MAX;
                 memcpy(b->ac, all, b->n * sizeof(aircraft_t));
                 b->received = total;
@@ -291,6 +329,11 @@ void adsb_watch(const airport_t *field)
 {
     watched = field;                         /* one pointer: the task picks it up next poll */
     adsb_refresh_now();                      /* (ticket 18: OGN follows the radar's centre instead) */
+}
+
+void adsb_runways_at(const airport_t *airport)
+{
+    runways_at = airport;                    /* the task starts afresh next poll */
 }
 
 void adsb_set_source(uint8_t mode)

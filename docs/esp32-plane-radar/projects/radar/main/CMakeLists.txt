@@ -21,6 +21,7 @@ idf_component_register(
         "mirror.c"
         "wx.c"
         "weather.c"
+        "runway_use.c"
         "../components/waveshare_rgb_lcd_port.c"
     INCLUDE_DIRS
         "."

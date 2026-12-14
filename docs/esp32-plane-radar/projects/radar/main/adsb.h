@@ -12,6 +12,9 @@
  * just the 30 shown, and sends the Arriving list and the last 8 events with
  * each batch. It always fetches at least 50 nm for that.
  *
+ * Ticket 24: and the runway in use at the radar's centre (runway_use.c),
+ * from the aircraft lined up with its runways, sent with each batch too.
+ *
  * Data: adsb.fi (https://adsb.fi), personal non-commercial use, at most one
  * request per second. We ask every 5 s and back off on errors.
  */
@@ -24,6 +27,7 @@
 #include "freertos/queue.h"
 #include "airports.h"
 #include "movements.h"
+#include "runway_use.h"              /* ticket 24 */
 #include "traffic.h"
 
 typedef struct {
@@ -42,6 +46,9 @@ typedef struct {
     size_t   n_departing;
     mv_event_t events[MV_LOG_MAX];   /* newest first */
     size_t   n_events;
+    /* Ticket 24: the runway in use at use.code (the centre when it was fetched). */
+    bool     use_ready;          /* false until the network clock is set      */
+    ru_result_t use;
 } adsb_batch_t;
 
 /* Where to look: the radar's centre and display range (called by the task). */
@@ -67,3 +74,7 @@ void adsb_set_source(uint8_t mode);
  * log is kept). Ticket 18: the fetch widens to cover it if it isn't the
  * centre (up to adsb.fi's 250 nm); OGN follows the centre (ogn_watch).  */
 void adsb_watch(const airport_t *field);
+
+/* Ticket 24: work out the runway in use here (the radar's centre).
+ * Changing it starts afresh: what was seen at the last one is forgotten. */
+void adsb_runways_at(const airport_t *airport);

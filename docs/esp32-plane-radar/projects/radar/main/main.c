@@ -1,6 +1,6 @@
 /*
- * ESP32 Plane Radar · Ticket 23 (weather), stage 3: the wind on the radar, and on the mirror.
- * Stage 2: the airport's METAR and TAF, and the wind on each runway (Wx tab).
+ * ESP32 Plane Radar · Ticket 24 (runway in use), stage 2: which runway they're really
+ * using, worked out from the traffic, on the Wx tab and the radar.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -8,8 +8,9 @@
  * 10 (airport picker), 12 (live ADS-B from adsb.fi), 13 (smooth motion),
  * 14 (routes from hexdb.io), 15 (the Movements board), 17 (gliders, OGN) and
  * 18 (any airport, remembered), 19 (setup from a phone, settings page) and
- * 20 (watchdogs, night, updates over Wi-Fi) and 21 (the web mirror: a halo,
- * the airline, a full page per aircraft).
+ * 20 (watchdogs, night, updates over Wi-Fi), 21 (the web mirror: a halo,
+ * the airline, a full page per aircraft) and 23 (the weather: METAR, TAF,
+ * the wind on each runway, the arrow).
  * Starts from Waveshare's 4.3B LVGL v8 demo (tag skeleton-v0). Only main.c
  * changes; Waveshare's display code in ../components is untouched.
  * Original demo: SPDX-FileCopyrightText 2023-2024 Espressif Systems, CC0-1.0.
@@ -680,6 +681,16 @@ static lv_obj_t *rwy_obj;
 #define WIND_TAIL_R  60
 #define WIND_TEXT_R  76
 static int  wx_fav = -1;                     /* the favoured runway: its index at the centre, or -1 */
+/* Ticket 24: the runway in use (from the traffic: runway_use.c), as the
+ * radar shows it: a bar across the end they start from (landing or taking
+ * off), and its name beside the airport's code. Amber with a tailwind.  */
+static ru_result_t *use;                     /* the latest answer, in PSRAM */
+static int  use_rwy = -1;                    /* what the radar shows: runway index, or -1 */
+static uint8_t use_end;
+static char use_names[16];
+static bool use_tail;
+static void use_take(const adsb_batch_t *b);  /* below, with the weather */
+static void use_radar_update(void);
 static char wx_arrow_text[16];
 static bool wx_arrow_dim;
 
@@ -745,6 +756,35 @@ static void rwy_draw_cb(lv_event_t *e)
             lv_draw_line(ctx, &d, &p1, &p2);
         }
     }
+    if (use_rwy < 0 || use_rwy >= centre->rwy_count) return;
+    /* Ticket 24: the runway in use. A bar across the end they start from:
+     * (x1, y1) is the 'le' end (runway_info_t), where "15" starts; "33"
+     * starts from the other end.                                          */
+    const runway_t *r = &RUNWAYS[centre->rwy_first + use_rwy];
+    float x1 = r->x1 * RWY_SCALE, y1 = r->y1 * RWY_SCALE, x2 = r->x2 * RWY_SCALE, y2 = r->y2 * RWY_SCALE;
+    if (use_end) { float t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
+    float len = hypotf(x2 - x1, y2 - y1);
+    lv_color_t c = use_tail ? lv_palette_main(LV_PALETTE_AMBER) : lv_color_white();
+    if (len > 1) {
+        float ux = (x2 - x1) / len, uy = (y2 - y1) / len;  /* along the runway, their way */
+        lv_point_t b1 = { RADAR_CX + (lv_coord_t)lroundf(x1 - 6 * uy), RADAR_CY + (lv_coord_t)lroundf(y1 + 6 * ux) };
+        lv_point_t b2 = { RADAR_CX + (lv_coord_t)lroundf(x1 + 6 * uy), RADAR_CY + (lv_coord_t)lroundf(y1 - 6 * ux) };
+        for (int pass = 0; pass < 2; pass++) {
+            d.color = pass ? c : lv_color_black();
+            d.width = pass ? 3 : 6;
+            d.opa = pass ? LV_OPA_COVER : LV_OPA_70;
+            lv_draw_line(ctx, &d, &b1, &b2);
+        }
+    }
+    lv_point_t sz;                                          /* the name, just after the code */
+    lv_txt_get_size(&sz, centre->code, FONT_PANE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_coord_t y = WIND_FROM_SOUTH(wx_arrow_deg) ? RADAR_CY - 54 : RADAR_CY + 30;   /* where the code is */
+    lv_area_t box = { RADAR_CX + sz.x / 2 + 6, y + 3, RADAR_CX + 111, y + 23 };
+    lv_draw_label_dsc_t l;
+    lv_draw_label_dsc_init(&l);
+    l.font = &lv_font_montserrat_16;
+    l.color = c;
+    lv_draw_label(ctx, &l, &box, use_names, NULL);
 }
 
 static void banner_create(void);                 /* ticket 20: with the data status, below */
@@ -2487,6 +2527,8 @@ static void centre_set(const airport_t *a)
     if (rwy_obj) lv_obj_invalidate(rwy_obj);                 /* stage 4: this airport's runways */
     ogn_watch(a);                                            /* ticket 18: gliders follow the radar */
     weather_watch(a);                                        /* ticket 23: and the weather */
+    adsb_runways_at(a);                                      /* ticket 24: and the runway in use */
+    use_radar_update();                                      /* nothing known here yet */
     wx_chip_show();                                          /* its colour, when it comes */
     wx_radar_update();                                       /* stage 3: no arrow until then */
     wx_show();
@@ -2797,6 +2839,7 @@ static void adsb_timer_cb(lv_timer_t *t)
     memcpy(mv_ev, b->events, mv_ev_n * sizeof(mv_event_t));
     mv_dep_n = b->n_departing;                       /* stage 4: Departing */
     memcpy(mv_dep, b->departing, mv_dep_n * sizeof(mv_departing_t));
+    use_take(b);                                     /* ticket 24: the runway in use */
     free(b);                                         /* we own it now: free it */
     /* The centre may have changed since the fetch began: measure from the current one. */
     traffic_compute_geometry(traffic, traffic_n, centre->lat, centre->lon);
@@ -2887,6 +2930,7 @@ static void wifi_setup_held_cb(lv_event_t *e)
 static weather_t *wx;                              /* in PSRAM: about 1.4 KB  */
 static lv_obj_t *wx_age_label;                     /* "17:50Z, 12 min ago" on the Wx tab */
 static lv_obj_t *weather_info_label;               /* Settings: how it's going */
+static lv_obj_t *wx_use_label, *wx_use_note, *wx_use_list;   /* ticket 24: top of the Wx tab */
 
 /* "17:50Z, 12 min ago" (or just "17:50Z" until the clock is set). */
 static int wx_age_text(char *out, size_t len)
@@ -2920,9 +2964,94 @@ static void wx_chip_show(void)
     if (show) lv_obj_set_style_border_color(centre_chip, lv_color_hex(wx_cat_rgb(wx->r.cat)), 0);
 }
 
+/* Ticket 24: the wind along the runway in use, in knots (+ head, - tail),
+ * or NAN if there's no steady wind for this airport. The same sum as
+ * wx_runways(): speed x cos(wind direction - the way they go).          */
+static float use_head_kt(void)
+{
+    if (use == NULL || use->rwy < 0 || strcmp(use->code, centre->code) != 0) return NAN;
+    if (wx == NULL || !wx->have || strcmp(wx->code, centre->code) != 0 || wx->r.wspd <= 0 || wx->r.wdir < 0) return NAN;
+    return wx->r.wspd * cosf((wx->r.wdir - use->hdg) * (float)M_PI / 180.0f);
+}
+
+/* Ticket 24: what the radar shows (the bar, the name), from 'use'. */
+static void use_radar_update(void)
+{
+    int r = -1;
+    uint8_t e = 0;
+    char nm[16] = "";
+    bool tail = false;
+    if (use && use->rwy >= 0 && strcmp(use->code, centre->code) == 0) {
+        r = use->rwy;
+        e = use->end;
+        strlcpy(nm, use->names, sizeof(nm));
+        float h = use_head_kt();
+        tail = !isnan(h) && lroundf(h) <= -1;
+    }
+    if (r == use_rwy && e == use_end && tail == use_tail && strcmp(nm, use_names) == 0) return;
+    use_rwy = r;                                       /* changed: draw it again */
+    use_end = e;
+    use_tail = tail;
+    strlcpy(use_names, nm, sizeof(use_names));
+    if (rwy_obj) lv_obj_invalidate(rwy_obj);
+}
+
+static void set_text(lv_obj_t *l, const char *t)    /* only if it changed: no needless redraws */
+{
+    if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
+}
+
+/* Ticket 24: the top of the Wx tab. "In use: 33, 4 kt tailwind" (amber),
+ * how sure ("3 of the last 4 movements"), and the newest three.         */
+static void use_tab_update(void)
+{
+    if (wx_use_label == NULL || use == NULL) return;
+    lv_color_t c = lv_palette_main(LV_PALETTE_GREY);
+    char t[64], n[72], list[160] = "";
+    time_t now = time(NULL);
+    if (centre->rwy_count == 0) {
+        strlcpy(t, "In use: no runways known here", sizeof(t));
+        n[0] = '\0';
+    } else if (strcmp(use->code, centre->code) != 0 || use->rwy < 0) {
+        strlcpy(t, "In use: none seen yet", sizeof(t));
+        strlcpy(n, "Watching for aircraft lined up with a runway", sizeof(n));
+    } else {
+        float h = use_head_kt();
+        long k = isnan(h) ? 0 : labs(lroundf(h));
+        if (k == 0) snprintf(t, sizeof(t), "In use: %s", use->names);
+        else snprintf(t, sizeof(t), "In use: %s, %ld kt %s", use->names, k, h < 0 ? "tailwind" : "headwind");
+        c = (!isnan(h) && lroundf(h) <= -1) ? lv_palette_main(LV_PALETTE_AMBER) : lv_color_white();
+        long ago = now > use->newest ? (long)(now - use->newest) / 60 : 0;
+        if (use->of == 1) snprintf(n, sizeof(n), "From 1 movement, %ld min ago", ago);
+        else snprintf(n, sizeof(n), "%u of the last %u movements; newest %ld min ago", use->votes, use->of, ago);
+    }
+    if (strcmp(use->code, centre->code) == 0) {
+        for (size_t i = 0; i < use->n_seen && i < 3; i++) {   /* "BAW5PQ took off 27L, 3 min ago" */
+            const ru_seen_t *e = &use->seen[i];
+            long m = now > e->when ? (long)(now - e->when) / 60 : 0;
+            size_t len = strlen(list);
+            snprintf(list + len, sizeof(list) - len, "%s%s %s %s, %ld min ago", len ? "\n" : "",
+                     e->callsign, e->arrival ? "landed" : "took off", e->name, m);
+        }
+    }
+    set_text(wx_use_label, t);
+    lv_obj_set_style_text_color(wx_use_label, c, 0);
+    set_text(wx_use_note, n);
+    set_text(wx_use_list, list);
+}
+
+static void use_take(const adsb_batch_t *b)
+{
+    if (use == NULL || !b->use_ready) return;
+    *use = b->use;                                     /* a copy: the batch is freed next */
+    use_radar_update();
+    use_tab_update();
+}
+
 /* Stage 3: the arrow and the favoured runway, from the weather we have. */
 static void wx_radar_update(void)
 {
+    use_radar_update();                                /* ticket 24: the wind may make it a tailwind */
     int fav = -1, deg = -1;
     char txt[16] = "";                                 /* "12G22" (room for any two numbers) */
     bool dim = false;
@@ -2953,6 +3082,13 @@ static void wx_show(void)
     wx_age_label = NULL;                                /* about to go, with the rest */
     lv_obj_clean(wx_view);
     lv_color_t grey = lv_palette_main(LV_PALETTE_GREY), amber = lv_palette_main(LV_PALETTE_AMBER);
+    wx_use_label = wx_line("", grey, true);             /* ticket 24: the runway in use, first */
+    wx_use_note = wx_line("", grey, true);
+    lv_obj_set_style_text_font(wx_use_note, &lv_font_montserrat_16, 0);
+    wx_use_list = wx_line("", grey, true);
+    lv_obj_set_style_text_font(wx_use_list, &lv_font_montserrat_16, 0);
+    lv_obj_set_style_pad_bottom(wx_use_list, 8, 0);
+    use_tab_update();
     bool online = net_events && (xEventGroupGetBits(net_events) & NET_ONLINE);
     if (strcmp(wx->code, centre->code) != 0) {         /* nothing yet for this airport */
         wx_line(online ? "Asking aviationweather.gov..." : "Weather needs Wi-Fi", grey, true);
@@ -3057,6 +3193,7 @@ static void weather_timer_cb(lv_timer_t *t)
     if (++ticks < 60) return;
     ticks = 0;                                         /* once a minute: */
     wx_radar_update();                                 /* an hour and a half old: fainter */
+    use_tab_update();                                  /* ticket 24: "newest 3 min ago" */
     char a[40] = "nothing yet";
     if (wx_age_label && wx->have) {
         int age = wx_age_text(a, sizeof(a));
@@ -3462,6 +3599,8 @@ void app_main(void)
     mirror_init();                                   /* ticket 21: before the screen publishes to it */
     mirror_buf = heap_caps_malloc(MIRROR_BUF, MALLOC_CAP_SPIRAM);
     wx = heap_caps_calloc(1, sizeof(weather_t), MALLOC_CAP_SPIRAM);   /* ticket 23 */
+    use = heap_caps_calloc(1, sizeof(ru_result_t), MALLOC_CAP_SPIRAM);   /* ticket 24 */
+    if (use) use->rwy = -1;
     const char *why = health_last_restart();         /* ticket 20: a watchdog? say so */
     if (why[0]) snprintf(last_crash, sizeof(last_crash), "Last restart: %s", why);
     apply_zone(zone_idx);                            /* saved time zone (UK first time) */
@@ -3516,6 +3655,7 @@ void app_main(void)
     ogn_start(net_events, NET_ONLINE);                            /* ticket 17: gliders (and the DDB) */
     weather_start(net_events, NET_ONLINE);                        /* ticket 23: METAR and TAF */
     weather_watch(centre);
+    adsb_runways_at(centre);                                      /* ticket 24: the runway in use */
     adsb_set_source(source <= ADSB_SOURCE_BOTH ? source : ADSB_SOURCE_BOTH);   /* as saved */
     ogn_show_unnamed(ogn_unnamed);                   /* ticket 19: as saved */
     xTaskCreate(uptime_task, "uptime", 3072, NULL, 5, &uptime_handle);  /* name, stack bytes, priority, handle */
