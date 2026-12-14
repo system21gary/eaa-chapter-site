@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plane Radar · the board</title>
+<!-- ESP32 Plane Radar · health.html: how the board itself is doing. Version 1.0.
+     Served by the board at /health. Every 10 s it asks /health.json (vitals.c)
+     and shows: uptime and restarts, memory now and at its lowest, the Wi-Fi,
+     when each data source last delivered, and one sample an hour for 48 hours.
+     For a long test: leave the radar running, then look here. -->
+<style>
+html,body{margin:0;background:#000;color:#e8eef5;font-family:system-ui,"Segoe UI",Roboto,sans-serif}
+body{font-size:clamp(14px,1.1vw + 8px,20px);padding:1em 1.2em;max-width:56em;margin:auto}
+h1{font-size:1.4em;margin:0 0 .2em}
+h2{font-size:1em;margin:1.4em 0 .5em;color:#40e08a;text-transform:uppercase;letter-spacing:.08em}
+.sub,.gr{color:#9e9e9e}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(13em,1fr));gap:.8em}
+.card{background:#0b1220;border:2px solid #25405f;border-radius:.6em;padding:.7em .9em}
+.card .k{color:#9e9e9e;font-size:.85em}
+.card .v{font-size:1.5em;font-weight:800;font-variant-numeric:tabular-nums}
+.card .n{font-size:.85em;margin-top:.2em}
+table{border-collapse:collapse;font-variant-numeric:tabular-nums;width:100%}
+td,th{padding:.25em .5em;text-align:left;white-space:nowrap}
+th{color:#9e9e9e;font-weight:600;border-bottom:1px solid #25405f}
+.r{text-align:right}
+.ok{color:#4caf50}.warn{color:#ffc107}
+.ok::before{content:"\2713  "}.warn::before{content:"\26A0  "}
+#chart{position:relative;background:#0b1220;border:2px solid #25405f;border-radius:.6em;padding:.6em}
+#chart svg{display:block;width:100%;height:auto}
+#tip{position:absolute;pointer-events:none;background:#152238;border:1px solid #25405f;border-radius:.4em;padding:.3em .6em;font-size:.85em;display:none;white-space:nowrap}
+.legend{display:flex;gap:1.2em;font-size:.85em;color:#cfd8dc;margin-bottom:.3em}
+.legend i{display:inline-block;width:1.4em;height:2px;vertical-align:middle;margin-right:.4em}
+details{margin-top:.6em}summary{cursor:pointer;color:#9ad}
+a{color:#9ad}
+.wrap{overflow-x:auto}
+@media (max-width:30em){body{padding:.8em}td,th{padding:.25em .3em}}
+#err{display:none;background:#4a2a08;border-radius:.4em;padding:.4em .7em;margin:.6em 0}
+</style></head>
+<body>
+<h1>Plane Radar · how the board is doing</h1>
+<div class="sub" id="top">Asking the board...</div>
+<div id="err">The board didn't answer. Trying again every 10 seconds.</div>
+
+<h2>The board</h2>
+<div class="cards" id="cards"></div>
+
+<h2>Data sources</h2>
+<div class="wrap"><table><thead><tr><th>Source</th><th>State</th><th class="r">Last data</th><th class="r">Good/bad</th></tr></thead>
+<tbody id="feeds"></tbody></table></div>
+
+<h2>Internal memory, by hour</h2>
+<div id="chart">
+  <div class="legend"><span><i style="background:#3b9ae0"></i>Free now</span><span><i style="background:#e0794a"></i>Lowest since the start</span></div>
+  <svg id="svg" viewBox="0 0 640 200" role="img" aria-label="Internal memory free and lowest, one point an hour"></svg>
+  <div id="tip"></div>
+</div>
+<div class="sub" id="verdict" style="margin-top:.5em"></div>
+<details><summary>The samples as a table</summary>
+<div class="wrap"><table><thead><tr><th>Hour</th><th class="r">RAM free</th><th class="r">Lowest</th><th class="r">Largest block</th><th class="r">PSRAM free</th><th class="r">Wi-Fi</th></tr></thead>
+<tbody id="hist"></tbody></table></div></details>
+
+<p class="sub" style="margin-top:2em"><a href="/">Settings</a> · <a href="/mirror">Radar mirror</a> · Internal RAM is what Wi-Fi and the network need: about 300 KB in all. "Lowest" is the number that matters: if it keeps falling hour after hour, something is leaking.</p>
+
+<script>
+var $ = function (s) { return document.querySelector(s); };
+function esc(s) { return String(s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+function dur(s) {                                    /* 93784 -> "1 d 2 h 3 min" */
+  if (s < 0) return "never";
+  var d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
+  if (d) return d + " d " + h + " h";
+  if (h) return h + " h " + m + " min";
+  if (m) return m + " min";
+  return s + " s";
+}
+function signal(dbm) {
+  if (!dbm) return ["not connected", "warn"];
+  return dbm >= -60 ? ["good", "ok"] : dbm >= -70 ? ["fair", "ok"] : ["weak", "warn"];
+}
+/* How old is too old, for each source (seconds). */
+var LATE = { "Traffic": 60, "OGN": 300, "Weather": 1800 };
+
+function card(k, v, n, cls) {
+  return '<div class="card"><div class="k">' + esc(k) + '</div><div class="v">' + esc(v) + '</div>' +
+         (n ? '<div class="n' + (cls ? " " + cls : "") + '">' + esc(n) + "</div>" : "") + "</div>";
+}
+
+function show(d) {
+  $("#top").textContent = "Version " + d.v + " · centred on " + d.at + " · updated " + new Date().toLocaleTimeString();
+  var s = signal(d.now.s), n = d.now;
+  $("#cards").innerHTML =
+    card("Running for", dur(d.up), d.why ? "Last restart: " + d.why : "Last start was a normal one", d.why ? "warn" : "ok") +
+    card("Started", d.starts + (d.starts === 1 ? " time" : " times"), "ever, counting power cuts and updates") +
+    card("Internal RAM free", n.r + " KB", "lowest " + n.rl + " KB · largest block " + n.rb + " KB", n.rl < 30 ? "warn" : "ok") +
+    card("PSRAM free", (n.p / 1024).toFixed(1) + " MB", "lowest " + (n.pl / 1024).toFixed(1) + " MB") +
+    card("Wi-Fi", n.s ? n.s + " dBm" : "-", s[0] + " · " + d.drops + (d.drops === 1 ? " drop" : " drops") + " since the start", s[1]);
+
+  $("#feeds").innerHTML = d.feeds.map(function (f) {
+    var late = LATE[f.n] && f.age > LATE[f.n] && f.st !== "off";
+    var last = f.age < 0 ? "-" : f.age === 0 && f.n === "OGN" ? "now" : dur(f.age) + " ago";
+    var cls = late ? "warn" : (f.age < 0 && !f.ok) || f.st === "off" ? "gr" : "ok";   /* not yet, or off: no tick */
+    return "<tr><td>" + esc(f.n) + '</td><td class="' + cls + '">' + esc(f.st) + '</td><td class="r">' + last +
+           '</td><td class="r">' + (f.ok || f.bad ? (f.ok || 0) + " / " + (f.bad || 0) : "-") + "</td></tr>";
+  }).join("");
+
+  lastHist = d.hist;
+  chart(d.hist);
+  $("#hist").innerHTML = d.hist.slice().reverse().map(function (h) {
+    return "<tr><td>" + Math.round(h.m / 60) + '</td><td class="r">' + h.r + ' KB</td><td class="r">' + h.rl + ' KB</td><td class="r">' + h.rb +
+           ' KB</td><td class="r">' + (h.p / 1024).toFixed(1) + ' MB</td><td class="r">' + (h.s ? h.s + " dBm" : "-") + "</td></tr>";
+  }).join("");
+
+  /* The verdict: the lowest at hour 1 (after start-up has settled) against now. */
+  var v = $("#verdict"), first = d.hist.filter(function (h) { return h.m >= 60; })[0];
+  if (!first || d.hist[d.hist.length - 1].m - first.m < 180) {
+    v.className = "sub"; v.textContent = "A verdict needs about 4 hours of samples: one is taken each hour from the start.";
+  } else {
+    var fall = first.rl - n.rl;
+    v.className = fall > 8 ? "warn" : "ok";
+    v.textContent = fall > 8 ? "The lowest has fallen " + fall + " KB since hour 1: keep watching, and note what the radar was doing."
+                             : fall > 0 ? "Steady: the lowest is within " + fall + " KB of where it was at hour 1."
+                             : "Steady: the lowest hasn't moved since hour 1.";
+  }
+}
+
+/* Two lines, free and lowest, one point an hour. One axis (KB), labelled at the ends. */
+var pts = [], vbW = 640, lastHist = null;
+window.addEventListener("resize", function () { if (lastHist) chart(lastHist); });
+function chart(h) {
+  /* Drawn at the size it is shown, so the text stays readable on a phone. */
+  var svg = $("#svg"), W = Math.round(Math.max(320, Math.min(900, svg.parentNode.clientWidth - 16))), H = 200, L = 44, R = 96, T = 10, B = 26;
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H); vbW = W;
+  if (!h.length) { svg.innerHTML = '<text x="' + W / 2 + '" y="100" fill="#9e9e9e" text-anchor="middle" font-size="14">The first sample comes 10 seconds after the start</text>'; pts = []; return; }
+  var lo = Math.min.apply(null, h.map(function (x) { return x.rl; })), hi = Math.max.apply(null, h.map(function (x) { return x.r; }));
+  lo = Math.max(0, Math.floor((lo - 10) / 10) * 10); hi = Math.ceil((hi + 10) / 10) * 10;
+  var m0 = h[0].m, m1 = Math.max(h[h.length - 1].m, m0 + 60);
+  var X = function (m) { return L + (m - m0) / (m1 - m0) * (W - L - R); };
+  var Y = function (kb) { return T + (hi - kb) / (hi - lo) * (H - T - B); };
+  var g = "";
+  for (var k = 0; k <= 4; k++) {                      /* a recessive grid, four steps */
+    var kb = lo + (hi - lo) * k / 4, y = Y(kb);
+    g += '<line x1="' + L + '" x2="' + (W - R) + '" y1="' + y + '" y2="' + y + '" stroke="#1c2b40" stroke-width="1"/>' +
+         '<text x="' + (L - 6) + '" y="' + (y + 4) + '" fill="#9e9e9e" font-size="11" text-anchor="end">' + Math.round(kb) + "</text>";
+  }
+  g += '<text x="' + L + '" y="' + (H - 6) + '" fill="#9e9e9e" font-size="11">hour ' + Math.round(m0 / 60) + "</text>" +
+       (h.length > 1 ? '<text x="' + (W - R) + '" y="' + (H - 6) + '" fill="#9e9e9e" font-size="11" text-anchor="end">hour ' + Math.round(h[h.length - 1].m / 60) + "</text>" : "") +
+       '<text x="' + (L - 6) + '" y="' + (H - 6) + '" fill="#9e9e9e" font-size="11" text-anchor="end">KB</text>';
+  [["r", "#3b9ae0", "free"], ["rl", "#e0794a", "lowest"]].forEach(function (s) {
+    var d = h.map(function (x, i) { return (i ? "L" : "M") + X(x.m).toFixed(1) + " " + Y(x[s[0]]).toFixed(1); }).join(" ");
+    g += '<path d="' + d + '" fill="none" stroke="' + s[1] + '" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>';
+    var last = h[h.length - 1];
+    if (h.length === 1) g += '<circle cx="' + X(last.m) + '" cy="' + Y(last[s[0]]) + '" r="4" fill="' + s[1] + '" stroke="#0b1220" stroke-width="2"/>';
+    g += '<text x="' + (X(last.m) + 8) + '" y="' + (Y(last[s[0]]) + (s[0] === "r" ? -2 : 12)) + '" fill="#e8eef5" font-size="12">' + s[2] + " " + last[s[0]] + "</text>";
+  });
+  g += '<line id="cross" y1="' + T + '" y2="' + (H - B) + '" stroke="#607d8b" stroke-width="1" visibility="hidden"/>';
+  svg.innerHTML = g;
+  pts = h.map(function (x) { return { x: X(x.m), h: x }; });
+}
+
+$("#svg").addEventListener("mousemove", function (ev) {
+  if (!pts.length) return;
+  var box = this.getBoundingClientRect(), x = (ev.clientX - box.left) * vbW / box.width, best = pts[0];
+  pts.forEach(function (p) { if (Math.abs(p.x - x) < Math.abs(best.x - x)) best = p; });
+  var c = $("#cross"); c.setAttribute("x1", best.x); c.setAttribute("x2", best.x); c.setAttribute("visibility", "visible");
+  var t = $("#tip"), b = best.h;
+  t.innerHTML = "Hour " + Math.round(b.m / 60) + "<br>Free " + b.r + " KB · lowest " + b.rl + " KB<br>Largest block " + b.rb + " KB";
+  t.style.display = "block";
+  var left = best.x * box.width / vbW + 14;
+  t.style.left = Math.min(left, box.width - t.offsetWidth) + "px"; t.style.top = "2.2em";
+});
+$("#svg").addEventListener("mouseleave", function () { $("#tip").style.display = "none"; var c = $("#cross"); if (c) c.setAttribute("visibility", "hidden"); });
+
+function poll() {
+  var x = new XMLHttpRequest();
+  x.open("GET", "/health.json", true);
+  x.timeout = 5000;
+  x.onload = function () {
+    try {
+      var d = JSON.parse(x.responseText);
+      if (d.now) show(d); else $("#top").textContent = "The board has only just started: the first numbers come 10 seconds in.";
+      $("#err").style.display = "none";
+    }
+    catch (e) { $("#err").style.display = "block"; }
+    setTimeout(poll, 10000);
+  };
+  x.onerror = x.ontimeout = function () { $("#err").style.display = "block"; setTimeout(poll, 10000); };
+  x.send();
+}
+poll();
+</script>
+</body></html>

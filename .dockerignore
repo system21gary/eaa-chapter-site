@@ -8,3 +8,6 @@ data
 outreach
 npm-debug.log*
 *.local
+
+# ESP32 projects: not part of the site (and their build folders are huge).
+esp32-projects

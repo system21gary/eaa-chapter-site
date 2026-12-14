@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lesson 16 · Meet the Open Glider Network: APRS beacons, privacy, the 5B2 receiver · GJA-1023</title>
+<style>
+:root{--scale:1;--bg:#07111f;--card:#10223b;--card2:#152b49;--ink:#f2f6fb;--ink2:#c3d0e0;--mute:#8fa3bb;--line:#25405f;
+  --go:#3dffa2;--go-dim:#1f8f5c;--amber:#ffc94a;--sky:#5cc8ff;--rose:#ff6b7d;--violet:#b69bff;--shadow:0 10px 40px rgba(0,0,0,.45);--r:18px}
+:root.light{--bg:#f4f7fb;--card:#fff;--card2:#eef3fa;--ink:#0b1626;--ink2:#2b3d55;--mute:#51647d;--line:#c7d4e4;
+  --go:#0a8f57;--go-dim:#7fcfa9;--amber:#a86a00;--sky:#0067b3;--rose:#c3223a;--violet:#5b3fc4;--shadow:0 10px 30px rgba(20,40,80,.12)}
+*{box-sizing:border-box}
+html{font-size:calc(19px * var(--scale));scroll-behavior:smooth}
+body{margin:0;background:var(--bg);color:var(--ink);font-family:"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif;line-height:1.6;-webkit-font-smoothing:antialiased;overflow-x:hidden}
+h2{font-size:2rem;line-height:1.15;margin:0 0 .5em}h3{font-size:1.3rem;margin:0 0 .5em;line-height:1.2}p{margin:0 0 1em}
+code,kbd{font-family:"Cascadia Code",Consolas,Menlo,monospace}
+code{background:var(--card2);border-radius:6px;padding:.05em .35em;font-size:.92em;overflow-wrap:anywhere}
+kbd{background:var(--card2);border:1px solid var(--line);border-bottom-width:3px;border-radius:7px;padding:.02em .4em;font-size:.88em;white-space:nowrap}
+button{font:inherit;cursor:pointer}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px;border-radius:6px}
+.top{position:fixed;inset:0 0 auto 0;z-index:50;display:flex;align-items:center;gap:.8rem;padding:.55rem 1rem;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.top b{display:flex;align-items:center;gap:.5rem}.top .dot{width:.7rem;height:.7rem;border-radius:50%;background:var(--go);box-shadow:0 0 10px var(--go);animation:pulse 2s infinite}
+.top .tools{margin-left:auto;display:flex;gap:.4rem}.top .tools button{background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:11px;padding:.2rem .65rem;font-weight:800}
+.prog{position:absolute;left:0;bottom:-1px;height:4px;width:0;background:linear-gradient(90deg,var(--go),var(--sky))}
+@keyframes pulse{50%{opacity:.35}}
+section{padding:5.5rem 1.3rem 2.5rem}.wrap{max-width:1150px;margin:0 auto}
+.eyebrow{display:inline-block;font-weight:800;letter-spacing:.12em;text-transform:uppercase;font-size:.78rem;color:var(--go);border:1px solid var(--go-dim);padding:.15rem .65rem;border-radius:99px;margin-bottom:.9rem}
+.lead{font-size:1.18rem;color:var(--ink2);max-width:50rem}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:1.3rem 1.4rem;box-shadow:var(--shadow)}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem}.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:1.1rem}
+@media(max-width:900px){.grid2,.grid3{grid-template-columns:1fr}}
+.grid2>*,.grid3>*{min-width:0}
+.btn{background:var(--go);color:#04140c;border:0;border-radius:13px;padding:.55rem 1.1rem;font-weight:900;box-shadow:0 6px 20px color-mix(in srgb,var(--go) 35%,transparent);transition:transform .15s}
+:root.light .btn{color:#fff}.btn:hover{transform:translateY(-2px)}
+.btn.ghost{background:transparent;color:var(--ink);border:2px solid var(--line);box-shadow:none}
+.box{border-radius:14px;padding:.9rem 1.1rem;margin:1rem 0}
+.box.see{background:color-mix(in srgb,var(--go) 10%,var(--card));border-left:6px solid var(--go)}
+.box.warn{background:color-mix(in srgb,var(--rose) 10%,var(--card));border-left:6px solid var(--rose)}
+.box.tip{background:color-mix(in srgb,var(--amber) 10%,var(--card));border-left:6px solid var(--amber)}
+.box p:last-child{margin:0}
+.copy{display:flex;align-items:center;gap:.5rem;background:#050b14;color:#e5edf7;border:1px solid var(--line);border-radius:10px;padding:.5rem .7rem;margin:.4rem 0;font-family:Consolas,monospace;font-size:.95rem}
+.copy span{flex:1;overflow-wrap:anywhere}.copy button{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:.1rem .6rem;font-size:.8rem;font-weight:800;font-family:"Segoe UI",sans-serif}
+.reveal{opacity:0;transform:translateY(30px);transition:opacity .8s cubic-bezier(.2,.7,.2,1),transform .8s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}.d1{transition-delay:.12s}.d2{transition-delay:.24s}
+/* hero + device mock */
+#hero{min-height:92vh;display:flex;align-items:center}
+#hero .wrap{display:grid;grid-template-columns:1fr 1.1fr;gap:2rem;align-items:center}
+@media(max-width:950px){#hero .wrap{grid-template-columns:1fr}}
+.title{font-size:clamp(2.1rem,4.6vw,3.5rem);font-weight:900;line-height:1.05;margin:.2rem 0 .5rem}
+.grad{background:linear-gradient(90deg,var(--go),var(--sky));-webkit-background-clip:text;background-clip:text;color:transparent}
+.device{background:#1a1d22;border:3px solid #3a3f48;border-radius:22px;padding:14px;box-shadow:0 30px 50px rgba(0,0,0,.5);animation:floaty 6s ease-in-out infinite}
+@keyframes floaty{50%{transform:translateY(-8px)}}
+.lcd{position:relative;aspect-ratio:800/480;background:#000;border-radius:6px;overflow:hidden;container-type:inline-size;font-family:"Montserrat","Segoe UI",sans-serif;user-select:none}
+.lcd .nm{position:absolute;left:0;right:0;top:31%;text-align:center;color:#fff;font-weight:600;font-size:6cqw;letter-spacing:.01em;opacity:0;transform:translateY(12px);transition:.8s}
+.lcd .sb{position:absolute;left:0;right:0;top:47%;text-align:center;color:#4caf50;font-size:3cqw;opacity:0;transition:.8s .2s}
+.lcd .boot{position:absolute;left:3%;top:6%;color:#9e9e9e;font-size:3cqw;opacity:0;transition:.6s}
+.lcd .off{position:absolute;right:3%;top:5%;width:25%;height:13.3%;background:#2196f3;border-radius:1.2cqw;color:#fff;font-size:3cqw;display:grid;place-items:center;cursor:pointer;opacity:0;transition:.6s,transform .1s}
+.lcd .off:active{transform:scale(.95)}
+.lcd .row{position:absolute;left:3.7%;right:3%;bottom:7.5%;display:flex;align-items:center;gap:2.5%;color:#fff;font-size:3cqw;opacity:0;transition:.6s}
+.lcd .row input{flex:0 0 47.5%;accent-color:#2196f3;height:3cqw}
+.lcd .dim{position:absolute;inset:0;background:#000;pointer-events:none;opacity:0;transition:opacity .15s}
+.lcd .dark{position:absolute;inset:0;background:#000;display:none;place-items:center;color:#333;font-size:2.4cqw;cursor:pointer}
+.lcd.s1 .nm,.lcd.s1 .sb{opacity:1;transform:none}
+.lcd.s2 .off,.lcd.s2 .row{opacity:1}.lcd.s3 .boot{opacity:1}
+.stagebtns{display:flex;gap:.5rem;flex-wrap:wrap;margin-top:1rem}
+.stagebtns button{background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:12px;padding:.4rem .8rem;font-weight:800}
+.stagebtns button.on{border-color:var(--go);background:color-mix(in srgb,var(--go) 15%,var(--card))}
+.mocknote{color:var(--mute);font-size:.85rem;margin-top:.5rem}
+/* concept cards */
+.cc{position:relative}.cc .ic{font-size:1.7rem;font-weight:900;color:var(--go);font-family:Consolas,monospace}
+.cc .rpg{color:var(--amber);font-weight:700;font-size:.92rem;margin-top:.4rem}
+/* sdkconfig animation */
+.trap{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:.8rem;align-items:center;margin-top:1rem}
+@media(max-width:900px){.trap{grid-template-columns:1fr}}
+.file{background:var(--card2);border:2px solid var(--line);border-radius:14px;padding:.8rem;font-family:Consolas,monospace;font-size:.82rem;min-height:7.5rem;transition:.4s;position:relative}
+.file b{font-family:"Segoe UI",sans-serif;display:block;font-size:.95rem;margin-bottom:.3rem}
+.file.hl{border-color:var(--go)}.file.bad{border-color:var(--rose)}.file.gone{opacity:.25;filter:grayscale(1)}
+.file .nl{color:var(--go);font-weight:700}
+.arrow{font-size:1.8rem;color:var(--mute);text-align:center}
+#trapMsg{min-height:3em;margin-top:.8rem;font-weight:700}
+/* stages */
+.tabs{display:flex;gap:.5rem;flex-wrap:wrap;margin:1.2rem 0}
+.tabs button{background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:14px;padding:.55rem 1rem;font-weight:800;text-align:left}
+.tabs button small{display:block;font-weight:600;color:var(--mute);font-size:.78rem}
+.tabs button.on{border-color:var(--go);background:color-mix(in srgb,var(--go) 14%,var(--card))}
+.tabs button.ok::after{content:" ✓";color:var(--go)}
+.stage{display:none}.stage.on{display:block;animation:fadeup .5s}
+@keyframes fadeup{from{opacity:0;transform:translateY(14px)}}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0}
+.steps li{counter-increment:s;position:relative;padding:.15rem 0 .9rem 3.1rem}
+.steps li::before{content:counter(s);position:absolute;left:0;top:.05rem;width:2.2rem;height:2.2rem;border-radius:50%;display:grid;place-items:center;background:var(--card2);border:2px solid var(--go);font-weight:900}
+.codebar{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.6rem 0}
+.codebar .legend{margin-left:auto;color:var(--mute);font-size:.85rem}
+.codebar .legend i{display:inline-block;width:.9rem;height:.9rem;background:color-mix(in srgb,var(--go) 30%,transparent);border-left:3px solid var(--go);vertical-align:middle;margin-right:.3rem}
+.code{background:#050b14;color:#dfe7f2;border:1px solid var(--line);border-radius:14px;font-family:Consolas,Menlo,monospace;font-size:.86rem;max-height:34rem;overflow:auto;padding:.5rem 0}
+.code div{white-space:pre;padding:0 1rem 0 0;min-height:1.35em;display:flex}
+.code div .n{flex:none;width:3rem;text-align:right;padding-right:.8rem;color:#4c5d74;user-select:none}
+.code div.new{background:rgba(61,255,162,.12);border-left:3px solid #3dffa2}
+.code div:not(.new){border-left:3px solid transparent}
+.code .c{color:#7d93ad}.code .k{color:#ff8fd8}.code .s{color:#ffd479}
+.check{display:flex;align-items:center;gap:.6rem;font-weight:800;margin-top:1rem;cursor:pointer}
+.check input{width:1.35rem;height:1.35rem;accent-color:var(--go)}
+.term{background:#02070e;color:#d6e2ef;font-family:Consolas,monospace;border-radius:12px;padding:.8rem 1rem;font-size:.86rem;border:1px solid #1d3350;white-space:pre-wrap}
+.term .g{color:#40e08a}
+/* NVS animation */
+.nvs{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-top:1rem}
+@media(max-width:900px){.nvs{grid-template-columns:1fr}}
+.kv{font-family:Consolas,monospace;display:grid;grid-template-columns:auto 1fr auto;gap:.3rem .8rem;align-items:center}
+.kv .v{font-weight:900;color:var(--go);transition:transform .3s}
+.kv .v.bump{transform:scale(1.5)}
+.ram{opacity:1;transition:opacity .5s}.ram.wiped{opacity:.15}
+.flash{display:inline-block;padding:.1rem .5rem;border-radius:8px;font-weight:900;font-size:.8rem}
+.done li{margin:.35rem 0}
+.q{margin-bottom:1rem}.q .opts{display:grid;gap:.5rem;margin-top:.6rem}
+.q .opt{text-align:left;background:var(--card2);color:var(--ink);border:2px solid var(--line);border-radius:12px;padding:.6rem .9rem;font-weight:600}
+.q .opt.right{border-color:var(--go);background:color-mix(in srgb,var(--go) 22%,var(--card))}
+.q .opt.wrong{border-color:var(--rose);background:color-mix(in srgb,var(--rose) 20%,var(--card))}
+.q .why{display:none;margin-top:.6rem;color:var(--ink2)}.q.done .why{display:block}
+footer{text-align:center;color:var(--mute);font-size:.85rem;padding:1rem 1rem 3rem}
+@media (prefers-reduced-motion: reduce){*,*::before,*::after{animation-duration:.001s!important;transition-duration:.001s!important}.reveal{opacity:1;transform:none}}
+</style>
+<style>
+.lcd .clk{position:absolute;left:0;right:0;text-align:center;font-size:6cqw;font-weight:600;cursor:pointer}
+.lcd .cap{position:absolute;left:7.5%;color:#9e9e9e;font-size:3cqw}
+.lcd .dt{position:absolute;left:0;right:0;top:62%;text-align:center;color:#9e9e9e;font-size:3cqw}
+.lcd .ipl{position:absolute;left:0;right:0;top:71%;text-align:center;color:#9e9e9e;font-size:3cqw}
+.lcd .nm2{position:absolute;left:0;right:0;top:5%;text-align:center;color:#fff;font-size:3cqw}
+.lcd .sb2{position:absolute;left:0;right:0;top:11.5%;text-align:center;color:#4caf50;font-size:3cqw}
+.lcd .zb{position:absolute;right:3%;bottom:6.5%;width:21%;height:12.5%;background:#2196f3;border-radius:1.2cqw;color:#fff;font-size:3cqw;display:grid;place-items:center;cursor:pointer}
+.lcd .nite{position:absolute;right:5%;top:21%;color:#ffc107;font-size:3cqw;display:none}
+.lcd .row2{position:absolute;left:3.7%;bottom:7.5%;display:flex;align-items:center;gap:1.2cqw;color:#fff;font-size:3cqw}
+.lcd .row2 .bar{width:37.5cqw;height:3cqw;background:#2196f3;border-radius:2cqw}
+.lcd .shade{position:absolute;inset:0;background:#000;pointer-events:none;transition:opacity 1.2s}
+.tzbox{font-family:Consolas,monospace;font-size:1.25rem;display:flex;flex-wrap:wrap;gap:.2rem;margin:.6rem 0}
+.tzbox span{padding:.25rem .45rem;border-radius:8px;background:var(--card2);border:2px solid var(--line);cursor:pointer;transition:.2s}
+.tzbox span.on{border-color:var(--go);background:color-mix(in srgb,var(--go) 18%,var(--card))}
+#tzExplain{min-height:3.2em;font-size:1.05rem}
+.fmt{display:grid;grid-template-columns:auto 1fr auto;gap:.35rem .9rem;align-items:center;font-size:.98rem}
+.fmt code{font-size:1rem}.fmt .out{font-family:Consolas,monospace;color:var(--go);font-weight:700}
+.epoch{font-family:Consolas,monospace;font-size:clamp(1.4rem,4vw,2.4rem);font-weight:900;color:var(--sky);letter-spacing:.04em}
+</style>
+
+
+
+
+
+</head>
+<body>
+<style>
+#hero .wrap{display:block}
+.beacon{font-family:Consolas,Menlo,monospace;font-size:clamp(.85rem,1.6vw,1.15rem);background:#02070e;border:1px solid #1d3350;border-radius:14px;padding:1rem;line-height:2.1;word-break:break-all;color:#d6e2ef}
+.beacon span{cursor:pointer;border-radius:5px;padding:.1rem .1rem;transition:.2s;border-bottom:2px solid transparent}
+.beacon span:hover{background:rgba(64,224,138,.15)}
+.beacon span.on{background:rgba(64,224,138,.28);border-bottom-color:var(--go)}
+.explain{min-height:6.5rem;margin-top:.8rem}
+.explain h3{margin:0 0 .3rem}
+.bits{display:flex;gap:.35rem;flex-wrap:wrap;margin:.6rem 0}
+.bits button{font:inherit;font-family:Consolas,monospace;font-weight:900;font-size:1.2rem;width:2.5rem;height:3.4rem;line-height:1.1;border-radius:10px;border:2px solid var(--line);background:var(--card2);color:inherit;cursor:pointer}
+.bits button.one{background:var(--go);color:#04140b;border-color:var(--go)}
+.bits small{display:block;font-size:.65rem;font-weight:700;opacity:.8}
+.decoded{font-size:1.1rem;font-weight:800;margin-top:.5rem}
+.decoded .warn{color:var(--rose)}
+textarea.paste{width:100%;min-height:4.5rem;font-family:Consolas,monospace;font-size:.9rem;background:#02070e;color:#d6e2ef;border:1px solid #1d3350;border-radius:12px;padding:.6rem;box-sizing:border-box}
+pre.out{background:var(--card2);border:1px solid var(--line);border-radius:12px;padding:.7rem;white-space:pre-wrap;word-break:break-word;font-size:.9rem;min-height:3rem}
+table.nums{width:100%;border-collapse:collapse;font-size:.92rem}
+table.nums td,table.nums th{padding:.38rem .5rem;border-bottom:1px solid var(--line);text-align:left}
+table.nums code{font-size:.85rem}
+.term2{background:#02070e;color:#d6e2ef;font-family:Consolas,Menlo,monospace;border-radius:12px;padding:.7rem .9rem;font-size:.82rem;border:1px solid #1d3350;white-space:pre;overflow-x:auto}
+</style>
+<div class="top"><b><span class="dot"></span>Lesson 16 · Meet the Open Glider Network</b>
+  <div class="tools"><button id="sm" aria-label="Smaller text">A−</button><button id="bg" aria-label="Bigger text">A+</button><button id="th" aria-label="Light or dark">◐</button></div>
+  <div class="prog" id="prog"></div></div>
+
+<section id="hero" style="min-height:auto;padding-top:6rem"><div class="wrap">
+  <span class="eyebrow">GJA-1023 · Ticket 16 of 26 · about 2 hours · Phase 4 begins</span>
+  <h1 class="title">Gliders speak <span class="grad">FLARM</span></h1>
+  <p class="lead" style="max-width:62rem">Most gliders carry no ADS-B, so adsb.fi never sees them. They carry <b>FLARM</b>, a short-range anti-collision radio. Hundreds of volunteer ground receivers, the <b>Open Glider Network</b>, pick it up and pass it on as lines of text. Here is one real line from a glider at Benalla, Victoria, at 8:56 on Sunday morning, 29 Nov 2026, local time (21:56 UTC on the 28th; address made up). <b>Tap any part.</b></p>
+  <div class="beacon" id="beacon"></div>
+  <div class="card explain" id="explain"><h3>Tap a part of the line</h3><p>Every part of the line has a meaning; together they're about 130 characters for one position report.</p></div>
+</div></section>
+
+<section id="ideas"><div class="wrap">
+  <span class="eyebrow reveal">Part 1 · Ideas</span>
+  <h2 class="reveal">A different kind of feed</h2>
+  <div class="grid2">
+    <div class="card reveal"><h3>adsb.fi vs OGN</h3>
+      <table class="nums"><tr><th></th><th>adsb.fi (lessons 11–15)</th><th>OGN (this lesson)</th></tr>
+        <tr><td>How</td><td>HTTPS: we ask every 5 s</td><td>One TCP connection: <b>it tells us</b>, as things happen</td></tr>
+        <tr><td>Format</td><td>JSON</td><td>APRS text lines (radio-amateur format)</td></tr>
+        <tr><td>Area</td><td><code>dist/50</code>: nautical miles</td><td><code>r/lat/lon/80</code>: <b>kilometres</b></td></tr>
+        <tr><td>Alive?</td><td>Each reply</td><td>"#" keep-alive about every 20 s; send ours every few minutes; nothing for a minute: reconnect</td></tr>
+        <tr><td>Login</td><td>None</td><td><code>user NAME pass -1 vers APP 0.1 filter …</code> (read-only)</td></tr></table></div>
+    <div class="card reveal d1"><h3>Privacy, stricter than ADS-B</h3>
+      <p>Pilots choose. A FLARM can set a <b>no-tracking</b> flag (receivers drop those beacons). Or the owner can tick <b>"I do not want to be tracked"</b> in the OGN Devices Database. Then the position still reaches the servers, for search and rescue, but <b>must not be shown</b>. Ticket 17 checks the database for every aircraft before showing it.</p>
+      <p>That's also why the capture in the repo is <b>anonymised</b>: every aircraft address replaced by a made-up one. Your own raw captures stay in <code>captures\</code>, which Git ignores.</p></div>
+  </div>
+  <div class="card reveal" style="margin-top:1rem"><h3>The flag byte: 8 switches in one number</h3>
+    <p>In <code>id06F00102</code>, the <b>06</b> packs four facts into 8 bits. Tap the bits:</p>
+    <div class="bits" id="bits"></div>
+    <div class="decoded" id="decoded"></div>
+    <p style="margin-top:.5rem;opacity:.85">S = stealth, T = no-tracking (never shown on the public feed), tttt = aircraft type (0–15), aa = address type. Naviter devices use 16 bits (<code>id0420…</code>) with the type in bits 10–13. That surprised me tonight; the parser handles both.</p></div>
+  <h2 class="reveal" style="margin-top:2rem">What I heard on 28 Nov 2026 (10 minutes each)</h2>
+  <div class="grid3">
+    <div class="card cc reveal"><div class="ic">5B2</div><h3>Saratoga County: the open question</h3><p>Only one receiver reported within 80 km: <b>1I5</b> (Freehold, 76 km), with no aircraft for an hour (after dark in November). <b>No station called "5B2" transmitted.</b> But <b>OGNrange</b>, OGN's coverage database, does know a station named <b>"5B2"</b>, with data up to 21 Nov 2026, almost all on weekends: a club's flying days. <b>Verdict:</b> the name is confirmed by OGNrange, not yet seen in a live beacon. Check on a spring club day (Stage 3).</p></div>
+    <div class="card cc reveal d1"><div class="ic">BHX</div><h3>Birmingham: crowded with receivers</h3><p><b>86 receivers</b> within 80 km, including one named <b>"EGBB"</b>, 3.6 nm west of the airport, and the gliding sites at Husbands Bosworth (HusBos), Bidford and the Long Mynd (Mynd). At night: a few airliners relayed as OGADSB and two light aircraft (FLARM and PilotAware) near Rugby.</p></div>
+    <div class="card cc reveal d2"><div class="ic">AUS</div><h3>Australia: gliders on a Sunday morning</h3><p>Six gliders on the ground at <b>Benalla</b> (YBLA) and <b>Narromine</b> (YNRM4) at 9 am, before launching: a real test set of FLARM, ICAO-addressed and Naviter beacons. Plus one Virgin Australia airliner relayed as OGADSB.</p></div>
+  </div>
+  <div class="card reveal" style="margin-top:1rem"><h3>Four kinds of line, and a trap for ticket 17</h3>
+    <table class="nums"><tr><th>"To" name</th><th>What</th><th>Example (anonymised)</th></tr>
+      <tr><td><code>OGFLR</code></td><td>FLARM: gliders, tugs, some powered</td><td><code>FLRF00102&gt;OGFLR,qAS,YBLA:…id06F00102…</code></td></tr>
+      <tr><td><code>OGNAVI</code></td><td>Naviter (Oudie): 16-bit flags</td><td><code>…id0420F00100…</code></td></tr>
+      <tr><td><code>OGADSB</code></td><td>Ordinary ADS-B, relayed by OGN</td><td><code>…A3:EZY64VV Sq7653</code></td></tr>
+      <tr><td><code>APRS</code> from <code>PAW…</code></td><td>PilotAware (light aircraft)</td><td><code>PAWF00107&gt;APRS,qAS,PWRugby:…</code></td></tr></table>
+    <p style="margin-top:.5rem"><b>The trap:</b> OGADSB is the same airliner adsb.fi already shows. In ticket 17's "Both" mode the radar must <b>merge by ICAO address</b>, or every airliner appears twice.</p></div>
+</div></section>
+
+<section id="build"><div class="wrap">
+  <span class="eyebrow reveal">Part 2 · Do it</span>
+  <h2 class="reveal">Three steps on your PC (no board this time)</h2>
+  <div class="card reveal"><h3>Before you start</h3><ol class="steps"><li><b>Approve</b> this task, then <b>Pull</b>.</li><li>In the VS Code terminal: <code>cd docs\esp32-plane-radar\projects\adsb-desktop</code></li><li>Phase 3 leftovers, whenever convenient: the overnight-running report, and lesson 14's one-line <code>DOUBLE_DIRECT</code> experiment.</li></ol></div>
+  <div class="tabs reveal" id="tabs">
+    <button data-t="1">Step 1<small>Offline sample</small></button>
+    <button data-t="2">Step 2<small>Live around Birmingham</small></button>
+    <button data-t="3">Step 3<small>The 5B2 check</small></button>
+  </div>
+  <div class="stage card" id="st1">
+    <h3>Step 1 · Read the sample capture</h3>
+    <ol class="steps"><li><code>node ogn.mjs --file fixtures/ogn-sample.txt</code></li>
+      <li>You should see 953 lines, 411 aircraft beacons, the receivers heard (YBLA, YNRM4, EGBB, Rugby…) and 12 aircraft:
+        <div class="term2" style="margin-top:.4rem">953 lines: 98 server keep-alives/comments, 411 aircraft beacons, 0 other
+
+RECEIVERS (112)
+  1I5        42.365, -74.063, 430 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  ABromly    52.818, -1.900, 443 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  AVX1090    (no position beacon)                       aircraft heard here: 3
+  AVX1207    (no position beacon)                       aircraft heard here: 66
+  AVX949     (no position beacon)                       aircraft heard here: 108
+  Alfretn    53.097, -1.384, 469 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Arnold     52.993, -1.114, 253 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  BGCHinton  52.030, -1.211, 499 ft  v0.3.2.arm64 aircraft heard here: 0  (its own count, last hour: 0/0)
+  BREWOOD    52.676, -2.171, 348 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Bidford    52.141, -1.847, 164 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Bmsgrve    52.324, -2.045, 315 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Boga       -35.452, 143.645, 305 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Bunyan     -36.134, 149.132, 2395 ft  v0.3.3.arm64 aircraft heard here: 0  (its own count, last hour: 0/0)
+  Caradoc    52.686, -2.815, 171 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Chelt      51.900, -2.128, 158 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Codsall    52.622, -2.196, 476 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Condo      -32.948, 147.177, 788 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  DARLEY     52.968, -1.751, 587 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  DerbyS     52.871, -1.489, 144 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGBB       52.458, -1.848, 423 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGBD       52.858, -1.615, 174 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGBG       52.606, -1.034, 512 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGBN       52.919, -1.082, 135 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGBO       52.516, -2.264, 302 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGBT       52.041, -1.095, 469 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGBW       52.191, -1.618, 180 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGOE       52.876, -2.535, 295 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGTK       51.833, -1.316, 256 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGVL       51.870, -1.695, 742 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  EGWC       52.640, -2.298, 282 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Fishrwk    52.673, -1.723, 200 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  G8TIC      52.230, -2.188, 161 ft  v0.3.2.arm64 aircraft heard here: 0  (its own count, last hour: 0/0)
+  Griffx     -34.292, 146.061, 328 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  Honiley    52.367, -1.644, 410 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  HusBos     52.441, -1.048, 0 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  HusBos2    52.440, -1.048, 0 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  Ledbury    52.040, -2.432, 220 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Milson     52.364, -2.546, 1798 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Mynd       52.518, -2.881, 1500 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  NAVITER3   (no position beacon)                       aircraft heard here: 19
+  Othertn    52.708, -2.094, 335 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Overfrm    51.875, -2.282, 66 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  PWABromly  52.818, -1.900, 443 ft  v20261014    aircraft heard here: 0
+  PWAlfretn  53.097, -1.384, 469 ft  v20261014    aircraft heard here: 0
+  PWArnold   52.993, -1.114, 253 ft  v20261014    aircraft heard here: 0
+  PWBREWOOD  (no position beacon)          v20261014    aircraft heard here: 0
+  PWBidford  52.141, -1.847, 164 ft  v20261014    aircraft heard here: 0
+  PWBmsgrve  52.324, -2.045, 315 ft  v20261014    aircraft heard here: 0
+  PWCaradoc  52.686, -2.815, 171 ft  v20261014    aircraft heard here: 0
+  PWChelt    (no position beacon)          v20261014    aircraft heard here: 0
+  PWCodsall  52.622, -2.196, 476 ft  v20261014    aircraft heard here: 0
+  PWDARLEY   52.968, -1.751, 587 ft  v20261014    aircraft heard here: 0
+  PWDerbyS   (no position beacon)          v20261014    aircraft heard here: 0
+  PWEGBD     52.858, -1.615, 174 ft  v20261014    aircraft heard here: 0
+  PWEGBG     52.606, -1.034, 512 ft  v20261014    aircraft heard here: 0
+  PWEGBN     (no position beacon)          v20261014    aircraft heard here: 0
+  PWEGBO     52.516, -2.264, 302 ft  v20261014    aircraft heard here: 0
+  PWEGBT     52.041, -1.095, 469 ft  v20261014    aircraft heard here: 0
+  PWEGBW     52.191, -1.618, 180 ft  v20261014    aircraft heard here: 0
+  PWEGOE     (no position beacon)          v20261014    aircraft heard here: 0
+  PWEGTK     51.833, -1.316, 256 ft  v20261014    aircraft heard here: 0
+  PWEGVL     51.870, -1.695, 742 ft  v20261014    aircraft heard here: 0
+  PWEGWC     (no position beacon)          v20261014    aircraft heard here: 0
+  PWFishrwk  52.673, -1.723, 200 ft  v20261014    aircraft heard here: 0
+  PWHoniley  52.367, -1.644, 410 ft  v20261014    aircraft heard here: 0
+  PWLedbury  (no position beacon)          v20261014    aircraft heard here: 0
+  PWMilson   52.364, -2.546, 1798 ft  v20261014    aircraft heard here: 0
+  PWMynd     (no position beacon)          v20261014    aircraft heard here: 0
+  PWNorton   (no position beacon)          v20261014    aircraft heard here: 0
+  PWOlney    52.157, -0.697, 194 ft  v20261014    aircraft heard here: 0
+  PWOthertn  (no position beacon)          v20261014    aircraft heard here: 0
+  PWOverfrm  (no position beacon)          v20261014    aircraft heard here: 0
+  PWRock     52.339, -2.390, 650 ft  v20261014    aircraft heard here: 0
+  PWRugby    (no position beacon)          v20261118    aircraft heard here: 12
+  PWSolhull  52.432, -1.787, 410 ft  v20261014    aircraft heard here: 0
+  PWStonyln  52.332, -1.993, 469 ft  v20261014    aircraft heard here: 0
+  PWUKEdge   52.080, -1.473, 630 ft  v20261014    aircraft heard here: 0
+  PWWOG2     51.881, -1.229, 158 ft  v20261014    aircraft heard here: 0
+  PWWilmcot  52.217, -1.758, 253 ft  v20261029    aircraft heard here: 0
+  PWWorcest  52.207, -2.175, 144 ft  v20261014    aircraft heard here: 0
+  PWwmlaasd  (no position beacon)          v20261014    aircraft heard here: 0
+  Pymble     -33.736, 151.151, 788 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  Rock       52.339, -2.390, 650 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Rugby      52.425, -1.300, 328 ft  v0.3.2.ARM   aircraft heard here: 34  (its own count, last hour: 1/1)
+  SEITEST    52.828, -2.209, 0 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  SOARFLWR   (no position beacon)                       aircraft heard here: 0
+  Solhull    52.432, -1.787, 410 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Stonyln    52.332, -1.993, 469 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Tara       -35.901, 146.080, 423 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  Tilton     52.641, -0.902, 0 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  UKEdge     52.080, -1.473, 630 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  WOG2       51.881, -1.229, 158 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Wilmcot    52.217, -1.758, 253 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  Worcester  52.207, -2.175, 144 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  YBLA       -36.555, 146.001, 328 ft  v0.3.2.ARM   aircraft heard here: 71  (its own count, last hour: 2/2)
+  YCTM       -34.629, 148.035, 328 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  YHAY       -34.531, 144.831, 305 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  YMBT       -36.733, 147.169, 1083 ft  v0.3.2.arm64 aircraft heard here: 0  (its own count, last hour: 0/0)
+  YMVM       -33.285, 151.212, 1017 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  YNRM4      -32.221, 148.226, 788 ft  v0.3.2.ARM   aircraft heard here: 97  (its own count, last hour: 6/6)
+  YPIP       -33.376, 149.520, 2172 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  YPIP2      -33.377, 149.519, 2182 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  YRYW       -36.542, 144.240, 328 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  YSCN       -33.918, 151.099, 253 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+  YSCN2      -34.044, 150.679, 253 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  YTEM       -34.424, 147.515, 958 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  YTEM5      -34.420, 147.516, 925 ft  v0.3.2.arm64 aircraft heard here: 0  (its own count, last hour: 0/0)
+  YTOCe      -35.816, 145.600, 328 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  YTWG       -34.693, 149.895, 1969 ft  v0.3.3.arm64 aircraft heard here: 1  (its own count, last hour: 0/0)
+  YWKW       -32.549, 151.024, 253 ft  v0.3.2.RPI-GPU aircraft heard here: 0  (its own count, last hour: 0/0)
+  Yoogali    -34.332, 146.089, 459 ft  v0.3.3.arm64 aircraft heard here: 0  (its own count, last hour: 0/0)
+  wmlaasd    52.392, -2.560, 952 ft  v0.3.2.ARM   aircraft heard here: 0  (its own count, last hour: 0/0)
+
+AIRCRAFT (12)
+  F0010A  OGADSB  jet         ICAO     6695 ft  ANON10A    135 beacons via AVX1207, AVX949
+  F00102  OGFLR   glider      FLARM     518 ft              71 beacons via YBLA
+  F00104  OGFLR   glider      ICAO      738 ft              51 beacons via YNRM4
+  F00103  OGFLR   glider      ICAO      771 ft              34 beacons via YNRM4
+  F00108  OGFLR   powered     ICAO      446 ft              34 beacons via Rugby
+  F00109  OGADSB  jet         ICAO    15151 ft  EZY64VV     27 beacons via AVX949
+  F0010B  OGADSB  jet         ICAO    17909 ft  ICE455      15 beacons via AVX949, AVX1207, AVX1090
+  F00106  OGFLR   glider      FLARM     778 ft              12 beacons via YNRM4
+  F00107  APRS    powered     OGN       445 ft              12 beacons via PWRugby
+  F00101  OGNAVI  glider      FLARM     774 ft              10 beacons via NAVITER3
+  F00100  OGNAVI  glider      FLARM     791 ft               9 beacons via NAVITER3
+  F00105  OGADSB  unknown     ICAO    38853 ft  VOZ1590      1 beacons via YTWG</div></li>
+      <li>Find the glider F00102: 71 beacons via YBLA, at 518 ft (Benalla is about 500 ft above sea level: it's on the ground).</li>
+      <li>Paste any line from the file into the decoder below.</li></ol>
+    <h3 style="margin-top:1rem">Decode any line</h3>
+    <textarea class="paste" id="paste"></textarea>
+    <pre class="out" id="out"></pre>
+    <label class="check"><input type="checkbox" data-done="1"> Step 1: the sample reads, and I decoded a line</label>
+  </div>
+  <div class="stage card" id="st2">
+    <h3>Step 2 · Listen live around Birmingham</h3>
+    <ol class="steps"><li><code>node ogn.mjs EGBB --minutes 10 --save</code> (a dry weekend afternoon is best: gliders from Husbands Bosworth, Bidford and the Long Mynd).</li>
+      <li>Watch the lines scroll: "#" keep-alives, receiver beacons (<code>TCPIP*</code>), aircraft (<code>qAS,</code>receiver). After 10 minutes: the summary.</li>
+      <li>The capture is in <code>captures\</code> (not committed). To share one: <code>node ogn.mjs --anonymise captures\ogn-EGBB-….txt my-sample.txt</code>.</li></ol>
+    <div class="box tip"><p><b>Nothing but "#" lines?</b> Normal at night in winter. You'll still see receivers' own beacons every 5 minutes. <b>Connection errors:</b> some networks block port 14580; try another network (a phone hotspot).</p></div>
+    <h3 style="margin-top:1rem">ogn.mjs</h3><div class="code" id="fjs"></div>
+    <label class="check"><input type="checkbox" data-done="2"> Step 2: a live capture around Birmingham</label>
+  </div>
+  <div class="stage card" id="st3">
+    <h3>Step 3 · Settle the 5B2 question (a club day)</h3>
+    <ol class="steps"><li>On a Saturday or Sunday daytime (US Eastern), when the Saratoga club flies: <code>node ogn.mjs 5B2 --minutes 15 --save</code>.</li>
+      <li>Look in the summary's RECEIVERS for <b>5B2</b> with a position near 43.05 N, 73.86 W. Or look for <code>qAS,5B2:</code> in aircraft lines: that's a glider heard by the 5B2 receiver.</li>
+      <li>Tell me what you see; I'll record it on GJA-1023. If it's a winter weekend with no flying, the receiver may still send its own beacon every 5 minutes, if it's switched on.</li></ol>
+    <label class="check"><input type="checkbox" data-done="3"> Step 3: the 5B2 receiver seen live (or noted when I tried)</label>
+  </div>
+</div></section>
+
+<section id="check"><div class="wrap">
+  <span class="eyebrow reveal">Finish line</span>
+  <h2 class="reveal">GJA-1023 is done when…</h2>
+  <ul class="done card reveal"><li>A capture file is in the repo: <code>fixtures/ogn-sample.txt</code> (real, anonymised) ✓.</li><li>The receiver name verified, or noted as unverified with why: confirmed by OGNrange, not yet live; Step 3 finishes it.</li><li>You can run ogn.mjs live and read its lines.</li></ul>
+  <div class="box tip reveal"><p><b>What I could and couldn't test here:</b> ogn.mjs connected to the real OGN servers and captured 30 minutes of data from three areas. The parser passes 10 checks, including the OGN wiki's own examples, and reads every line of the capture (0 unrecognised). The anonymised file gives the same summary as the raw one, and none of the 12 real aircraft addresses remain. The 5B2 receiver couldn't be seen live tonight.</p></div>
+  <h2 class="reveal" style="margin-top:2rem">Quick check</h2>
+  <div id="qz"></div>
+  <div class="card reveal" id="score" style="font-weight:900;font-size:1.3rem">Score: 0 / 6</div>
+</div></section>
+<footer>Lesson 16 for GJA-1023 · Real OGN data from 28 Nov 2026, anonymised · Data: the <a href="https://www.glidernet.org" style="color:inherit">Open Glider Network</a> · Spec: <a href="http://wiki.glidernet.org/wiki:ogn-flavoured-aprs" style="color:inherit">OGN-flavoured APRS</a></footer>
+
+<script id="files" type="application/json">{"ogn.mjs": "#!/usr/bin/env node\n/*\n * ESP32 Plane Radar \u00b7 OGN prototype (ticket 16, GJA-1023).\n *\n * The Open Glider Network: ground receivers pick up FLARM (gliders, tugs),\n * OGN trackers, PilotAware and more, and publish them as APRS text lines on\n * a plain TCP connection. This connects, logs in read-only, asks for one\n * area, prints what arrives, and sums up which receivers and aircraft were\n * heard. The parser here is the prototype for the board's C parser (ticket 17).\n *\n *   node ogn.mjs EGBB                 live, 80 km around Birmingham, until Ctrl+C\n *   node ogn.mjs 5B2 --minutes 10     Saratoga County: 10 minutes, then a summary\n *   node ogn.mjs EGBB --save          also save every line in captures/ (Git ignores it)\n *   node ogn.mjs --file fixtures/ogn-sample.txt      read a saved capture, no network\n *   node ogn.mjs --anonymise captures/x.txt out.txt  replace aircraft addresses (to share)\n *\n * Rules (OGN wiki): aprs.glidernet.org port 14580; always use a range filter\n * (r/lat/lon/km: KILOMETRES); the server sends \"#\" keep-alives about every\n * 20 s; send our own \"#\" line every few minutes; if nothing arrives for a\n * minute, reconnect. Respect opt-outs: never show aircraft whose owners said\n * \"don't track\" in the OGN Devices Database (ticket 17 checks that).\n */\nimport net from 'node:net';\nimport { createReadStream, mkdirSync, readFileSync, writeFileSync, appendFileSync } from 'node:fs';\n\nconst SERVER = 'aprs.glidernet.org', PORT = 14580;\nconst LOGIN = 'RADAR' + String(Math.floor(1000 + Math.random() * 9000));   /* read-only: any name, pass -1 */\nconst SITES = { EGBB: [52.454, -1.748], '5B2': [43.051, -73.861], KALB: [42.748, -73.802] };\n\n/* ---------- the parser (the prototype for ticket 17) ---------- */\nconst TYPES = ['unknown', 'glider', 'tow plane', 'helicopter', 'skydiver', 'drop plane', 'hang glider', 'paraglider',\n               'powered', 'jet', 'unknown', 'balloon', 'airship', 'drone', 'reserved', 'static obstacle'];\nconst ADDR = ['random', 'ICAO', 'FLARM', 'OGN'];\n\n/* ddmm.mm + one more digit from !Wab! -> degrees */\nconst deg = (d, m, extra, hemi, neg) => (Number(d) + (Number(m) + extra / 1000) / 60) * (hemi === neg ? -1 : 1);\n\nexport function parseLine(line) {\n  if (line.startsWith('#')) return { kind: 'server', text: line };\n  const head = line.match(/^([^>]+)>([^,:]+)((?:,[^,:]+)*):(.*)$/);\n  if (!head) return { kind: 'other', text: line };\n  const [, from, tocall, pathText, body] = head;\n  const path = pathText.split(',').filter(Boolean);\n  const qAt = path.findIndex(p => /^qA/.test(p));\n  const via = qAt >= 0 ? path[qAt + 1] : '';\n  const isReceiver = path.includes('TCPIP*');                  /* receivers talk to the server directly */\n  const pos = body.match(/^[\\/@](\\d{6})h(\\d{2})(\\d{2}\\.\\d{2})([NS])(.)(\\d{3})(\\d{2}\\.\\d{2})([EW])(.)(?:(\\d{3})\\/(\\d{3}))?\\/A=(-?\\d{6})(.*)$/);\n  if (isReceiver) {\n    if (pos) return { kind: 'receiver', name: from, lat: deg(pos[2], pos[3], 0, pos[4], 'S'), lon: deg(pos[6], pos[7], 0, pos[8], 'W'), alt_ft: Number(pos[12]) };\n    const st = body.match(/^>(\\d{6})h (.*)$/);\n    return { kind: 'receiver-status', name: from, text: st ? st[2] : body };\n  }\n  if (!pos) return { kind: 'other', text: line };\n  const rest = pos[13];\n  const w = rest.match(/!W(\\d)(\\d)!/) ?? [0, 0, 0];\n  const a = {\n    kind: 'aircraft', from, tocall, receiver: via, time: pos[1],\n    lat: deg(pos[2], pos[3], +w[1], pos[4], 'S'), lon: deg(pos[6], pos[7], +w[2], pos[8], 'W'),\n    track: pos[10] ? Number(pos[10]) : null, speed_kt: pos[11] ? Number(pos[11]) : null, alt_ft: Number(pos[12]),\n  };\n  let m;\n  if ((m = rest.match(/ id([0-9A-F]{4})([0-9A-F]{6})\\b/))) {          /* Naviter: 16 flag bits */\n    const f = parseInt(m[1], 16);\n    Object.assign(a, { stealth: !!(f & 0x8000), notrack: !!(f & 0x4000), type: (f >> 10) & 0xF, addrType: Math.min((f >> 4) & 0x3F, 3), address: m[2] });\n  } else if ((m = rest.match(/ id([0-9A-F]{2})([0-9A-F]{6})\\b/))) {   /* standard: STttttaa */\n    const f = parseInt(m[1], 16);\n    Object.assign(a, { stealth: !!(f & 0x80), notrack: !!(f & 0x40), type: (f >> 2) & 0xF, addrType: f & 3, address: m[2] });\n  }\n  if ((m = rest.match(/ ([+-]\\d+)fpm/))) a.climb_fpm = Number(m[1]);\n  if ((m = rest.match(/ ([+-][\\d.]+)rot/))) a.turn_rot = Number(m[1]);\n  if ((m = rest.match(/ ([\\d.]+)dB/))) a.snr_db = Number(m[1]);\n  if ((m = rest.match(/ A\\d:(\\S+)/))) a.callsign = m[1];               /* OGADSB: the ADS-B callsign */\n  if ((m = rest.match(/ Sq(\\d{4})/))) a.squawk = m[1];\n  if ((m = rest.match(/ FL(\\d+\\.\\d+)/))) a.fl = Number(m[1]);\n  return a;\n}\n\n/* ---------- summary ---------- */\nfunction summary(lines) {\n  const rx = new Map(), ac = new Map(); let server = 0, other = 0;\n  for (const l of lines) {\n    const p = parseLine(l);\n    if (p.kind === 'server') server++;\n    else if (p.kind === 'receiver') rx.set(p.name, { ...(rx.get(p.name) ?? { heard: 0 }), lat: p.lat, lon: p.lon, alt_ft: p.alt_ft });\n    else if (p.kind === 'receiver-status') { const v = p.text.match(/v[\\d.]+\\S*/); rx.set(p.name, { ...(rx.get(p.name) ?? { heard: 0 }), version: v?.[0], acfts: p.text.match(/(\\d+\\/\\d+)Acfts\\[1h\\]/)?.[1] }); }\n    else if (p.kind === 'aircraft') {\n      const r = rx.get(p.receiver) ?? { heard: 0 }; r.heard++; rx.set(p.receiver, r);\n      const k = p.address ?? p.from, e = ac.get(k) ?? { n: 0, receivers: new Set() };\n      Object.assign(e, { n: e.n + 1, tocall: p.tocall, type: p.type, addrType: p.addrType, alt: p.alt_ft, climb: p.climb_fpm, callsign: p.callsign, last: p });\n      e.receivers.add(p.receiver); ac.set(k, e);\n    } else other++;\n  }\n  console.log(`\\n${lines.length} lines: ${server} server keep-alives/comments, ${[...ac.values()].reduce((s, e) => s + e.n, 0)} aircraft beacons, ${other} other`);\n  console.log(`\\nRECEIVERS (${rx.size})`);\n  for (const [n, r] of [...rx].sort()) console.log(`  ${n.padEnd(10)} ${r.lat != null ? `${r.lat.toFixed(3)}, ${r.lon.toFixed(3)}, ${r.alt_ft} ft` : '(no position beacon)'.padEnd(28)}  ${(r.version ?? '').padEnd(12)} aircraft heard here: ${r.heard}${r.acfts ? `  (its own count, last hour: ${r.acfts})` : ''}`);\n  console.log(`\\nAIRCRAFT (${ac.size})`);\n  for (const [k, e] of [...ac].sort((a, b) => b[1].n - a[1].n)) {\n    console.log(`  ${k.padEnd(7)} ${String(e.tocall).padEnd(7)} ${(TYPES[e.type] ?? '?').padEnd(11)} ${(ADDR[e.addrType] ?? '?').padEnd(6)} ${String(e.alt).padStart(6)} ft  ${(e.callsign ?? '').padEnd(9)} ${String(e.n).padStart(4)} beacons via ${[...e.receivers].join(', ')}`);\n  }\n}\n\n/* ---------- anonymise: same fake address for the same aircraft ---------- */\nfunction anonymise(text) {\n  const map = new Map(); let next = 0x100;\n  const fake = real => { if (!map.has(real)) map.set(real, 'F0' + (next++).toString(16).toUpperCase().padStart(4, '0')); return map.get(real); };\n  return text.split('\\n').map(line => {\n    const p = parseLine(line.replace(/^\\d+\\.\\d+ /, ''));\n    if (p.kind !== 'aircraft' || !p.address) return line;\n    const f = fake(p.address);\n    let out = line.split(p.address).join(f);                                   /* in the name and the id field */\n    out = out.replace(/ A(\\d):(\\S+)/, (all, n, cs) => /^[A-Z]{3}\\d[A-Z0-9]{0,4}$/.test(cs) ? all : ` A${n}:ANON${f.slice(-3)}`);   /* keep airline callsigns only */\n    return out;\n  }).join('\\n');\n}\n\n/* ---------- live ---------- */\nfunction live(site, km, minutes, save) {\n  const [lat, lon] = SITES[site] ?? SITES.EGBB;\n  const filter = `r/${lat}/${lon}/${km}`;\n  const lines = [], file = save ? `captures/ogn-${site}-${new Date().toISOString().replace(/[:.]/g, '-')}.txt` : null;\n  if (file) mkdirSync('captures', { recursive: true });\n  let sock, lastHeard = Date.now(), wait = 5;\n  const stopAt = minutes ? Date.now() + minutes * 60000 : Infinity;\n  const connect = () => {\n    console.log(`Connecting to ${SERVER}:${PORT} as ${LOGIN}, filter ${filter} (${km} km around ${site})`);\n    sock = net.connect(PORT, SERVER);\n    let buf = '';\n    sock.setEncoding('utf8');\n    sock.on('connect', () => { sock.write(`user ${LOGIN} pass -1 vers esp32-plane-radar-prototype 0.1 filter ${filter}\\r\\n`); wait = 5; });\n    sock.on('data', d => {\n      lastHeard = Date.now(); buf += d;\n      const parts = buf.split('\\n'); buf = parts.pop();\n      for (const raw of parts) { const l = raw.replace(/\\r$/, ''); lines.push(l); console.log(l); if (file) appendFileSync(file, `${(Date.now() / 1000).toFixed(1)} ${l}\\n`); }\n    });\n    sock.on('error', e => console.log(`# error: ${e.message}`));\n    sock.on('close', () => { if (Date.now() < stopAt) { console.log(`# closed: reconnecting in ${wait} s`); setTimeout(connect, wait * 1000); wait = Math.min(wait * 2, 60); } });\n  };\n  connect();\n  const tick = setInterval(() => {\n    if (Date.now() >= stopAt) { clearInterval(tick); sock.destroy(); summary(lines); if (file) console.log(`\\nSaved: ${file}`); process.exit(0); }\n    if (Date.now() - lastHeard > 60000) { console.log('# nothing for a minute: reconnecting'); lastHeard = Date.now(); sock.destroy(); }\n  }, 1000);\n  setInterval(() => sock.writable && sock.write('# esp32-plane-radar-prototype keepalive\\r\\n'), 240000);   /* ours, every 4 minutes */\n  process.on('SIGINT', () => { summary(lines); if (file) console.log(`\\nSaved: ${file}`); process.exit(0); });\n}\n\nfunction main() {\n  const a = process.argv.slice(2);\n  const opt = k => { const i = a.indexOf(k); return i >= 0 ? a[i + 1] : null; };\n  if (a.includes('--anonymise')) { const [inF, outF] = [opt('--anonymise'), a[a.indexOf('--anonymise') + 2]]; writeFileSync(outF, anonymise(readFileSync(inF, 'utf8'))); console.log(`Written ${outF}`); return; }\n  if (opt('--file')) { summary(readFileSync(opt('--file'), 'utf8').split('\\n').filter(Boolean).map(l => l.replace(/^\\d+\\.\\d+ /, ''))); return; }\n  const site = (a.find(x => !x.startsWith('--') && isNaN(x) && x !== opt('--minutes') && x !== opt('--km')) ?? 'EGBB').toUpperCase();\n  live(site, Number(opt('--km') ?? 80), Number(opt('--minutes') ?? 0), a.includes('--save'));\n}\nif (process.argv[1]?.endsWith('ogn.mjs')) main();\n", "sample-line": "FLRF00102>OGFLR,qAS,YBLA:/215617h3633.24S/14559.98E'312/000/A=000578 !W71! id06F00102 +040fpm +0.0rot 47.0dB -6.0kHz gps8x13"}</script>
+<script>
+/* ---------- the parser (the prototype for ticket 17) ---------- */
+const TYPES = ['unknown', 'glider', 'tow plane', 'helicopter', 'skydiver', 'drop plane', 'hang glider', 'paraglider',
+               'powered', 'jet', 'unknown', 'balloon', 'airship', 'drone', 'reserved', 'static obstacle'];
+const ADDR = ['random', 'ICAO', 'FLARM', 'OGN'];
+
+/* ddmm.mm + one more digit from !Wab! -> degrees */
+const deg = (d, m, extra, hemi, neg) => (Number(d) + (Number(m) + extra / 1000) / 60) * (hemi === neg ? -1 : 1);
+
+function parseLine(line) {
+  if (line.startsWith('#')) return { kind: 'server', text: line };
+  const head = line.match(/^([^>]+)>([^,:]+)((?:,[^,:]+)*):(.*)$/);
+  if (!head) return { kind: 'other', text: line };
+  const [, from, tocall, pathText, body] = head;
+  const path = pathText.split(',').filter(Boolean);
+  const qAt = path.findIndex(p => /^qA/.test(p));
+  const via = qAt >= 0 ? path[qAt + 1] : '';
+  const isReceiver = path.includes('TCPIP*');                  /* receivers talk to the server directly */
+  const pos = body.match(/^[\/@](\d{6})h(\d{2})(\d{2}\.\d{2})([NS])(.)(\d{3})(\d{2}\.\d{2})([EW])(.)(?:(\d{3})\/(\d{3}))?\/A=(-?\d{6})(.*)$/);
+  if (isReceiver) {
+    if (pos) return { kind: 'receiver', name: from, lat: deg(pos[2], pos[3], 0, pos[4], 'S'), lon: deg(pos[6], pos[7], 0, pos[8], 'W'), alt_ft: Number(pos[12]) };
+    const st = body.match(/^>(\d{6})h (.*)$/);
+    return { kind: 'receiver-status', name: from, text: st ? st[2] : body };
+  }
+  if (!pos) return { kind: 'other', text: line };
+  const rest = pos[13];
+  const w = rest.match(/!W(\d)(\d)!/) ?? [0, 0, 0];
+  const a = {
+    kind: 'aircraft', from, tocall, receiver: via, time: pos[1],
+    lat: deg(pos[2], pos[3], +w[1], pos[4], 'S'), lon: deg(pos[6], pos[7], +w[2], pos[8], 'W'),
+    track: pos[10] ? Number(pos[10]) : null, speed_kt: pos[11] ? Number(pos[11]) : null, alt_ft: Number(pos[12]),
+  };
+  let m;
+  if ((m = rest.match(/ id([0-9A-F]{4})([0-9A-F]{6})\b/))) {          /* Naviter: 16 flag bits */
+    const f = parseInt(m[1], 16);
+    Object.assign(a, { stealth: !!(f & 0x8000), notrack: !!(f & 0x4000), type: (f >> 10) & 0xF, addrType: Math.min((f >> 4) & 0x3F, 3), address: m[2] });
+  } else if ((m = rest.match(/ id([0-9A-F]{2})([0-9A-F]{6})\b/))) {   /* standard: STttttaa */
+    const f = parseInt(m[1], 16);
+    Object.assign(a, { stealth: !!(f & 0x80), notrack: !!(f & 0x40), type: (f >> 2) & 0xF, addrType: f & 3, address: m[2] });
+  }
+  if ((m = rest.match(/ ([+-]\d+)fpm/))) a.climb_fpm = Number(m[1]);
+  if ((m = rest.match(/ ([+-][\d.]+)rot/))) a.turn_rot = Number(m[1]);
+  if ((m = rest.match(/ ([\d.]+)dB/))) a.snr_db = Number(m[1]);
+  if ((m = rest.match(/ A\d:(\S+)/))) a.callsign = m[1];               /* OGADSB: the ADS-B callsign */
+  if ((m = rest.match(/ Sq(\d{4})/))) a.squawk = m[1];
+  if ((m = rest.match(/ FL(\d+\.\d+)/))) a.fl = Number(m[1]);
+  return a;
+}
+
+
+(() => {
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const st={get(k,d){try{return JSON.parse(localStorage.getItem('esp32l16.'+k))??d}catch(e){return d}},set(k,v){try{localStorage.setItem('esp32l16.'+k,JSON.stringify(v))}catch(e){}}};
+let scale=st.get('scale',1);const ap=()=>document.documentElement.style.setProperty('--scale',scale);ap();
+$('#bg').onclick=()=>{scale=Math.min(1.5,+(scale+.1).toFixed(2));ap();st.set('scale',scale)};
+$('#sm').onclick=()=>{scale=Math.max(.8,+(scale-.1).toFixed(2));ap();st.set('scale',scale)};
+if(st.get('light',false))document.documentElement.classList.add('light');
+$('#th').onclick=()=>st.set('light',document.documentElement.classList.toggle('light'));
+addEventListener('scroll',()=>{const h=document.documentElement;$('#prog').style.width=(h.scrollTop/(h.scrollHeight-h.clientHeight)*100)+'%'},{passive:true});
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('in');io.unobserve(e.target)}}),{threshold:.12});
+const watch=()=>$$('.reveal:not(.in)').forEach(e=>io.observe(e)); watch();
+
+/* ---------- beacon anatomy ---------- */
+const PARTS=[
+ ['FLRF00102','Who sent it','"FLR" means a FLARM address, then the 6-hex-digit address itself (made up here). Others: ICA (an ICAO address, as in ADS-B), OGN (an OGN tracker), PAW (PilotAware).'],
+ ['>OGFLR','"To": what kind of line','In APRS this is the destination; OGN uses it to say how the beacon was made. OGFLR = received from FLARM. Others tonight: OGNAVI, OGADSB, APRS.'],
+ [',qAS,YBLA','Heard by which receiver','qAS means "a receiver gave this to the server"; YBLA is the receiver: Benalla airfield, Victoria. For the 5B2 question, this is the bit to look for: qAS,5B2.'],
+ [':/215617h','Time (UTC)','21:56:17 UTC. Only hours, minutes and seconds: the date is assumed to be today.'],
+ ['3633.24S','Latitude','36 degrees, 33.24 minutes, South. Degrees and DECIMAL MINUTES, not decimal degrees: 36 + 33.24/60 = 36.554 degrees, negative because it is south.'],
+ ['/','Symbol table','The first half of the map symbol: "/" is the primary table.'],
+ ['14559.98E','Longitude','145 degrees, 59.98 minutes, East: 145.9997 degrees. Three digits of degrees for longitude, two for latitude.'],
+ ["'",'Symbol','With "/", this apostrophe is the glider symbol. A powered aircraft is "\\^", a helicopter "/X".'],
+ ['312/000','Course / speed','Track 312 degrees, speed 0 knots: it is standing still.'],
+ ['/A=000578','Altitude','578 feet above sea level (GPS). Benalla is about 570 ft: this glider is on the ground.'],
+ [' !W71!','Extra precision','One more digit for each: 7 for latitude minutes (33.247) and 1 for longitude (59.981). About 2 metres more precise.'],
+ [' id06F00102','Identity and flags','06 = flag byte (glider, FLARM address, not stealth, not no-track: try it in the bit switches below). F00102 = the address (made up here).'],
+ [' +040fpm','Climb rate','+40 feet per minute: tiny, just noise on the ground.'],
+ [' +0.0rot','Turn rate','In "rot": 1 rot = half a turn per minute (180 degrees a minute). 0 = going straight.'],
+ [' 47.0dB','Signal strength','Signal-to-noise ratio at the receiver: 47 dB is very strong (the glider is close to the receiver). About 5 dB is the limit.'],
+ [' -6.0kHz','Frequency offset','How far off the exact frequency it was heard: useful for receiver nerds.'],
+ [' gps8x13','GPS accuracy','About 8 m horizontally and 13 m vertically.'],
+];
+$('#beacon').innerHTML=PARTS.map((p,i)=>`<span data-i="${i}">${p[0].replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</span>`).join('');
+$$('#beacon span').forEach(s=>s.onclick=()=>{ $$('#beacon span').forEach(x=>x.classList.toggle('on',x===s)); const p=PARTS[+s.dataset.i]; $('#explain').innerHTML=`<h3>${p[1]}: <code>${p[0].trim().replace(/</g,'&lt;').replace(/>/g,'&gt;')}</code></h3><p>${p[2]}</p>`; });
+
+/* ---------- the flag byte ---------- */
+const TYPES=['unknown','glider','tow plane','helicopter','skydiver','drop plane','hang glider','paraglider','powered aircraft','jet','unknown','balloon','airship','drone','reserved','static obstacle'];
+const ADDR=['random','ICAO','FLARM','OGN tracker'];
+let byte=0x06;
+function bits(){ const LETTER=['a','a','t','t','t','t','T','S'];
+  $('#bits').innerHTML=[7,6,5,4,3,2,1,0].map(b=>`<button class="${byte>>b&1?'one':''}" data-b="${b}" aria-label="bit ${b}"><small>${LETTER[b]}</small>${byte>>b&1}<small>bit ${b}</small></button>`).join('');
+  $$('#bits button').forEach(x=>x.onclick=()=>{ byte^=1<<+x.dataset.b; bits(); });
+  const S=byte>>7&1, T=byte>>6&1, t=byte>>2&15, a=byte&3;
+  $('#decoded').innerHTML=`id<b>${byte.toString(16).toUpperCase().padStart(2,'0')}</b>…: ${TYPES[t]}, ${ADDR[a]} address`+(S?', <span class="warn">stealth</span>':'')+(T?', <span class="warn">no-tracking: must never be shown</span>':''); }
+bits();
+
+/* ---------- decode any line (the parser from ogn.mjs) ---------- */
+const F=JSON.parse($('#files').textContent);
+const sample=F['sample-line'];
+$('#paste').value=sample;
+function decode(){ const l=$('#paste').value.trim().replace(/^\d+\.\d+ /,''); if(!l){ $('#out').textContent=''; return; }
+  const p=parseLine(l); if(p.type!=null) p.typeName=TYPES[p.type]; if(p.addrType!=null) p.addressType=ADDR[p.addrType];
+  for(const k of ['lat','lon']) if(typeof p[k]==='number') p[k]=+p[k].toFixed(5);
+  $('#out').textContent=JSON.stringify(p,null,1); }
+$('#paste').oninput=decode; decode();
+
+/* ---------- code ---------- */
+const esc=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+function hl(line){ let h=esc(line);
+  if(/^\s*(\/\*|\*|\/\/)/.test(line)) return '<span class="c">'+h+'</span>';
+  h=h.replace(/\b(import|export|function|const|let|return|if|else|for|of|new|true|false|null)\b/g,'<span class="k">$1</span>');
+  return h; }
+$('#fjs').innerHTML=F['ogn.mjs'].split('\n').map((l,i)=>`<div><span class="n">${i+1}</span><span>${hl(l)||' '}</span></div>`).join('');
+const done=st.get('done',{}); let tcur=st.get('tab',1);
+function tab(n){ tcur=n; st.set('tab',n); $$('.stage').forEach(s=>s.classList.toggle('on',s.id==='st'+n)); $$('#tabs button').forEach(b=>{b.classList.toggle('on',+b.dataset.t===n); b.classList.toggle('ok',!!done[b.dataset.t]);}); }
+$$('#tabs button').forEach(b=>b.onclick=()=>tab(+b.dataset.t));
+$$('[data-done]').forEach(c=>{ c.checked=!!done[c.dataset.done]; c.onchange=()=>{ done[c.dataset.done]=c.checked; st.set('done',done); tab(tcur); if(c.checked && +c.dataset.done<3) setTimeout(()=>tab(+c.dataset.done+1),500); }; });
+tab(tcur);
+
+/* ---------- quiz ---------- */
+const Q=[
+ ['Why can\'t adsb.fi show most gliders?',['They fly too low','They carry FLARM, not ADS-B','They are too slow'],1,'FLARM is a different radio; OGN receivers pick it up.'],
+ ['3633.24S in a beacon is…',['36.3324 degrees south','36 degrees 33.24 minutes south = 36.554 S','363.324 degrees'],1,'Degrees and decimal minutes: divide the minutes by 60.'],
+ ['The OGN filter r/52.45/-1.75/80 covers…',['80 nautical miles','80 kilometres','80 miles'],1,'APRS filters are in km; adsb.fi used nm. Easy to mix up.'],
+ ['The flag byte 0x46 means…',['A FLARM glider with no-tracking set: never show it','A helicopter','A jet'],0,'0x46 = 0100 0110: T=1 (no-tracking), type 1 glider, address type 2 FLARM.'],
+ ['Why is the repo\'s capture anonymised?',['To make it smaller','Pilots can opt out of being shown; republishing real addresses could reveal them','GitHub requires it'],1,'Raw captures stay in captures/, which Git ignores.'],
+ ['An OGADSB line arrives for EZY64VV. In "Both" mode it should…',['Show a second blip','Merge with the adsb.fi aircraft of the same ICAO address','Be ignored forever'],1,'Same aircraft, two feeds: one blip.'],
+];
+let score=0;
+$('#qz').innerHTML=Q.map((q,i)=>`<div class="card q reveal" data-i="${i}"><h3>${i+1}. ${q[0]}</h3><div class="opts">${q[1].map((o,j)=>`<button class="opt" data-j="${j}">${o}</button>`).join('')}</div><div class="why"></div></div>`).join(''); watch();
+$$('.q').forEach(qe=>{const q=Q[+qe.dataset.i]; qe.querySelectorAll('.opt').forEach(b=>b.onclick=()=>{ if(qe.classList.contains('done'))return; qe.classList.add('done'); const ok=+b.dataset.j===q[2];
+  b.classList.add(ok?'right':'wrong'); qe.querySelectorAll('.opt')[q[2]].classList.add('right'); if(ok)score++;
+  qe.querySelector('.why').innerHTML=(ok?'<b style="color:var(--go)">✓ Correct.</b> ':'<b style="color:var(--rose)">Not quite.</b> ')+q[3]; $('#score').textContent=`Score: ${score} / ${Q.length}`; })});
+})();
+</script>
+</body>
+</html>

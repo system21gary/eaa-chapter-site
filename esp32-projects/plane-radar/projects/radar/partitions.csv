@@ -1,0 +1,14 @@
+# ESP32 Plane Radar partition table (Lesson 06, GJA-1013; app grown in Lesson 12,
+# GJA-1019; two app slots for updates over Wi-Fi in Lesson 20, GJA-1027).
+# Flash is 16 MB. nvs keeps the same place and size as since Lesson 04, so
+# saved settings (and the Wi-Fi) survive. The radar runs from one app slot
+# while an update is written to the other; otadata says which one to start.
+# Each slot is 4 MB: the app is about 2.1 MB, room to grow. This table must
+# be flashed by USB once (idf.py flash); after that, updates go over Wi-Fi.
+# Name,     Type, SubType,  Offset,   Size
+nvs,        data, nvs,      0x9000,   0x6000
+phy_init,   data, phy,      0xf000,   0x1000
+otadata,    data, ota,      0x10000,  0x2000
+ota_0,      app,  ota_0,    0x20000,  0x400000
+ota_1,      app,  ota_1,    0x420000, 0x400000
+coredump,   data, coredump, 0x820000, 0x20000

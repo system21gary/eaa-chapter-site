@@ -1,0 +1,33 @@
+{"note": "Made up for ticket 25 (not real observations): what webgetjson.php sends, minute by minute, and the awkward minutes."}
+{"t": 1797285615, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142200Z AUTO 00000KT 10SM CLR 08/04 A2990\"}"}
+{"t": 1797285675, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142201Z AUTO 18004KT 10SM CLR 08/04 A2990\"}"}
+{"t": 1797285735, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142202Z AUTO VRB03KT 10SM CLR 08/04 A2990\"}"}
+{"t": 1797285795, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142203Z AUTO MMMMMKT 10SM CLR 08/MM A2990\"}"}
+{"t": 1797285855, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142204Z AUTO 32012G22KT 280V350 7SM -SHRA FEW035 BKN050 07/03 A2992\"}"}
+{"t": 1797285915, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142205Z AUTO 33015G27KT 2 1/2SM -SN BR OVC008 01/M01 A2995\"}"}
+{"t": 1797285975, "reply": "<html><body>503 Service Unavailable</body></html>"}
+{"t": 1797286035, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}}"}
+{"t": 1797286095, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286155, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286215, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286275, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286335, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286395, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286455, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286515, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286575, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286635, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286695, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286755, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286815, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286875, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286935, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797286995, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797287055, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797287115, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797287175, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797287235, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797287295, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797287355, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797287415, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142208Z AUTO 34010KT 1/4SM FG VV002 01/01 A2995\"}"}
+{"t": 1797287475, "reply": "{\"ts\": {\"timestamp\": \"2026-12-15 12:00:00\"}, \"metar\": \"METAR K5B2 142231Z AUTO 35006KT 10SM SCT040 02/M02 A2997\"}"}

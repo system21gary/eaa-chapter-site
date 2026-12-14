@@ -1,0 +1,18 @@
+{
+ "_comment": "Made-up test data for routes.mjs --offline: aircraft near Birmingham and made-up hexdb.io answers. Not real flights.",
+ "ac": [
+  { "hex": "406a01", "flight": "EZY12AB ", "r": "G-EZAA", "t": "A319", "desc": "AIRBUS A-319", "lat": 52.420, "lon": -1.590 },
+  { "hex": "4ca103", "flight": "RYR4KM  ", "r": "EI-DCL", "t": "B738", "desc": "BOEING 737-800", "lat": 52.850, "lon": -1.330 },
+  { "hex": "406a09", "flight": "SHT8M   ", "r": "G-EUPA", "t": "A319", "desc": "AIRBUS A-319", "lat": 52.230, "lon": -1.620 },
+  { "hex": "484a08", "flight": "KLM39C  ", "r": "PH-EXA", "t": "E190", "desc": "EMBRAER ERJ-190-100", "lat": 52.400, "lon": -1.180 },
+  { "hex": "406a04", "flight": "GBSUD   ", "r": "G-BSUD", "t": "C172", "desc": "CESSNA 172 Skyhawk", "lat": 52.300, "lon": -1.820 },
+  { "hex": "a1b2c3", "flight": "EJA77   ", "r": "N777ZZ", "t": "C68A", "desc": "CESSNA 680A Citation Latitude", "lat": 52.600, "lon": -1.900, "dbFlags": 8 },
+  { "hex": "896105", "flight": "UAE39   ", "r": "A6-EUA", "t": "A388", "desc": "AIRBUS A-380-800", "lat": 53.080, "lon": -2.300 }
+ ],
+ "routes": {
+  "EZY12AB": { "callsign": "EZY12AB", "origin": { "icao": "EGBB", "iata": "BHX", "name": "Birmingham Airport", "latitude": 52.4539, "longitude": -1.74803 }, "destination": { "icao": "LEMG", "iata": "AGP", "name": "Málaga-Costa del Sol Airport", "latitude": 36.6749, "longitude": -4.49911 } },
+  "RYR4KM":  { "callsign": "RYR4KM", "origin": { "icao": "EGNX", "iata": "EMA", "name": "East Midlands Airport", "latitude": 52.8311, "longitude": -1.32806 }, "destination": { "icao": "EIDW", "iata": "DUB", "name": "Dublin Airport", "latitude": 53.4213, "longitude": -6.27007 } },
+  "SHT8M":   { "callsign": "SHT8M", "origin": { "icao": "LFPG", "iata": "CDG", "name": "Paris Charles de Gaulle Airport", "latitude": 49.0128, "longitude": 2.55 }, "destination": { "icao": "LIRF", "iata": "FCO", "name": "Rome–Fiumicino International Airport", "latitude": 41.8003, "longitude": 12.2389 } },
+  "UAE39":   { "callsign": "UAE39", "origin": { "icao": "EGBB", "iata": "BHX", "name": "Birmingham Airport", "latitude": 52.4539, "longitude": -1.74803 }, "destination": { "icao": "OMDB", "iata": "DXB", "name": "Dubai International Airport", "latitude": 25.2528, "longitude": 55.3644 } }
+ }
+}

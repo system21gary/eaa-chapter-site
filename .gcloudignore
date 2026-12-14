@@ -12,3 +12,6 @@ outreach
 scripts/members-audit.mjs
 npm-debug.log*
 *.local
+
+# ESP32 projects: not part of the site.
+esp32-projects

@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Plane Radar history</title>
+<!-- ESP32 Plane Radar · radar-server/public/index.html. Ticket 22 (GJA-1029).
+     Replay, the movements archive, one aircraft's history, and stats, from the
+     radar-server's /api. Read-only. The radar is drawn with the board's rules
+     (as mirror.html, ticket 21). -->
+<style>
+:root{--bg:#0b1220;--card:#152238;--line:#25405f;--ink:#e8eef5;--ink2:#9fb0c3;--go:#40e08a;--arr:#3987e5;--dep:#d95926;--bad:#f44336}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 system-ui,"Segoe UI",Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:.6rem 1rem;padding:.7rem 1rem;border-bottom:2px solid var(--line);position:sticky;top:0;background:var(--bg);z-index:5}
+header b{font-size:1.15rem}
+nav{display:flex;gap:.3rem;flex-wrap:wrap}
+nav button,.btn{font:inherit;font-weight:700;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:.6rem;padding:.35rem .8rem;cursor:pointer}
+nav button.on,.btn.on{background:var(--go);color:#04140b;border-color:var(--go)}
+select,input{font:inherit;background:var(--card);color:var(--ink);border:2px solid var(--line);border-radius:.5rem;padding:.3rem .5rem}
+main{padding:1rem;max-width:1400px;margin:0 auto}
+.tab{display:none}.tab.on{display:block}
+.row{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;margin-bottom:.8rem}
+.muted{color:var(--ink2)}
+#replay .grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:1rem}
+@media (max-width:900px){#replay .grid{grid-template-columns:1fr}}
+#replay .grid>div{min-width:0}
+#rw{position:relative;width:100%;aspect-ratio:1;max-width:720px}
+#rc{width:100%;height:100%;display:block;cursor:crosshair}
+#gap{position:absolute;left:50%;top:44%;transform:translate(-50%,-50%);background:#3a1418;border:2px solid var(--bad);color:#fff;font-weight:800;padding:.6rem 1rem;border-radius:.6rem;display:none;text-align:center}
+#clock{font-size:2rem;font-weight:800;font-variant-numeric:tabular-nums}
+#slider{width:100%}
+#cov{width:100%;height:14px;display:block;border-radius:4px;background:#2a1418}
+table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:.3rem .45rem;border-bottom:1px solid var(--line);white-space:nowrap}
+th{color:var(--ink2);font-weight:600}
+td.r,th.r{text-align:right}
+.a{color:var(--arr);font-weight:700}.d{color:var(--dep);font-weight:700}
+.link{color:var(--go);cursor:pointer;text-decoration:underline}
+.card{background:var(--card);border-radius:.8rem;padding:.8rem 1rem;margin-bottom:1rem;overflow:auto}
+.tiles{display:flex;flex-wrap:wrap;gap:.8rem;margin-bottom:1rem}
+.tile{background:var(--card);border-radius:.8rem;padding:.6rem 1rem;min-width:9rem}
+.tile b{display:block;font-size:2rem;font-variant-numeric:tabular-nums}
+.legend{display:flex;gap:1rem;font-size:.9rem;color:var(--ink2);margin:.2rem 0 .4rem}
+.legend i{display:inline-block;width:.8rem;height:.8rem;border-radius:2px;margin-right:.3rem;vertical-align:-1px}
+.chart svg{width:100%;height:auto;display:block}
+.chart text{fill:var(--ink2);font-size:12px}
+.chart .lab{fill:var(--ink);font-weight:700}
+#tip{position:fixed;pointer-events:none;background:#000d;border:1px solid var(--line);border-radius:.4rem;padding:.3rem .5rem;font-size:.85rem;display:none;z-index:9}
+.note{font-size:.85rem;color:var(--ink2)}
+</style></head>
+<body>
+<header><b>&#9992; Plane Radar history</b>
+  <nav id="tabs"><button data-t="replay" class="on">Replay</button><button data-t="moves">Movements</button><button data-t="ac">Aircraft</button><button data-t="stats">Stats</button></nav>
+  <span class="muted" id="hdr"></span></header>
+<main>
+<section class="tab on" id="replay">
+  <div class="row"><select id="site" aria-label="Airport"></select><input type="date" id="day" aria-label="Day">
+    <button class="btn" id="play">&#9654; Play</button><select id="speed" aria-label="Speed"><option value="1">1×</option><option value="10" selected>10×</option><option value="60">60×</option><option value="300">300×</option></select>
+    <span id="clock">--:--:--</span><span class="muted" id="zulu"></span></div>
+  <input type="range" id="slider" min="0" max="86399" value="43200" aria-label="Time of day">
+  <canvas id="cov" width="1440" height="14" aria-label="Where there is data (green) and gaps (dark red)"></canvas>
+  <p class="note">Green: the radar sent pictures. Dark red: no data, shown as no data. Times are this device's local time.</p>
+  <div class="grid">
+    <div id="rw"><canvas id="rc" aria-label="The radar, as it was"></canvas><div id="gap"></div></div>
+    <div><div class="card" id="sel" style="display:none"></div>
+      <div class="card"><b>Aircraft at this moment</b><table id="list"></table></div>
+      <div class="card"><b>Movements this day</b><table id="dayev"></table></div></div>
+  </div>
+</section>
+<section class="tab" id="moves">
+  <div class="row"><input id="mq" placeholder="Callsign, tail, type or airport" size="28" aria-label="Search">
+    <select id="mfield" aria-label="Airport"></select><label class="muted">from <input type="date" id="mfrom"></label><label class="muted">to <input type="date" id="mto"></label>
+    <button class="btn" id="mgo">Search</button></div>
+  <div class="card"><table id="mtable"></table></div>
+  <p class="note">"~" = inferred: lost from view on short final, not seen on the ground (as on the radar). Kept that way for ever.</p>
+</section>
+<section class="tab" id="ac">
+  <div class="row"><input id="aq" placeholder="Callsign, registration or hex" size="28" aria-label="Aircraft"><button class="btn" id="ago">Find</button></div>
+  <div id="ares"></div>
+</section>
+<section class="tab" id="stats">
+  <div class="row"><select id="sfield" aria-label="Airport"></select><select id="sdays" aria-label="Period"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">a year</option></select>
+    <button class="btn" id="stable">Show as tables</button></div>
+  <div id="sres"></div>
+</section>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+var $ = function (s) { return document.querySelector(s); }, $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+function api(p) { return fetch(p).then(function (r) { return r.json(); }); }
+function esc(s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); }
+function pad(n) { return (n < 10 ? "0" : "") + n; }
+function hhmmss(t) { var d = new Date(t * 1000); return pad(d.getHours()) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()); }
+function hhmm(t) { var d = new Date(t * 1000); return pad(d.getHours()) + ":" + pad(d.getMinutes()); }
+function zulu(t) { var d = new Date(t * 1000); return pad(d.getUTCHours()) + ":" + pad(d.getUTCMinutes()) + "Z"; }
+function ymd(d) { return d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()); }
+function dayStart(s) { var p = s.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]).getTime() / 1000; }
+function evText(e) { return (e.arr ? '<span class="a">ARR' : '<span class="d">DEP') + (e.inf ? "~" : "") + "</span>"; }
+var SITES = [];
+
+/* ---------- tabs ---------- */
+$$("#tabs button").forEach(function (b) { b.onclick = function () { show(b.dataset.t); }; });
+function show(t) { $$("#tabs button").forEach(function (b) { b.classList.toggle("on", b.dataset.t === t); }); $$(".tab").forEach(function (s) { s.classList.toggle("on", s.id === t); }); if (t === "stats") loadStats(); if (t === "replay") resize(); }
+
+/* ---------- the board's maths and drawing (geo.c, main.c; as mirror.html) ---------- */
+var D2R = Math.PI / 180, RADAR_R = 230, DR_MAX_S = 15;
+function geoFlat(lat0, lon0, lat, lon) { var e = (lon - lon0) * 60 * Math.cos(lat0 * D2R), n = (lat - lat0) * 60, b = Math.atan2(e, n) / D2R; if (b < 0) b += 360; return [Math.sqrt(e * e + n * n), b]; }
+function geoMove(lat, lon, trk, nm) { var t = trk * D2R; return [lat + nm * Math.cos(t) / 60, lon + nm * Math.sin(t) / (60 * Math.cos(lat * D2R))]; }
+var PAL = { red: "#f44336", grey: "#9e9e9e", orange: "#ff9800", yellow: "#ffeb3b", green: "#4caf50", blue: "#2196f3", purple: "#9c27b0" };
+function colour(a) {
+  if (a.sq === "7500" || a.sq === "7600" || a.sq === "7700") return PAL.red; if (a.gnd) return PAL.grey;
+  if (a.src === 1) { if (a.gs < 5) return PAL.grey; if (a.alt < 1500) return PAL.orange; if (a.alt < 3000) return PAL.yellow; if (a.alt < 5000) return PAL.green; if (a.alt < 8000) return PAL.blue; return PAL.purple; }
+  if (a.alt < 2000) return PAL.orange; if (a.alt < 10000) return PAL.yellow; if (a.alt < 20000) return PAL.green; if (a.alt < 30000) return PAL.blue; return PAL.purple;
+}
+function altText(a) { if (a.gnd) return "GND"; if (a.alt > 6000) return "FL" + ("00" + Math.floor((a.alt + 50) / 100)).slice(-3); if (a.alt >= 1000) return Math.floor(a.alt / 1000) + "," + ("00" + (a.alt % 1000)).slice(-3); return String(a.alt); }
+var cv = $("#rc"), cx = cv.getContext("2d"), W = 0, C = 0, R = 0, K = 1;
+function resize() { var r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; if (!r.width) return; W = Math.round(r.width * dpr); cv.width = W; cv.height = W; C = W / 2; R = W / 2 * (230 / 240); K = R / RADAR_R; }
+window.addEventListener("resize", resize);
+function pt(r, deg) { var a = deg * D2R; return [C + r * Math.sin(a), C - r * Math.cos(a)]; }
+function icon(g, x, y, trk, cat, col, lw, k) {
+  var t = trk * D2R, fx = Math.sin(t), fy = -Math.cos(t), P = [];
+  if (cat === 1) [[0, -12], [0, 12], [0, 0], [6, 0], [-10, 0]].forEach(function (q) { P.push([x + (q[0] * fx - q[1] * fy) * k, y + (q[0] * fy + q[1] * fx) * k]); });
+  else [[trk, 11], [trk + 145, 9], [trk - 145, 9], [trk, 11]].forEach(function (q) { var r = q[0] * D2R; P.push([x + q[1] * Math.sin(r) * k, y - q[1] * Math.cos(r) * k]); });
+  g.strokeStyle = col; g.lineWidth = lw; g.lineJoin = "round"; g.lineCap = "round"; g.beginPath(); g.moveTo(P[0][0], P[0][1]); for (var i = 1; i < P.length; i++) g.lineTo(P[i][0], P[i][1]); g.stroke();
+}
+
+/* ---------- replay ---------- */
+var F = null, T = 0, playing = false, lastReal = 0, pickHex = "", hits = [], fetching = false, dayEvents = [];
+function siteCode() { return $("#site").value; }
+function drPos(a) {   /* dr_position(): the picture's position, moved on for its age, at most 15 s */
+  if (a.gnd || !a.gs) return [a.lat, a.lon];
+  var secs = Math.min(DR_MAX_S, F.fix_age / 1000 + (T - F.t) + a.age);
+  return geoMove(a.lat, a.lon, a.trk, a.gs * Math.max(0, secs) / 3600);
+}
+function draw() {
+  if (!W) resize(); var g = cx, k = Math.max(1, Math.sqrt(K));
+  g.fillStyle = "#000"; g.fillRect(0, 0, W, W);
+  var range = F && F.range || 25, centre = F && F.centre;
+  g.lineWidth = 2 * K; g.strokeStyle = "#1f8f5c";
+  for (var i = 1; i <= 3; i++) { g.globalAlpha = i === 3 ? 1 : .6; g.beginPath(); g.arc(C, C, R * i / 3, 0, 7); g.stroke(); } g.globalAlpha = 1;
+  for (var dg = 0; dg < 360; dg += 10) { var p1 = pt(R, dg), p2 = pt(R - (dg % 30 ? 6 : 14) * K, dg); g.beginPath(); g.moveTo(p1[0], p1[1]); g.lineTo(p2[0], p2[1]); g.stroke(); }
+  g.fillStyle = "#1f8f5c"; g.font = "700 " + Math.round(24 * K) + "px system-ui"; g.textAlign = "center"; g.textBaseline = "middle";
+  ["N", "E", "S", "W"].forEach(function (d, j) { var p = pt(R - 34 * K, j * 90); g.fillText(d, p[0], p[1]); });
+  g.font = Math.round(20 * k) + "px system-ui"; g.fillStyle = PAL.green; g.textAlign = "left"; g.textBaseline = "alphabetic";
+  for (i = 1; i <= 3; i++) { var nm = range * i / 3, q = pt(R * i / 3, 45); g.fillText(nm < 10 ? nm.toFixed(1) : nm.toFixed(0), q[0] + 4 * K, q[1] - 4 * K); }
+  hits = [];
+  if (centre) {
+    g.textAlign = "center"; g.fillText(centre.code, C, C + 44 * K);
+    if (F && !F.gap) F.ac.forEach(function (a) {
+      var pos = drPos(a), gb = geoFlat(centre.lat, centre.lon, pos[0], pos[1]), inside = gb[0] <= range, p = pt(inside ? gb[0] / range * R : R, gb[1]), c2 = colour(a);
+      hits.push([p[0], p[1], a.hex]);
+      if (!inside) { g.fillStyle = PAL.red; g.beginPath(); g.arc(p[0], p[1], 5 * k, 0, 7); g.fill(); return; }
+      if (a.hex === pickHex) { g.fillStyle = c2; g.globalAlpha = .2; g.beginPath(); g.arc(p[0], p[1], 22 * k, 0, 7); g.fill(); g.globalAlpha = .3; g.beginPath(); g.arc(p[0], p[1], 15 * k, 0, 7); g.fill(); g.globalAlpha = 1; }
+      icon(g, p[0], p[1], a.trk, a.cat, c2, (a.hex === pickHex ? 4 : 3) * k, k);
+      var flip = p[0] > W - 150 * k; g.fillStyle = c2; g.font = Math.round(20 * k) + "px system-ui"; g.textBaseline = "middle"; g.textAlign = flip ? "right" : "left";
+      g.fillText(a.cs || a.hex, p[0] + (flip ? -17 : 17) * k, p[1]);
+    });
+    var s = .9 * K;
+    if (centre.rwy && centre.rwy.length) [["rgba(0,0,0,.7)", 7], ["#cfd8dc", 4]].forEach(function (ps) { g.strokeStyle = ps[0]; g.lineWidth = ps[1] * K; g.lineCap = "round"; centre.rwy.forEach(function (r) { g.beginPath(); g.moveTo(C + r[0] * s, C + r[1] * s); g.lineTo(C + r[2] * s, C + r[3] * s); g.stroke(); }); });
+  }
+}
+function setT(t, fetchNow) {
+  T = t; var d0 = dayStart($("#day").value); $("#slider").value = Math.round(T - d0);
+  $("#clock").textContent = hhmmss(T); $("#zulu").textContent = zulu(T);
+  if (fetchNow || !F || (F.gap ? (F.next && T >= F.next) : (T - F.t > 1))) fetchFrame();
+}
+function fetchFrame() {
+  if (fetching) return; fetching = true; var want = T;
+  api("/api/frame?site=" + encodeURIComponent(siteCode()) + "&t=" + Math.floor(want)).then(function (f) {
+    fetching = false; F = f;
+    var g = $("#gap");
+    if (f.gap) { g.style.display = "block"; g.innerHTML = "No data" + (f.last ? " since " + hhmm(f.last) : "") + (f.next ? "<br>next picture " + hhmm(f.next) : ""); }
+    else g.style.display = "none";
+    listShow();
+  }).catch(function () { fetching = false; });
+}
+function listShow() {
+  var rows = "";
+  if (F && !F.gap) F.ac.slice().sort(function (a, b) { return geoFlat(F.centre.lat, F.centre.lon, a.lat, a.lon)[0] - geoFlat(F.centre.lat, F.centre.lon, b.lat, b.lon)[0]; }).forEach(function (a) {
+    var d = geoFlat(F.centre.lat, F.centre.lon, a.lat, a.lon)[0];
+    rows += '<tr><td class="link" data-pick="' + esc(a.hex) + '">' + esc(a.cs || a.hex) + "</td><td>" + esc(a.airline || "") + '</td><td class="r">' + altText(a) + '</td><td class="r">' + d.toFixed(1) + " nm</td></tr>";
+  });
+  $("#list").innerHTML = rows || '<tr><td class="muted">' + (F && F.gap ? "No data at this moment" : "None") + "</td></tr>";
+  var a = F && !F.gap && F.ac.filter(function (x) { return x.hex === pickHex; })[0], sel = $("#sel");
+  if (a) {
+    sel.style.display = "block";
+    sel.innerHTML = '<b style="font-size:1.3rem;color:' + colour(a) + '">' + esc(a.cs || a.hex) + "</b> " + esc(a.airline || "") + "<br>" + esc(a.reg) + " " + esc(a.desc || a.type) +
+      "<br>" + altText(a) + " · " + a.gs + " kt · " + a.trk + "°" + (a.rfit ? "<br>" + esc(a.from) + " → " + esc(a.to) : "") +
+      '<br><span class="link" data-hist="' + esc(a.cs || a.hex) + '">Its history ›</span>';
+  } else sel.style.display = "none";
+}
+function loadDay() {
+  var d0 = dayStart($("#day").value), site = siteCode();
+  Promise.all([api("/api/timeline?site=" + encodeURIComponent(site) + "&from=" + d0 + "&to=" + (d0 + 86400)),
+               api("/api/events?field=" + encodeURIComponent(site) + "&from=" + d0 + "&to=" + (d0 + 86400) + "&limit=500")]).then(function (r) {
+    var tl = r[0], c = $("#cov").getContext("2d"); c.fillStyle = "#2a1418"; c.fillRect(0, 0, 1440, 14); c.fillStyle = "#1f8f5c";
+    for (var i = 0; i < tl.length; i++) { var t = tl[i][0], nx = i + 1 < tl.length ? tl[i + 1][0] : t; var end = nx - t <= 30 ? nx : t + 10;
+      c.fillRect((t - d0) / 60, 0, Math.max(1, (end - t) / 60), 14); }
+    dayEvents = r[1];
+    $("#dayev").innerHTML = dayEvents.length ? dayEvents.map(function (e) { return '<tr><td class="link" data-goto="' + e.t + '">' + hhmm(e.t) + "</td><td>" + evText(e) + "</td><td>" + esc(e.cs) + "</td><td>" + esc(e.tail) + "</td><td>" + esc(e.other) + "</td></tr>"; }).join("") : '<tr><td class="muted">None recorded</td></tr>';
+    setT(T >= d0 && T < d0 + 86400 ? T : (tl.length ? tl[tl.length - 1][0] : d0 + 43200), true);
+  });
+}
+$("#slider").oninput = function () { setT(dayStart($("#day").value) + Number(this.value), false); };
+$("#slider").onchange = function () { setT(dayStart($("#day").value) + Number(this.value), true); };
+$("#day").onchange = loadDay; $("#site").onchange = function () { F = null; loadDay(); };
+$("#play").onclick = function () { playing = !playing; this.innerHTML = playing ? "&#10074;&#10074; Pause" : "&#9654; Play"; lastReal = performance.now(); };
+cv.addEventListener("click", function (ev) { var r = cv.getBoundingClientRect(), s = W / r.width, x = (ev.clientX - r.left) * s, y = (ev.clientY - r.top) * s, best = "", bd = 30 * Math.max(1, K);
+  hits.forEach(function (h) { var d = Math.hypot(h[0] - x, h[1] - y); if (d < bd) { bd = d; best = h[2]; } }); pickHex = best === pickHex ? "" : best; listShow(); });
+document.addEventListener("click", function (ev) {
+  var el = ev.target;
+  if (el.dataset.pick) { pickHex = el.dataset.pick === pickHex ? "" : el.dataset.pick; listShow(); }
+  if (el.dataset.gofield) { $("#site").value = el.dataset.gofield; F = null; }   /* the airport first ... */
+  if (el.dataset.goto) { var t = Number(el.dataset.goto); $("#day").value = ymd(new Date(t * 1000)); show("replay"); T = t - 60; loadDay(); }   /* ... then the time */
+  if (el.dataset.hist) { $("#aq").value = el.dataset.hist; show("ac"); findAc(); }
+});
+function tick(now) {
+  if (playing) { var dt = (now - lastReal) / 1000 * Number($("#speed").value); var d0 = dayStart($("#day").value); if (T + dt >= d0 + 86399) { playing = false; $("#play").innerHTML = "&#9654; Play"; } else setT(T + dt, false); }
+  lastReal = now; draw(); requestAnimationFrame(tick);
+}
+
+/* ---------- movements archive ---------- */
+function searchMoves() {
+  var f = $("#mfrom").value ? dayStart($("#mfrom").value) : 0, t = $("#mto").value ? dayStart($("#mto").value) + 86400 : 4e9;
+  api("/api/events?q=" + encodeURIComponent($("#mq").value) + "&field=" + encodeURIComponent($("#mfield").value) + "&from=" + f + "&to=" + t + "&limit=500").then(function (ev) {
+    $("#mtable").innerHTML = "<tr><th>When (local)</th><th>Z</th><th></th><th>Callsign</th><th>Tail</th><th>Type</th><th>From / to</th><th>At</th></tr>" +
+      (ev.length ? ev.map(function (e) { var d = new Date(e.t * 1000); return '<tr><td class="link" data-goto="' + e.t + '" title="Replay it">' + ymd(d) + " " + hhmm(e.t) + "</td><td>" + zulu(e.t) + "</td><td>" + evText(e) +
+        '</td><td class="link" data-hist="' + esc(e.cs) + '">' + esc(e.cs) + "</td><td>" + esc(e.tail) + "</td><td>" + esc(e.type) + "</td><td>" + esc(e.other) + "</td><td>" + esc(e.field) + "</td></tr>"; }).join("")
+        : '<tr><td colspan="8" class="muted">Nothing found</td></tr>');
+  });
+}
+$("#mgo").onclick = searchMoves; $("#mq").onkeydown = function (e) { if (e.key === "Enter") searchMoves(); };
+
+/* ---------- one aircraft ---------- */
+function findAc() {
+  api("/api/aircraft?q=" + encodeURIComponent($("#aq").value)).then(function (list) {
+    $("#ares").innerHTML = list.length ? list.map(function (a) {
+      return '<div class="card"><b style="font-size:1.3rem">' + esc(a.callsigns.join(", ") || a.hex) + "</b> " + esc(a.airlines.join(", ")) +
+        "<br>" + esc(a.regs.join(", ")) + " · " + esc(a.types.join(", ")) + (a.hex ? ' · hex <span class="muted">' + esc(a.hex) + "</span>" : "") +
+        (a.hex ? "<br>Seen " + new Date(a.first * 1000).toLocaleString() + " to " + new Date(a.last * 1000).toLocaleString() + " in " + a.pictures + " pictures"
+               : '<br><span class="muted">In the Movements log, but never among the 30 aircraft the radar shows (so no pictures of it)</span>') +
+        "<p><b>Days</b></p><table><tr><th>Day (UTC)</th><th>Airport</th><th>First</th><th>Last</th><th class=\"r\">Pictures</th></tr>" +
+        a.days.map(function (d) { return '<tr><td class="link" data-goto="' + d.first + '" data-gofield="' + esc(d.site) + '">' + d.day + "</td><td>" + esc(d.site) + "</td><td>" + hhmm(d.first) + "</td><td>" + hhmm(d.last) + '</td><td class="r">' + d.pictures + "</td></tr>"; }).join("") + "</table>" +
+        "<p><b>Movements</b></p><table>" + (a.events.length ? a.events.map(function (e) { return '<tr><td class="link" data-goto="' + e.t + '">' + ymd(new Date(e.t * 1000)) + " " + hhmm(e.t) + "</td><td>" + evText(e) + "</td><td>" + esc(e.field) + "</td><td>" + esc(e.other) + "</td></tr>"; }).join("") : '<tr><td class="muted">None</td></tr>') + "</table></div>";
+    }).join("") : '<div class="card muted">Not in the history. (Privacy-blocked aircraft never are.)</div>';
+  });
+}
+$("#ago").onclick = findAc; $("#aq").onkeydown = function (e) { if (e.key === "Enter") findAc(); };
+
+/* ---------- stats: SVG bars, legend + direct labels, hover, table view ---------- */
+var asTables = false, tip = $("#tip");
+function hover(el, html) { el.addEventListener("mousemove", function (ev) { tip.innerHTML = html; tip.style.display = "block"; tip.style.left = ev.clientX + 12 + "px"; tip.style.top = ev.clientY + 12 + "px"; }); el.addEventListener("mouseleave", function () { tip.style.display = "none"; }); }
+/* stacked bars: rows [{label, arr, dep}] (two series: arrivals, departures) */
+function stacked(rows, title) {
+  var w = 900, h = 230, l = 34, b = 24, top = 12, n = rows.length || 1, bw = (w - l) / n, max = Math.max(1, Math.max.apply(null, rows.map(function (r) { return r.arr + r.dep; })));
+  var y = function (v) { return top + (h - b - top) * (1 - v / max); }, svg = '<svg viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="' + esc(title) + '">';
+  [0, .5, 1].forEach(function (f) { var v = Math.round(max * f); svg += '<line x1="' + l + '" x2="' + w + '" y1="' + y(v) + '" y2="' + y(v) + '" stroke="#25405f" stroke-width="1"/><text x="' + (l - 6) + '" y="' + (y(v) + 4) + '" text-anchor="end">' + v + "</text>"; });
+  rows.forEach(function (r, i) {
+    var ww = Math.max(1, Math.min(48, bw - Math.min(4, bw * .2))), x = l + i * bw + (bw - ww) / 2;   /* bars at most 48 wide, centred */
+    var ya = y(r.arr), yd = y(r.arr + r.dep);
+    svg += '<g class="bar" data-i="' + i + '"><rect x="' + x + '" y="' + yd + '" width="' + ww + '" height="' + Math.max(0, ya - yd - (r.arr && r.dep ? 2 : 0)) + '" rx="' + Math.min(4, ww / 2) + '" fill="var(--dep)"/>' +
+           '<rect x="' + x + '" y="' + ya + '" width="' + ww + '" height="' + (h - b - ya) + '" fill="var(--arr)"/>' +
+           '<rect x="' + (l + i * bw) + '" y="0" width="' + bw + '" height="' + (h - b) + '" fill="transparent"/></g>';
+    if (r.cover === 0) svg += '<rect x="' + x + '" y="' + (h - b - 8) + '" width="' + ww + '" height="8" fill="none" stroke="#5d6f86" stroke-dasharray="3 2"/>';
+    if (n <= 31 && (i % Math.ceil(n / 12) === 0)) svg += '<text x="' + (x + ww / 2) + '" y="' + (h - 6) + '" text-anchor="middle">' + esc(r.label) + "</text>";
+  });
+  var div = document.createElement("div"); div.className = "chart"; div.innerHTML = svg + "</svg>";
+  Array.prototype.forEach.call(div.querySelectorAll(".bar"), function (g) { var r = rows[+g.dataset.i]; hover(g, "<b>" + esc(r.label) + "</b><br>" + (r.cover === 0 ? "No data: the radar sent nothing" : r.arr + " arrivals<br>" + r.dep + " departures" + (r.cover != null && r.cover < 90 ? "<br>(data for " + r.cover + "% of the day)" : ""))); });
+  return div;
+}
+function tableOf(rows, cols) { return "<table><tr>" + cols.map(function (c) { return '<th class="' + (c[2] || "") + '">' + c[0] + "</th>"; }).join("") + "</tr>" + rows.map(function (r) { return "<tr>" + cols.map(function (c) { return '<td class="' + (c[2] || "") + '">' + esc(r[c[1]]) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table>"; }
+function loadStats() {
+  var off = -new Date().getTimezoneOffset();
+  api("/api/stats?field=" + encodeURIComponent($("#sfield").value) + "&days=" + $("#sdays").value + "&off=" + off).then(function (s) {
+    var out = $("#sres"); out.innerHTML = "";
+    var tiles = document.createElement("div"); tiles.className = "tiles";
+    tiles.innerHTML = '<div class="tile">Arrivals<b>' + s.total.arr + '</b></div><div class="tile">Departures<b>' + s.total.dep + '</b></div><div class="tile">Inferred "~"<b>' + s.total.inferred + '</b></div><div class="tile">Busiest day<b style="font-size:1.2rem">' +
+      (s.perDay.length ? s.perDay.slice().sort(function (a, b) { return b.arr + b.dep - a.arr - a.dep; })[0].day : "-") + "</b></div>";
+    out.appendChild(tiles);
+    var legend = '<div class="legend"><span><i style="background:var(--arr)"></i>Arrivals</span><span><i style="background:var(--dep)"></i>Departures</span></div>';
+    /* every day of the period, quiet ones too (a day with none is a real zero, shown empty) */
+    var got = {}, days = [], cov = {}; s.perDay.forEach(function (d) { got[d.day] = d; }); s.coverage.forEach(function (c) { cov[c.day] = c.pictures; });
+    for (var k = Number($("#sdays").value) - 1; k >= 0; k--) { var dd = ymd(new Date(Date.now() - k * 86400000)), d = got[dd];
+      var pc = Math.min(100, Math.round((cov[dd] || 0) * 10 / 864));          /* pictures every 10 s: % of the day */
+      days.push({ label: dd.slice(5), day: dd, arr: d ? d.arr : 0, dep: d ? d.dep : 0, inf: d ? d.inferred : 0, cover: pc, covText: pc ? pc + "%" : "no data" }); }
+    var hours = []; for (var h = 0; h < 24; h++) { var r = s.perHour.filter(function (x) { return x.hour === h; })[0]; hours.push({ label: pad(h), hour: pad(h) + ":00", arr: r ? r.arr : 0, dep: r ? r.dep : 0 }); }
+    var c1 = document.createElement("div"); c1.className = "card"; c1.innerHTML = "<b>Movements per day</b>" + legend;
+    c1.appendChild(asTables ? Object.assign(document.createElement("div"), { innerHTML: tableOf(days, [["Day", "day"], ["Arrivals", "arr", "r"], ["Departures", "dep", "r"], ["~ inferred", "inf", "r"], ["Radar data", "covText", "r"]]) }) : stacked(days, "Movements per day"));
+    c1.insertAdjacentHTML("beforeend", '<p class="note">Dashed: no data that day (the radar sent nothing), which is not the same as no movements.</p>');
+    var c2 = document.createElement("div"); c2.className = "card"; c2.innerHTML = "<b>By hour of day (local time): the peak hours</b>" + legend;
+    c2.appendChild(asTables ? Object.assign(document.createElement("div"), { innerHTML: tableOf(hours, [["Hour", "hour"], ["Arrivals", "arr", "r"], ["Departures", "dep", "r"]]) }) : stacked(hours, "By hour of day"));
+    var c3 = document.createElement("div"); c3.className = "card"; c3.innerHTML = "<b>Busiest airlines (by callsign)</b>";
+    var max = Math.max.apply(null, [1].concat(s.airlines.map(function (a) { return a.n; })));
+    c3.innerHTML += asTables ? tableOf(s.airlines, [["Code", "code"], ["Airline", "name"], ["Movements", "n", "r"]]) :
+      '<div class="chart">' + s.airlines.map(function (a) { return '<div style="display:flex;align-items:center;gap:.5rem;margin:.25rem 0" title="' + esc(a.name) + '"><span style="width:12rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">' + esc(a.name || a.code) + (a.name ? ' <span class="muted">' + esc(a.code) + "</span>" : "") + '</span><span style="flex:1"><span style="display:block;height:14px;border-radius:0 4px 4px 0;background:var(--arr);width:' + (a.n / max * 100) + '%"></span></span><b style="width:3rem;text-align:right">' + a.n + "</b></div>"; }).join("") + "</div>";
+    out.appendChild(c1); out.appendChild(c2); out.appendChild(c3);
+    if (!s.perDay.length) out.innerHTML += '<p class="muted">No movements recorded here in this period yet.</p>';
+  });
+}
+$("#sfield").onchange = loadStats; $("#sdays").onchange = loadStats;
+$("#stable").onclick = function () { asTables = !asTables; this.textContent = asTables ? "Show as charts" : "Show as tables"; loadStats(); };
+
+/* ---------- start ---------- */
+api("/api/sites").then(function (s) {
+  SITES = s; var opts = s.map(function (x) { return '<option value="' + esc(x.code) + '">' + esc(x.code) + " · " + esc(x.name) + "</option>"; }).join("");
+  $("#site").innerHTML = opts || "<option>none yet</option>"; $("#sfield").innerHTML = opts; $("#mfield").innerHTML = '<option value="">All airports</option>' + opts;
+  $("#hdr").textContent = s.length ? "Latest picture " + new Date(s[0].last * 1000).toLocaleString() : "No pictures yet: set the radar's History server";
+  $("#day").value = ymd(new Date(s.length ? s[0].last * 1000 : Date.now()));
+  T = s.length ? s[0].last : Date.now() / 1000; resize(); if (s.length) loadDay(); searchMoves();
+  requestAnimationFrame(tick);
+});
+</script>
+</body></html>

@@ -1,0 +1,114 @@
+[
+ {
+  "icaoId": "EGBB",
+  "obsTime": 1797184200,
+  "temp": 6,
+  "dewp": 2,
+  "wdir": 290,
+  "wspd": 18,
+  "wgst": 30,
+  "visib": "6+",
+  "altim": 1003,
+  "wxString": "-SHRA",
+  "fltCat": "MVFR",
+  "cover": "BKN",
+  "clouds": [
+   {
+    "cover": "FEW",
+    "base": 1800
+   },
+   {
+    "cover": "BKN",
+    "base": 2800
+   }
+  ],
+  "rawOb": "METAR EGBB 131750Z 29018G30KT 250V320 9999 -SHRA FEW018 BKN028 06/02 Q1003",
+  "rawTaf": "TAF EGBB 131656Z 1318/1418 28015G28KT 9999 SCT025 TEMPO 1318/1402 7000 -SHRA BKN014 BECMG 1406/1409 24010KT",
+  "lat": 52.46,
+  "lon": -1.758,
+  "name": "MADE-UP: a gusty crosswind"
+ },
+ {
+  "icaoId": "EGLL",
+  "obsTime": 1797184200,
+  "temp": 2,
+  "dewp": 2,
+  "wdir": 0,
+  "wspd": 0,
+  "visib": 0.12,
+  "altim": 1031,
+  "wxString": "FG",
+  "fltCat": "LIFR",
+  "cover": "OVX",
+  "clouds": [],
+  "vertVis": 100,
+  "rawOb": "METAR EGLL 131750Z 00000KT 0200 R27L/0350N FG VV001 02/02 Q1031",
+  "rawTaf": "",
+  "lat": 51.478,
+  "lon": -0.461,
+  "name": "MADE-UP: calm, fog, sky hidden"
+ },
+ {
+  "icaoId": "KALB",
+  "obsTime": 1797184200,
+  "temp": -3.9,
+  "dewp": -6.1,
+  "wdir": "VRB",
+  "wspd": 4,
+  "visib": 0.5,
+  "altim": 1016.9,
+  "wxString": "SN FZFG",
+  "fltCat": "IFR",
+  "cover": "OVC",
+  "clouds": [
+   {
+    "cover": "OVC",
+    "base": 600
+   }
+  ],
+  "rawOb": "METAR KALB 131751Z VRB04KT 1/2SM SN FZFG OVC006 M04/M06 A3003",
+  "rawTaf": "TAF KALB 131720Z 1318/1418 VRB04KT 1/2SM SN OVC006 FM140200 32010KT 3SM -SN OVC015",
+  "lat": 42.747,
+  "lon": -73.799,
+  "name": "MADE-UP: variable wind, US units, snow"
+ },
+ {
+  "icaoId": "KSCH",
+  "obsTime": 1797182400,
+  "temp": -4,
+  "dewp": -6,
+  "wdir": 320,
+  "wspd": 12,
+  "visib": "10+",
+  "altim": 1017,
+  "fltCat": "VFR",
+  "cover": "SCT",
+  "clouds": [
+   {
+    "cover": "SCT",
+    "base": 4500
+   }
+  ],
+  "rawOb": "METAR KSCH 131720Z 32012KT 10SM SCT045 M04/M06 A3003",
+  "lat": 42.85,
+  "lon": -73.93,
+  "name": "MADE-UP: the nearest to 5B2 (13 nm)"
+ },
+ {
+  "icaoId": "YBLA",
+  "obsTime": 1797184200,
+  "temp": 24,
+  "dewp": 9,
+  "wdir": null,
+  "wspd": 11,
+  "visib": "6+",
+  "altim": null,
+  "fltCat": null,
+  "cover": null,
+  "clouds": null,
+  "rawOb": "METAR YBLA 131750Z AUTO /////11KT 9999 // NCD 24/09 Q////",
+  "lat": -36.552,
+  "lon": 146.007,
+  "name": "MADE-UP: direction missing, nulls"
+ }
+]
