@@ -1,8 +1,12 @@
-# ESP32 Plane Radar: learning materials
+# ESP32 Plane Radar
 
-Interactive lessons for the ESP32 Plane Radar learning journey
-(Jira epic GJA-1007). Each lesson is a single self-contained HTML file:
-open it in any browser, no internet or install needed.
+A live plane radar on a Waveshare ESP32-S3 4.3" touch screen, built over 25
+lessons (Jira epic GJA-1007). The firmware, version 1.0, is in
+[projects/radar](projects/radar): its README is the owner's guide.
+
+The lessons below are each a single self-contained HTML file: open one in
+any browser, no internet or install needed. (Until December 2026 this folder was
+`docs/esp32-plane-radar`; lessons written before then say so.)
 
 | Lesson | Jira | File |
 |---|---|---|
@@ -33,28 +37,32 @@ open it in any browser, no internet or install needed.
 | 24 Runway in use: which runway they are really using, worked out from the traffic (runway_use.c, pure C, fuzzed and replayed against 45 minutes of real traffic at four airports): aircraft lined up on final or climbing away count, the last four movements vote; "In use: 33, 2 kt tailwind" on the Wx tab, the name and a threshold bar on the radar and the mirror; the airport table now has each runway's position and length. Gary's request after Lesson 23 | ticket 24 (not in Jira) | [lesson-24-runway-in-use.html](lesson-24-runway-in-use.html) |
 | 25 The airport's own weather station: 5B2's AWOS every minute from SAI's web feed, read by a new METAR reader (metar.c, checked against aviationweather.gov's decoding of 14,224 reports, fuzzed) instead of Albany's report 18 nm away; the TAF still from the neighbour, named; "M" minutes skipped, back to the neighbour after 20 minutes without news; the Wx tab keeps its scroll place; on the mirror too. Gary's request after Lesson 24 | ticket 25 (not in Jira) | [lesson-25-awos.html](lesson-25-awos.html) |
 
+The lessons end at 25. Version 1.0 (main.c split by part, the board's health at
+`/health`, a name for the router, the owner's guide) went straight into the
+code, without a lesson: see `projects/radar/RELEASE-NOTES.md`.
+
 ## Firmware projects
 
 | Project | Jira | Folder |
 |---|---|---|
 | hello: first program (greeting, chip facts, countdown) | GJA-1008 | [projects/hello](projects/hello) |
-| radar: the Plane Radar firmware, starting as Waveshare's unchanged 4.3B LVGL v8 demo (tag `skeleton-v0`) | GJA-1008 onwards | [projects/radar](projects/radar) |
+| radar: the Plane Radar firmware, **version 1.0**: built over the lessons from Waveshare's 4.3B LVGL v8 demo (tag `skeleton-v0`). Its README is the owner's guide; changes since the lessons are in its RELEASE-NOTES.md | GJA-1008 onwards | [projects/radar](projects/radar) |
 | adsb-desktop: Node.js prototypes: the ADS-B feed (adsb.mjs), route lookups (routes.mjs), movements (movements.mjs), OGN (ogn.mjs), weather (weather.mjs), the runway in use (runways.mjs) and an airport's own weather station (awos.mjs, metar.mjs); no packages, Node 18+ | GJA-1018, GJA-1021 to GJA-1024, tickets 23 to 25 | [projects/adsb-desktop](projects/adsb-desktop) |
 | radar-server: the history server: the radar pushes to it; replay, movements archive, aircraft history, stats; Node 23.4+ built-in SQLite, no packages | GJA-1029 | [projects/radar-server](projects/radar-server) |
 
 Open each project folder on its own in VS Code (File, Open Folder) so the ESP-IDF extension recognises it.
 
-These files are reference material only. The website does not serve them
-(only `public/` is served).
+None of this is part of the chapter website: the site serves only `public/`,
+and `esp32-projects/` is left out of its Docker image (`.dockerignore`).
 
 ## Building in a CoderFlow task container
 
 Task containers start without ESP-IDF. To install ESP-IDF v5.5.2 for the
 ESP32-S3 (about 5 minutes, safe to re-run), see
-[container/RUNBOOK.md](container/RUNBOOK.md) or just run:
+[../container/RUNBOOK.md](../container/RUNBOOK.md) or just run, from the repo root:
 
 ```bash
-bash docs/esp32-plane-radar/container/setup-esp-idf.sh
+bash esp32-projects/container/setup-esp-idf.sh
 ```
 
 The container cannot reach the board over USB: build there, flash from the PC.

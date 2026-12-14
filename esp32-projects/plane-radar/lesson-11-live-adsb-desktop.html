@@ -206,7 +206,7 @@ footer{text-align:center;color:var(--mute);font-size:.85rem;padding:1rem 1rem 3r
   <span class="eyebrow reveal">Part 2 · Do it</span>
   <h2 class="reveal">Run it on your PC</h2>
   <div class="card reveal"><ol class="steps">
-    <li><b>Approve</b> this task in CoderFlow, then <b>Pull</b>. The program is already in the repo: <code>docs/esp32-plane-radar/projects/adsb-desktop/</code>.</li>
+    <li><b>Approve</b> this task in CoderFlow, then <b>Pull</b>. The program is already in the repo: <code>esp32-projects/plane-radar/projects/adsb-desktop/</code>.</li>
     <li>In VS Code's Explorer, right-click the <code>adsb-desktop</code> folder → <b>Open in Integrated Terminal</b>.</li>
     <li>Check Node: <div class="copy"><span>node --version</span><button data-copy="node --version">Copy</button></div> Anything v18 or newer is fine (you have nvm, so you likely do).</li>
     <li><b>Offline first</b> (no network): <div class="copy"><span>node adsb.mjs --file fixtures/synthetic.json</span><button data-copy="node adsb.mjs --file fixtures/synthetic.json">Copy</button></div> You should see exactly the replay at the top: GND, the 7700 EMERGENCY, "Blocked" (twice), the hex code for the record with no callsign, and "+1 without position".</li>

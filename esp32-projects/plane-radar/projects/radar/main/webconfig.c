@@ -101,6 +101,7 @@ static esp_err_t page_get(httpd_req_t *req)
     OUT(".m{background:#14361f;padding:.6rem;border-radius:.5rem}.n{opacity:.7;font-size:.9rem}</style></head><body><h1>&#9992; Plane Radar</h1>");
     if (msg[0]) OUT("<p class=m>%s</p>", msg);
     OUT("<p><a href=/mirror style='color:#40e08a;font-weight:700'>&#128250; Open the radar mirror</a> <span class=n>(for a TV, tablet or laptop)</span></p>");   /* ticket 21 */
+    OUT("<p><a href=/health style='color:#9ad'>How the board is doing</a> <span class=n>(memory, Wi-Fi, data sources, last 48 hours)</span></p>");   /* 1.0 */
     OUT("<form method=post action=/save><h2>Where</h2>");
     if (W.sites) {                                             /* site profile: centre and clock together */
         OUT("<label>Site (sets the centre and the clock together)</label><select name=site><option value=0>Keep as below</option>");
@@ -356,6 +357,7 @@ void webconfig_start(const webconfig_t *cfg)
     hc.stack_size = 6144;
     hc.max_open_sockets = 5;                                   /* ticket 21: a TV and a laptop watching too */
     hc.lru_purge_enable = true;
+    hc.max_uri_handlers = 12;                                  /* 1.0: 8 in use (4 here, 4 in mirror.c) */
     if (httpd_start(&server, &hc) != ESP_OK) { ESP_LOGE(TAG, "Settings page didn't start"); return; }
     const httpd_uri_t u[] = {
         { .uri = "/", .method = HTTP_GET, .handler = page_get },

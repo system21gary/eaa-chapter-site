@@ -20,7 +20,7 @@ test -f ~/.espressif/tools/activate_idf_v5.5.2.sh && echo installed || echo miss
 From the repo root (`/workspace/eaa-chapter-site`):
 
 ```bash
-bash docs/esp32-plane-radar/container/setup-esp-idf.sh
+bash esp32-projects/container/setup-esp-idf.sh
 ```
 
 Safe to re-run; finished steps are skipped. `--no-verify` skips the test build.

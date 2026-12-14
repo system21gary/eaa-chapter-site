@@ -3,8 +3,8 @@
 # container (Debian, no sudo, code-server). Safe to re-run: every step is
 # skipped when already done. See RUNBOOK.md in this folder.
 #
-#   bash docs/esp32-plane-radar/container/setup-esp-idf.sh            # install + verify
-#   bash docs/esp32-plane-radar/container/setup-esp-idf.sh --no-verify
+#   bash esp32-projects/container/setup-esp-idf.sh            # install + verify
+#   bash esp32-projects/container/setup-esp-idf.sh --no-verify
 #
 # Overrides (environment variables): IDF_VERSION, IDF_TARGET, EIM_VERSION.
 # The install location is fixed at ~/.espressif: EIM writes its tools and

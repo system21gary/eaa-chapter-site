@@ -14,6 +14,9 @@ the chapter's actual work is the front door.
 site runs, how it is backed up, secrets, open items, and everything learned so
 far.
 
+`esp32-projects/` is something else: Gary's ESP32 builds (the plane radar),
+kept here but not part of the site and never deployed. See its README.
+
 ## Quick start
 
 ```bash
