@@ -42,9 +42,12 @@ export function loadAirports(file = TABLE) {
   const c = readFileSync(file, 'utf8');
   const info = c.match(/RUNWAY_INFO\[\] = \{([\s\S]*?)\};/);
   if (!info) throw new Error('No RUNWAY_INFO in ' + file + ': it comes with Lesson 23 (Pull first)');
-  const rwy = [...info[1].matchAll(/\{"(\w*)","(\w*)",(\d+),(\d)\}/g)].map(m => ({ le: m[1], he: m[2], hdg: +m[3], approx: m[4] === '1' }));
+  /* le, he, hdg, approx; ticket 24 adds: guessed, east_ft, north_ft, length_ft */
+  const rwy = [...info[1].matchAll(/\{"(\w*)","(\w*)",(\d+),(\d)(?:,(\d),(-?\d+),(-?\d+),(\d+))?\}/g)].map(m => ({
+    le: m[1], he: m[2], hdg: +m[3], approx: m[4] === '1',
+    guessed: m[5] === '1', east: +(m[6] ?? 0), north: +(m[7] ?? 0), length: +(m[8] ?? 0) }));
   const list = [...c.matchAll(/^\{"([^"]*)","([^"]*)","([^"]*)","([^"]*)",(-?[\d.]+)f,(-?[\d.]+)f,(-?\d+),(\d),(\d+),(\d+)\},$/gm)]
-    .map(m => ({ code: m[1], icao: m[2], iata: m[3], name: m[4], lat: +m[5], lon: +m[6], runways: rwy.slice(+m[10], +m[10] + +m[9]) }));
+    .map(m => ({ code: m[1], icao: m[2], iata: m[3], name: m[4], lat: +m[5], lon: +m[6], elev: +m[7], runways: rwy.slice(+m[10], +m[10] + +m[9]) }));
   airports = list;
   return list;
 }

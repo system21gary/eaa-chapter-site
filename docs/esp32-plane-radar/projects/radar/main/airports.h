@@ -4,6 +4,7 @@
  * (GJA-1025): about 18,000, generated from OurAirports by
  * tools/make_airports.py into airports_data.c (kept in flash).
  * Ticket 23 (weather): runway names and true directions too.
+ * Ticket 24 (runway in use): and where each runway is, to scale.
  */
 #pragma once
 #include <stddef.h>
@@ -34,6 +35,10 @@ typedef struct {
                                TRUE (0..359): the way you fly landing on "15"     */
     uint8_t  approx;        /* 1: only from the runway number (magnetic), so
                                within about 20 degrees; 0: from its real ends     */
+    /* Ticket 24 (runway in use): where it really is, to scale. */
+    uint8_t  guessed;       /* 1: its ends aren't known: east/north are a guess   */
+    int16_t  east_ft, north_ft;   /* its middle, feet east and north of the airport */
+    uint16_t length_ft;     /* from end to end                                     */
 } runway_info_t;
 
 /* The generated table (airports_data.c), sorted by code. */

@@ -30,6 +30,7 @@ open it in any browser, no internet or install needed.
 | 21 The web mirror: the board publishes its picture as JSON once a second (mirror_json.c, fuzzed), /data.json on the LAN, and a mirror page built into the firmware (EMBED_TXTFILES) that redraws radar, list and Movements with the board's own maths at any size, from phone to TV; Stage 3 (Gary's requests): a halo twice the icon, the airline (adsbdb.com), a second route source, a full page per aircraft, route-lookup counters | GJA-1028 | [lesson-21-web-mirror.html](lesson-21-web-mirror.html) |
 | 22 History and replay: the radar pushes its picture every 10 s (outbound, with a token) to a Node + SQLite server (projects/radar-server, no dependencies): replay with gaps shown as gaps, a searchable movements archive, one aircraft's history, stats; privacy-blocked aircraft never sent; remote viewing over Tailscale | GJA-1029 | [lesson-22-history.html](lesson-22-history.html) |
 | 23 Weather at the airport: METAR and TAF from aviationweather.gov every 10 minutes (weather.c, a C parser in wx.c, fuzzed), the nearest report within 50 nm when a field has none, headwind and crosswind on every runway from its true direction (the airport table now carries runway headings), a Wx tab, the chip coloured by flight category, a wind arrow and the favoured runway on the radar and the mirror. Lesson 22 is written but was skipped | ticket 23, Jira key to come | [lesson-23-weather.html](lesson-23-weather.html) |
+| 24 Runway in use: which runway they are really using, worked out from the traffic (runway_use.c, pure C, fuzzed and replayed against 45 minutes of real traffic at four airports): aircraft lined up on final or climbing away count, the last four movements vote; "In use: 33, 2 kt tailwind" on the Wx tab, the name and a threshold bar on the radar and the mirror; the airport table now has each runway's position and length. Gary's request after Lesson 23 | ticket 24 (not in Jira) | [lesson-24-runway-in-use.html](lesson-24-runway-in-use.html) |
 
 ## Firmware projects
 
@@ -37,7 +38,7 @@ open it in any browser, no internet or install needed.
 |---|---|---|
 | hello: first program (greeting, chip facts, countdown) | GJA-1008 | [projects/hello](projects/hello) |
 | radar: the Plane Radar firmware, starting as Waveshare's unchanged 4.3B LVGL v8 demo (tag `skeleton-v0`) | GJA-1008 onwards | [projects/radar](projects/radar) |
-| adsb-desktop: Node.js prototypes: the ADS-B feed (adsb.mjs), route lookups (routes.mjs), movements (movements.mjs), OGN (ogn.mjs) and weather (weather.mjs); no packages, Node 18+ | GJA-1018, GJA-1021 to GJA-1024, ticket 23 | [projects/adsb-desktop](projects/adsb-desktop) |
+| adsb-desktop: Node.js prototypes: the ADS-B feed (adsb.mjs), route lookups (routes.mjs), movements (movements.mjs), OGN (ogn.mjs), weather (weather.mjs) and the runway in use (runways.mjs); no packages, Node 18+ | GJA-1018, GJA-1021 to GJA-1024, tickets 23 and 24 | [projects/adsb-desktop](projects/adsb-desktop) |
 | radar-server: the history server: the radar pushes to it; replay, movements archive, aircraft history, stats; Node 23.4+ built-in SQLite, no packages | GJA-1029 | [projects/radar-server](projects/radar-server) |
 
 Open each project folder on its own in VS Code (File, Open Folder) so the ESP-IDF extension recognises it.

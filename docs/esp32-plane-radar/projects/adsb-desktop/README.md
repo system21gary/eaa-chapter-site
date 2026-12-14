@@ -1,4 +1,4 @@
-# adsb-desktop (tickets 11, 14 to 17 and 23: GJA-1018, GJA-1021 to GJA-1024)
+# adsb-desktop (tickets 11, 14 to 17, 23 and 24: GJA-1018, GJA-1021 to GJA-1024)
 
 Desktop prototype of the radar's ADS-B feed. Prove the data on the PC first;
 the board gets the same logic in ticket 12.
@@ -152,4 +152,31 @@ node weather.mjs KALB --save                      # also keep the raw reply in c
 
 Data: aviationweather.gov (NOAA Aviation Weather Center). For interest, not a
 briefing.
+
+## Runway in use (ticket 24): `runways.mjs`
+
+Which runway they are really using, from the traffic: the wind only says
+which one they should (weather.mjs). An aircraft lined up with a runway,
+low on final (up to 6 nm before the threshold) or climbing away (up to 4 nm
+beyond the end), two positions in a row, is a movement on it; the last four
+movements in the last hour vote. The same rules, line for line, as the
+board's `radar/main/runway_use.c` (lesson 24).
+
+```
+node runways.mjs --file fixtures/runways-synthetic.jsonl EGBB   # offline: made-up traffic
+node runways.mjs EGBB                                           # live, every 5 s (Ctrl+C to stop)
+node runways.mjs EGLL                                           # two runways at once
+node runways.mjs KJFK --save                                    # also keep the traffic in captures/
+node runways.mjs EGBB --file captures/runways-EGBB-....jsonl    # play a saved recording again
+```
+
+- Runway positions (each runway's middle and length) come from the radar's
+  airport table, `RUNWAY_INFO[]`, written by `radar/tools/make_airports.py`.
+  Runways whose ends OurAirports doesn't know get a wider funnel.
+- Live, it asks aviationweather.gov once for the wind, to say whether the
+  runway in use has a headwind or a tailwind.
+- `fixtures/runways-synthetic.jsonl` is made-up traffic at EGBB: arrivals and
+  departures on 33 (one privacy-blocked), an overflight and a helicopter that
+  don't count, then a change to 15. Recordings of real traffic stay in
+  `captures/` (adsb.fi data: personal, non-commercial; not republished).
 
