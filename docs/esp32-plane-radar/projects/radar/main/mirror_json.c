@@ -1,8 +1,10 @@
 /*
- * ESP32 Plane Radar · mirror_json.c. Ticket 21 (GJA-1028); the weather: ticket 23.
+ * ESP32 Plane Radar · mirror_json.c. Ticket 21 (GJA-1028); the weather: ticket 23;
+ * the runway in use: ticket 24.
  */
 #include "mirror_json.h"
 
+#include <math.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <string.h>
@@ -70,6 +72,30 @@ static void put_weather(out_t *o, const mirror_state_t *s)
     put(o, "]}");
 }
 
+/* Ticket 24: the runway in use. The wind along it is worked out here too
+ * (+ head, - tail, whole knots: the board's sum), so the page agrees.   */
+static void put_use(out_t *o, const mirror_state_t *s)
+{
+    const ru_result_t *u = s->use;
+    if (u == NULL || s->centre == NULL || strcmp(u->code, s->centre->code) != 0) { put(o, "null"); return; }
+    put(o, "{\"r\":%d,\"e\":%u,\"h\":%u,\"v\":%u,\"of\":%u,\"t\":%lld,", u->rwy, u->end, u->hdg,
+        u->votes, u->of, (long long)u->newest);
+    key_str(o, "n", u->names);
+    const wx_report_t *w = s->wx;
+    if (u->rwy >= 0 && w && w->wspd > 0 && w->wdir >= 0)
+        put(o, ",\"hd\":%ld", lroundf(w->wspd * cosf((w->wdir - u->hdg) * (float)M_PI / 180.0f)));
+    put(o, ",\"s\":[");
+    for (size_t i = 0; i < u->n_seen; i++) {
+        const ru_seen_t *e = &u->seen[i];
+        put(o, "%s{", i ? "," : "");
+        key_str(o, "c", e->callsign);
+        put(o, ",");
+        key_str(o, "n", e->name);
+        put(o, ",\"a\":%s,\"t\":%lld}", e->arrival ? "true" : "false", (long long)e->when);
+    }
+    put(o, "]}");
+}
+
 size_t mirror_json(char *out, size_t max, const mirror_state_t *s)
 {
     out_t o = { out, 0, max, false };
@@ -97,6 +123,8 @@ size_t mirror_json(char *out, size_t max, const mirror_state_t *s)
     }
     put(&o, "]},\"wx\":");
     put_weather(&o, s);
+    put(&o, ",\"use\":");
+    put_use(&o, s);
     put(&o, ",\"watched\":");
     str(&o, s->watched ? s->watched->code : "");
     put(&o, ",\"linked\":%s,", s->linked ? "true" : "false");

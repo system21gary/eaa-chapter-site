@@ -1,6 +1,7 @@
 /*
- * ESP32 Plane Radar · Ticket 24 (runway in use), stage 2: which runway they're really
- * using, worked out from the traffic, on the Wx tab and the radar.
+ * ESP32 Plane Radar · Ticket 24 (runway in use), stage 3: on the mirror too.
+ * Stage 2: which runway they're really using, worked out from the traffic,
+ * on the Wx tab and the radar.
  * Builds on tickets 03 (name, Screen off, brightness in NVS), 04 (Wi-Fi,
  * uptime task, UI queue, reconnecting), 05 (network-time clock) and 06 (memory
  * report, Debug panel, crash reports), 07 (layout, traffic module, list),
@@ -3255,6 +3256,7 @@ static void mirror_timer_cb(lv_timer_t *t)
         .wx = (wx && wx->have && strcmp(wx->code, centre->code) == 0) ? &wx->r : NULL,
         .wx_dist_nm = wx ? wx->dist_nm : 0,
         .wx_none_near = wx && !wx->have && wx->none_near && strcmp(wx->code, centre->code) == 0,
+        .use = use,                                /* ticket 24: mirror_json checks it's this centre's */
     };
     if (routes_info_label) {                       /* stage 3: Settings, once a second, if it changed */
         routes_stats_t rs;

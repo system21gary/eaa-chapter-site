@@ -163,6 +163,13 @@ function draw() {
   for (i = 1; i <= 3; i++) { var nm = range * i / 3, q = pt(R * i / 3, 45); g.fillText(nm < 10 ? nm.toFixed(1) : nm.toFixed(0), q[0] + 4 * K, q[1] - 4 * K); }
   var wd = D.wx && D.wx.wspd > 0 ? D.wx.wdir : -1;       /* ticket 23: above the runways when the wind arrow comes from the south */
   g.textAlign = "center"; g.fillText(D.centre.code, C, C + (wd > 90 && wd < 270 ? -44 : 44) * K);
+  var U = D.use;                                         /* ticket 24: the runway in use, just after the code */
+  if (U && U.r >= 0) {
+    var cw = g.measureText(D.centre.code).width;
+    g.font = Math.round(16 * k) + "px system-ui,sans-serif"; g.fillStyle = U.hd <= -1 ? "#ffc107" : "#fff"; g.textAlign = "left";
+    g.fillText(U.n, C + cw / 2 + 6 * K, C + (wd > 90 && wd < 270 ? -44 : 44) * K);
+    g.font = Math.round(20 * k) + "px system-ui,sans-serif"; g.fillStyle = PAL.green;
+  }
   g.textAlign = "left"; g.fillStyle = PAL.grey; g.fillText("Data: adsb.fi", 6 * K, W - 8 * K);
 
   /* the sweep (if it's on on the board): a beam and a fading tail, 4 s a turn */
@@ -210,6 +217,18 @@ function draw() {
       rw.forEach(function (r, i) { g.strokeStyle = pn && i === fav ? "#81c784" : pass[0]; g.beginPath(); g.moveTo(C + r[0] * s, C + r[1] * s); g.lineTo(C + r[2] * s, C + r[3] * s); g.stroke(); });
     });
   } else { g.strokeStyle = PAL.green; g.lineWidth = 2 * K; g.beginPath(); g.moveTo(C - 8 * K, C); g.lineTo(C + 8 * K, C); g.moveTo(C, C - 8 * K); g.lineTo(C, C + 8 * K); g.stroke(); }
+  if (U && U.r >= 0 && U.r < rw.length) {               /* ticket 24: a bar across the end they start from */
+    var q = rw[U.r], x1 = q[0] * s, y1 = q[1] * s, x2 = q[2] * s, y2 = q[3] * s;
+    if (U.e) { x1 = q[2] * s; y1 = q[3] * s; x2 = q[0] * s; y2 = q[1] * s; }
+    var L = Math.hypot(x2 - x1, y2 - y1);
+    if (L > 1) {
+      var ux = (x2 - x1) / L, uy = (y2 - y1) / L;
+      [["rgba(0,0,0,.7)", 6], [U.hd <= -1 ? "#ffc107" : "#fff", 3]].forEach(function (pass) {
+        g.strokeStyle = pass[0]; g.lineWidth = pass[1] * K; g.lineCap = "round"; g.beginPath();
+        g.moveTo(C + x1 - 6 * K * uy, C + y1 + 6 * K * ux); g.lineTo(C + x1 + 6 * K * uy, C + y1 - 6 * K * ux); g.stroke();
+      });
+    }
+  }
   g.lineCap = "butt";
   requestAnimationFrame(draw);
 }
@@ -232,8 +251,25 @@ function windArrow(g) {
   g.globalAlpha = 1;
 }
 var CAT = { VFR: "#4caf50", MVFR: "#2196f3", IFR: "#f44336", LIFR: "#e040fb" };
+/* Ticket 24: "In use: 33, 4 kt tailwind", how sure, and the newest three
+ * movements: the top of the Weather box, as on the board's Wx tab. */
+function useHtml() {
+  var u = D.use, now = D.now ? D.now + (performance.now() - got) / 1000 : 0, h;
+  var ago = function (t) { return now > t ? Math.floor((now - t) / 60) : 0; };
+  if (!D.centre.rwy.length) return '<div class="gr">In use: no runways known here</div>';
+  if (!u || u.r < 0) h = '<div class="gr">In use: none seen yet</div><div class="gr" style="font-size:.8em">Watching for aircraft lined up with a runway</div>';
+  else {
+    var k = u.hd === undefined ? 0 : Math.abs(u.hd);
+    h = '<div class="' + (u.hd <= -1 ? "am" : "") + '"><b>In use: ' + esc(u.n) + "</b>" + (k ? ", " + k + " kt " + (u.hd < 0 ? "tailwind" : "headwind") : "") + "</div>" +
+      '<div class="gr" style="font-size:.8em">' + (u.of === 1 ? "From 1 movement, " + ago(u.t) + " min ago" : u.v + " of the last " + u.of + " movements; newest " + ago(u.t) + " min ago") + "</div>";
+  }
+  if (u) u.s.slice(0, 3).forEach(function (e) {
+    h += '<div class="gr" style="font-size:.8em">' + esc(e.c) + " " + (e.a ? "landed" : "took off") + " " + esc(e.n) + ", " + ago(e.t) + " min ago</div>";
+  });
+  return h + '<div style="height:.5em"></div>';
+}
 function wxBox() {
-  var w = D.wx, h = "";
+  var w = D.wx, h = useHtml();
   if (!w) h = '<div class="gr">' + (D.fix_age < 0 && !D.now ? "Waiting for the radar" : "Asking aviationweather.gov...") + "</div>";
   else if (w.none) h = '<div class="gr">No METAR within 50 nm of ' + esc(D.centre.code) + "</div>";
   else {
