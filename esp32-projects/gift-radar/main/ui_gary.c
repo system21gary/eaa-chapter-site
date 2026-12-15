@@ -276,6 +276,58 @@ static void plane_draw(const gary_ac_t *a, const view_t *v, lv_point_t p, lv_col
 #undef XY
 }
 
+/* --- Land and water, filled ---------------------------------------------------------------
+ * Every state and province outline (MAP_REGIONS) is filled with the land
+ * colour, then every lake with the water colour, straight into the
+ * canvas: a scanline fill (for each row of pixels, where the outline's
+ * edges cross it, sorted; inside between pairs), which copes with the
+ * bays and capes an LVGL polygon can't. What's left is sea.          */
+#define C_SEA   0x0b1d33                  /* sea and lakes: deep blue   */
+#define C_LAND  0x26352c                  /* land: dark sage            */
+#define C_EDGE  0x557a8c                  /* where land meets water     */
+#define RING_MAX 1024                     /* the longest outline is 840 points */
+static float *ring_x, *ring_y;            /* PSRAM scratch: one outline on screen */
+static int16_t *cross_x;                  /*   ... and one row's crossings        */
+
+static void fill_ring(const view_t *v, const map_line_t *l, lv_color_t c)
+{
+    if (!ring_x || l->n < 3 || l->n > RING_MAX) return;
+    float ymin = 1e9f, ymax = -1e9f;
+    for (uint16_t i = 0; i < l->n; i++) {
+        const map_pt_t *q = &MAP_PTS[l->first + i];
+        ring_x[i] = (float)((q->lon / 100.0 - v->lon0) * v->ppd_lon);
+        ring_y[i] = (float)((v->lat0 - q->lat / 100.0) * v->ppd_lat);
+        if (ring_y[i] < ymin) ymin = ring_y[i];
+        if (ring_y[i] > ymax) ymax = ring_y[i];
+    }
+    int y0 = ymin < 0 ? 0 : (int)ceilf(ymin - 0.5f), y1 = ymax > MAP_H - 1 ? MAP_H - 1 : (int)floorf(ymax - 0.5f);
+    for (int y = y0; y <= y1; y++) {
+        float sy = y + 0.5f;
+        int m = 0;
+        for (uint16_t i = 0, j = l->n - 1; i < l->n; j = i++) {
+            if ((ring_y[i] > sy) == (ring_y[j] > sy)) continue;
+            float x = ring_x[i] + (sy - ring_y[i]) * (ring_x[j] - ring_x[i]) / (ring_y[j] - ring_y[i]);
+            cross_x[m++] = (int16_t)(x < -1 ? -1 : x > MAP_W + 1 ? MAP_W + 1 : lroundf(x));
+        }
+        for (int a = 1; a < m; a++) {                            /* a handful: insertion sort */
+            int16_t t = cross_x[a];
+            int b = a - 1;
+            while (b >= 0 && cross_x[b] > t) { cross_x[b + 1] = cross_x[b]; b--; }
+            cross_x[b + 1] = t;
+        }
+        lv_color_t *row = map_buf + y * MAP_W;
+        for (int k = 0; k + 1 < m; k += 2) {
+            int xa = cross_x[k] < 0 ? 0 : cross_x[k], xb = cross_x[k + 1] > MAP_W ? MAP_W : cross_x[k + 1];
+            for (int x = xa; x < xb; x++) row[x] = c;
+        }
+    }
+}
+
+static bool box_on_map(const int16_t box[4], double lat0, double lat_lo, double lon0, double lon_hi)
+{
+    return !(box[0] / 100.0 > lat0 || box[2] / 100.0 < lat_lo || box[1] / 100.0 > lon_hi || box[3] / 100.0 < lon0);
+}
+
 static bool on_map(const view_t *v, double lat, double lon, lv_point_t *p)
 {
     to_px(v, lat, lon, p);
@@ -310,13 +362,25 @@ static void map_draw(const gary_ac_t *a)
     double lat_lo = v.lat0 - MAP_H / v.ppd_lat, lon_hi = v.lon0 + MAP_W / v.ppd_lon;
     double miles_tall = MAP_H / v.ppd_lat * 69.05;
 
-    lv_canvas_fill_bg(map_canvas, lv_color_hex(0x0a1626), LV_OPA_COVER);
+    lv_canvas_fill_bg(map_canvas, lv_color_hex(C_SEA), LV_OPA_COVER);
+    for (size_t r = 0; r < MAP_REGION_COUNT; r++) {             /* the land ... */
+        const map_region_t *g = &MAP_REGIONS[r];
+        if (!box_on_map(g->box, v.lat0, lat_lo, v.lon0, lon_hi)) continue;
+        for (uint16_t k = 0; k < g->n; k++) {
+            const map_line_t *l = &MAP_LINES[g->first + k];
+            if (box_on_map(l->box, v.lat0, lat_lo, v.lon0, lon_hi)) fill_ring(&v, l, lv_color_hex(C_LAND));
+        }
+    }
+    for (size_t i = 0; i < MAP_LINE_COUNT; i++) {               /* ... and its lakes */
+        const map_line_t *l = &MAP_LINES[i];
+        if (l->kind == MAP_LAKE && box_on_map(l->box, v.lat0, lat_lo, v.lon0, lon_hi)) fill_ring(&v, l, lv_color_hex(C_SEA));
+    }
 
     /* Underneath everything: each state's code, big and faint, at its label point. */
     lv_draw_label_dsc_t t;
     lv_draw_label_dsc_init(&t);
     t.font = FONT_HUGE;
-    t.color = lv_color_hex(0x22384c);
+    t.color = lv_color_hex(0x2f4035);                          /* a shade lighter than the land */
     for (size_t r = 0; r < MAP_REGION_COUNT; r++) {
         lv_point_t p;
         if (!on_map(&v, MAP_REGIONS[r].lat / 100.0, MAP_REGIONS[r].lon / 100.0, &p)) continue;
@@ -326,8 +390,8 @@ static void map_draw(const gary_ac_t *a)
     t.align = LV_TEXT_ALIGN_LEFT;
 
     static const struct { uint8_t kind; uint32_t col; uint8_t w; } STYLE[] = {
-        { MAP_STATE, 0x546e7a, 1 }, { MAP_BORDER, 0x90a4ae, 2 }, { MAP_RIVER, 0x2f7fb0, 2 },
-        { MAP_LAKE, 0x4fc3f7, 2 }, { MAP_COAST, 0x4fc3f7, 2 } };
+        { MAP_STATE, 0x4b6152, 1 }, { MAP_RIVER, 0x2e5f86, 2 }, { MAP_BORDER, 0x9aa89e, 2 },
+        { MAP_LAKE, C_EDGE, 1 }, { MAP_COAST, C_EDGE, 1 } };   /* coasts: a fine edge, the fill does the rest */
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
     for (size_t s = 0; s < sizeof(STYLE) / sizeof(STYLE[0]); s++) {
@@ -469,6 +533,10 @@ void gary_build(lv_obj_t *win)
     title_l = text_at(win, 0, 0, WIN_W, FONT_32, lv_color_hex(0xffb74d));
     line_l  = text_at(win, 0, 44, WIN_W, FONT_BIG, C_TEXT);
     map_buf = heap_caps_malloc(LV_CANVAS_BUF_SIZE_TRUE_COLOR(MAP_W, MAP_H), MALLOC_CAP_SPIRAM);
+    ring_x = heap_caps_malloc(RING_MAX * sizeof(float), MALLOC_CAP_SPIRAM);
+    ring_y = heap_caps_malloc(RING_MAX * sizeof(float), MALLOC_CAP_SPIRAM);
+    cross_x = heap_caps_malloc(RING_MAX * sizeof(int16_t), MALLOC_CAP_SPIRAM);
+    if (!ring_x || !ring_y || !cross_x) ring_x = NULL;          /* no fill: lines only */
     if (map_buf) {
         map_canvas = lv_canvas_create(win);
         lv_canvas_set_buffer(map_canvas, map_buf, MAP_W, MAP_H, LV_IMG_CF_TRUE_COLOR);

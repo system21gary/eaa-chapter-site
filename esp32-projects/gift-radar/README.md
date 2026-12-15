@@ -29,7 +29,8 @@ It always starts on Weather, after a power cut or a restart.
 
 ### Gary's map
 
-Coast, lakes, rivers, state and country lines, each state's two letters (NY,
+Land filled in dark sage and sea and lakes in deep blue, with a fine edge
+where they meet; rivers, state and country lines, each state's two letters (NY,
 VT) in faint type, towns and cities, airports, and Gary's track as a thin
 orange line with an aeroplane at its head (a glider for N177RF, a motor-glider
 for the Pipistrel), pointing the way he's going

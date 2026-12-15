@@ -43,6 +43,11 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
 **Where's Gary? map**
 - **Gary always in the middle of the map**, far enough out for the whole
   flight round him. Before any flight: centred on Albany International.
+- **A filled map:** land (every state and province outline) is filled in
+  dark sage and lakes in deep blue, straight into the canvas with a
+  scanline fill; the sea is what's left. The bright blue coast and lake
+  lines are now a fine 1 px edge, rivers a softer blue, and the state
+  letters a shade lighter than the land.
 - **Raised buttons:** every big button (the two side buttons, the popup's
   Yes / Not now, + and -, Wi-Fi setup) is lit from above (lighter top,
   darker bottom), has a soft shadow and, where it has no white frame, a
