@@ -43,6 +43,14 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
 **Where's Gary? map**
 - **Gary always in the middle of the map**, far enough out for the whole
   flight round him. Before any flight: centred on Albany International.
+- **Gary's aeroplane moves smoothly:** it's drawn on the newest position
+  heard (OGN can send one every few seconds), not the last stored track
+  point (one every 20 s), with the track joined to it; and between
+  positions it glides along its reported track at its speed, for up to
+  20 s (dead reckoning), four times a second. It's a small object over
+  the map, so gliding never redraws the map. adsb.fi is asked for N40CQ
+  and N177RF every 10 s while either is flying (or a test is on), every
+  30 s otherwise (`gary_poll_fast`).
 - **Smoother coasts and lakes:** the map is built from Natural Earth's
   1:10m data, not 1:50m. Lines are thinned to about 200 m over the
   lower 48 (lat 24-50, lon -125 to -66) and 2 km elsewhere, and stored to

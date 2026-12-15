@@ -56,8 +56,14 @@ Where's Gary?. Nothing behind the box responds to a tap while it's showing.
 
 | Aircraft | Type | Seen by |
 |---|---|---|
-| N40CQ (ICAO `a4aa89`) | Pipistrel Sinus motor-glider, called "the Pipistrel" on screen | ADS-B, from adsb.fi, every 30 s |
+| N40CQ (ICAO `a4aa89`) | Pipistrel Sinus motor-glider, called "the Pipistrel" on screen | ADS-B, from adsb.fi, every 30 s (every 10 s while either is flying) |
 | N177RF (ICAO `a134ab`) | Standard Cirrus glider | ADS-B as above, and its OGN trackers from the Open Glider Network |
+
+While he's flying, the aeroplane on the map glides between positions: from
+the newest one heard, along its track at its speed, for up to 20 seconds
+(like the Planes window), and jumps to the real position when the next one
+arrives. The track keeps a point every 20 seconds; the aeroplane is always on
+the newest position, joined to the track.
 
 N177RF's trackers aren't written into the code. Once a day the radar asks the
 [OGN Devices Database](https://ddb.glidernet.org/download/?registration=N177RF)

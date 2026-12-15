@@ -30,7 +30,8 @@ static const char *TAG = "adsb";
 #define ADSB_API       "https://opendata.adsb.fi/api/v3"
 #define USER_AGENT     "esp32-gift-radar/1.0"
 #define ADSB_V2        "https://opendata.adsb.fi/api/v2"
-#define GARY_EVERY_US  (30 * 1000000LL)       /* Gary's two aircraft: every 30 s */
+#define GARY_EVERY_US  (30 * 1000000LL)       /* Gary's two aircraft: every 30 s ... */
+#define GARY_FAST_US   (10 * 1000000LL)       /* ... every 10 s while one is flying (or a test) */
 #define POLL_MS        5000              /* spec: every 5 seconds              */
 #define BACKOFF_MAX_MS 60000             /* errors: 10, 20, 40, then 60 s       */
 #define BODY_MAX       (512 * 1024)      /* 100 nm round Birmingham is ~100 KB  */
@@ -231,9 +232,9 @@ static void adsb_task(void *arg)
                 if (xQueueSend(out_queue, &b, 0) != pdTRUE) free(b);   /* screen busy: skip this one */
             }
         }
-        if (ok && esp_timer_get_time() >= next_gary_us) {   /* Gary: every 30 s, after a good fetch */
-            next_gary_us = esp_timer_get_time() + GARY_EVERY_US;
+        if (ok && esp_timer_get_time() >= next_gary_us) {   /* Gary: every 30 s (10 s flying), after a good fetch */
             gary_poll(&client, &body, all);
+            next_gary_us = esp_timer_get_time() + (gary_poll_fast() ? GARY_FAST_US : GARY_EVERY_US);
         }
 
         wait_ms = ok ? POLL_MS : (wait_ms * 2 > BACKOFF_MAX_MS ? BACKOFF_MAX_MS : wait_ms * 2);

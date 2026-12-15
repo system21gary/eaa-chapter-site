@@ -38,6 +38,8 @@
 #define GARY_N 2                          /* N40CQ, N177RF */
 #define GARY_ADSB_HEXES "a4aa89,a134ab"   /* for adsb.fi's /v2/hex/ */
 
+#define GARY_NO_TRK 0xFFFF
+
 typedef struct {
     const char *reg;                      /* "N40CQ"                          */
     const char *what;                     /* "Pipistrel", "glider"            */
@@ -47,6 +49,7 @@ typedef struct {
     bool        seen_ground;              /*   ... was it on the ground?       */
     double      seen_lat, seen_lon;
     uint16_t    seen_kt;                  /*   ... its ground speed, knots (0 not known) */
+    uint16_t    seen_trk;                 /*   ... its track, degrees true (GARY_NO_TRK not known) */
     gt_flight_t flight;                   /* the current or last flight       */
 } gary_ac_t;
 
@@ -97,6 +100,10 @@ void gary_test_status(char hex[7], uint32_t *minutes_left);   /* "" when none */
  * the settings page: "Not heard yet...", "On the ground...", "Flying...". */
 void gary_test_words(const gary_t *g, char *out, size_t len);
 void gary_test_heard(char *out, size_t len);              /* the same, now (for the settings page) */
+
+/* Poll adsb.fi often (every 10 s, not 30)? While either aircraft is
+ * flying, or a test aircraft is followed (adsb.c).                   */
+bool gary_poll_fast(void);
 
 /* What adsb.c asks adsb.fi for: "a4aa89,a134ab", plus a test aircraft. */
 void gary_hexes(char *out, size_t len);

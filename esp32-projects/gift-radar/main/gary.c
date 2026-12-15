@@ -121,7 +121,7 @@ static void flights_load(void)
 }
 
 /* --- One position, from either source ----------------------------------------- */
-static void take(int i, const gt_fix_t *x, bool named)
+static void take(int i, const gt_fix_t *x, bool named, uint16_t trk)
 {
     xSemaphoreTake(lock, portMAX_DELAY);
     if (demo_until && i == 0) { xSemaphoreGive(lock); return; }   /* the pretend flight has it for now */
@@ -138,6 +138,7 @@ static void take(int i, const gt_fix_t *x, bool named)
         a->seen_lon = x->lon;
         a->seen_ground = x->on_ground || x->gs_kt < GT_FLYING_KT;
         a->seen_kt = x->gs_kt;
+        a->seen_trk = trk;
         a->named = named;
     }
     a->live = gt_live(&a->flight, x->t);
@@ -166,7 +167,7 @@ void gary_take_adsb(const aircraft_t *list, size_t n)
                            .alt_ft = list[k].alt_ft, .gs_kt = list[k].gs_kt,
                            .on_ground = list[k].on_ground, .source = 0 };
             stats.adsb_fixes++;
-            take(i, &x, true);                             /* ADS-B is public: named */
+            take(i, &x, true, list[k].gs_kt >= 5 ? list[k].track_deg : GARY_NO_TRK);   /* ADS-B is public: named */
         }
     }
 }
@@ -313,7 +314,7 @@ static void handle_line(const char *line)
         gt_fix_t x = { .t = now, .lat = b.lat, .lon = b.lon, .alt_ft = b.alt_ft,
                        .gs_kt = b.has_course ? b.speed_kt : 0, .on_ground = false, .source = 1 };
         stats.ogn_fixes++;
-        take(OGN_AC, &x, ogn_devs[i].identified);
+        take(OGN_AC, &x, ogn_devs[i].identified, b.has_course && b.speed_kt >= 5 ? b.track_deg % 360 : GARY_NO_TRK);
         return;
     }
 }
@@ -492,6 +493,7 @@ void gary_demo(void)
     a->seen_lon = lon;
     a->seen_ground = false;
     a->seen_kt = 60;
+    a->seen_trk = GARY_NO_TRK;                             /* pretend: no gliding */
     a->named = true;
     a->live = true;
     state->demo = true;
@@ -575,6 +577,17 @@ void gary_test_status(char hex[7], uint32_t *minutes_left)
         *minutes_left = (test_until - now + 59) / 60;
     }
     xSemaphoreGive(lock);
+}
+
+bool gary_poll_fast(void)
+{
+    bool fast = false;
+    if (!lock || !state) return false;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    fast = test_until != 0;
+    for (int i = 0; i < GARY_N; i++) fast |= state->ac[i].live;
+    xSemaphoreGive(lock);
+    return fast;
 }
 
 void gary_hexes(char *out, size_t len)

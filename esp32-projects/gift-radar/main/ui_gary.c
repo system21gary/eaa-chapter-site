@@ -25,6 +25,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
 #include <time.h>
 
 #include "esp_heap_caps.h"
@@ -221,34 +222,16 @@ static const piece_t MOTOR_GLIDER[5] = {
     { 4, { { -12, -0.5f }, { -12.5f, -6 }, { -14.5f, -6 }, { -14.5f, -0.5f } } },
 };
 
-static void plane_draw(const gary_ac_t *a, const view_t *v, lv_point_t p, lv_color_t col)
+/* The aeroplane itself, centred on (cx, cy) on the screen, nose along
+ * (fx, fy) (a unit vector, screen axes), drawn with the draw context of
+ * the overlay object (see "Gary's aeroplane, gliding" below).         */
+static void plane_shape(lv_draw_ctx_t *ctx, float cx, float cy, float fx, float fy, bool glider, lv_color_t col)
 {
-    float dx = 0, dy = 0;
-    for (int k = (int)a->flight.n - 2; k >= 0; k--) {
-        lv_point_t q;
-        to_px(v, a->flight.pts[k].lat / 1e5, a->flight.pts[k].lon / 1e5, &q);
-        dx = p.x - q.x;
-        dy = p.y - q.y;
-        if (dx * dx + dy * dy >= 64) break;
-    }
-    float len = sqrtf(dx * dx + dy * dy);
-    if (len < 8) {                                               /* nowhere to point: a dot */
-        lv_draw_rect_dsc_t dot;
-        lv_draw_rect_dsc_init(&dot);
-        dot.radius = LV_RADIUS_CIRCLE;
-        dot.bg_color = col;
-        dot.border_color = lv_color_white();
-        dot.border_width = 3;
-        lv_canvas_draw_rect(map_canvas, p.x - 11, p.y - 11, 23, 23, &dot);
-        return;
-    }
-    float fx = dx / len, fy = dy / len;                          /* forward, on screen */
     float rx = -fy, ry = fx;                                     /* to its right */
-    bool glider = a->what && strcmp(a->what, "glider") == 0;
     const piece_t *pc = glider ? GLIDER : MOTOR_GLIDER;
     lv_point_t e[8];
-#define XY(o, q) ((o).x = (lv_coord_t)lroundf(p.x + (q).f * fx + (q).r * rx), \
-                  (o).y = (lv_coord_t)lroundf(p.y + (q).f * fy + (q).r * ry))
+#define XY(o, q) ((o).x = (lv_coord_t)lroundf(cx + (q).f * fx + (q).r * rx), \
+                  (o).y = (lv_coord_t)lroundf(cy + (q).f * fy + (q).r * ry))
     lv_draw_line_dsc_t d;                                        /* a white edge round every piece */
     lv_draw_line_dsc_init(&d);
     d.round_start = d.round_end = 1;
@@ -257,23 +240,119 @@ static void plane_draw(const gary_ac_t *a, const view_t *v, lv_point_t p, lv_col
     for (int s = 0; s < 5; s++) {
         for (int i = 0; i < pc[s].n; i++) XY(e[i], pc[s].p[i]);
         e[pc[s].n] = e[0];
-        lv_canvas_draw_line(map_canvas, e, pc[s].n + 1, &d);
+        for (int i = 0; i < pc[s].n; i++) lv_draw_line(ctx, &d, &e[i], &e[i + 1]);
     }
     lv_draw_rect_dsc_t r;                                        /* then the pieces, filled */
     lv_draw_rect_dsc_init(&r);
     r.bg_color = col;
     for (int s = 0; s < 5; s++) {
         for (int i = 0; i < pc[s].n; i++) XY(e[i], pc[s].p[i]);
-        lv_canvas_draw_polygon(map_canvas, e, pc[s].n, &r);
+        lv_draw_polygon(ctx, &r, e, pc[s].n);
     }
     if (!glider) {                                               /* a propeller across the nose */
         static const fr_t PROP[2] = { { 14.5f, -5 }, { 14.5f, 5 } };
         XY(e[0], PROP[0]);
         XY(e[1], PROP[1]);
         d.width = 2;
-        lv_canvas_draw_line(map_canvas, e, 2, &d);
+        lv_draw_line(ctx, &d, &e[0], &e[1]);
     }
 #undef XY
+}
+
+/* --- Gary's aeroplane, gliding ---------------------------------------------------------
+ * The map (canvas) is drawn only when something new arrives. The
+ * aeroplane, its "Gary"/"Landed" and the last bit of track are drawn by
+ * a small object of their own over it, which a timer slides along
+ * between positions: from the newest position heard, at its speed and
+ * track, for up to GLIDE_MAX_S (dead reckoning, like the Planes window).
+ * Moving that object repaints only its own corner of the screen.      */
+#define OV_W        170                   /* the overlay object */
+#define OV_H        160
+#define OV_CY       96                    /* the aeroplane's centre inside it */
+#define GLIDE_MAX_S 20                    /* never guess further ahead than this */
+static lv_obj_t *plane_o;
+static struct {
+    bool       on, dot, glider, glide, live;
+    lv_color_t col;
+    float      fx, fy;                    /* nose, on screen */
+    lv_point_t head;                      /* the newest position heard, on the map */
+    float      x, y;                      /* where the aeroplane is drawn now (glided) */
+    double     t0;                        /* the time of that position (UTC, seconds) */
+    float      kt, trk, lat;              /* speed, track (degrees), latitude: for gliding */
+    double     ppd_lat, ppd_lon;          /* the map's scale */
+} pl;
+
+static double now_s(void)
+{
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return tv.tv_sec + tv.tv_usec / 1e6;
+}
+
+static void plane_o_draw_cb(lv_event_t *e)
+{
+    if (!pl.on) return;
+    lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+    lv_area_t box;
+    lv_obj_get_coords(plane_o, &box);
+    float cx = box.x1 + OV_W / 2.0f, cy = box.y1 + OV_CY;
+    if (pl.live && (fabsf(pl.x - pl.head.x) >= 1 || fabsf(pl.y - pl.head.y) >= 1)) {   /* the track, up to it */
+        lv_draw_line_dsc_t tr;
+        lv_draw_line_dsc_init(&tr);
+        tr.color = C_TRACK;
+        tr.width = 3;
+        tr.round_start = tr.round_end = 1;
+        lv_point_t a = { (lv_coord_t)lroundf(cx + pl.head.x - pl.x), (lv_coord_t)lroundf(cy + pl.head.y - pl.y) };
+        lv_point_t b = { (lv_coord_t)lroundf(cx), (lv_coord_t)lroundf(cy) };
+        lv_draw_line(ctx, &tr, &a, &b);
+    }
+    if (pl.dot) {                                                /* nowhere to point: a dot */
+        lv_draw_rect_dsc_t dot;
+        lv_draw_rect_dsc_init(&dot);
+        dot.radius = LV_RADIUS_CIRCLE;
+        dot.bg_color = pl.col;
+        dot.border_color = lv_color_white();
+        dot.border_width = 3;
+        lv_area_t d = { (lv_coord_t)(cx - 11), (lv_coord_t)(cy - 11), (lv_coord_t)(cx + 11), (lv_coord_t)(cy + 11) };
+        lv_draw_rect(ctx, &dot, &d);
+    } else {
+        plane_shape(ctx, cx, cy, pl.fx, pl.fy, pl.glider, pl.col);
+    }
+    lv_draw_label_dsc_t t;                                       /* above it: a name may sit to its right */
+    lv_draw_label_dsc_init(&t);
+    t.font = FONT_PANE;
+    t.color = lv_color_white();
+    t.align = LV_TEXT_ALIGN_CENTER;
+    lv_area_t ta = { (lv_coord_t)(cx - 60), (lv_coord_t)(cy - 52), (lv_coord_t)(cx + 60), (lv_coord_t)(cy - 20) };
+    lv_draw_label(ctx, &t, &ta, pl.live ? "Gary" : "Landed", NULL);
+}
+
+/* Put the overlay where the aeroplane is now (glided, if it may be). */
+static void plane_o_place(void)
+{
+    if (!plane_o) return;
+    if (!pl.on) { lv_obj_add_flag(plane_o, LV_OBJ_FLAG_HIDDEN); return; }
+    float x = pl.head.x, y = pl.head.y;
+    if (pl.glide) {
+        double dt = now_s() - pl.t0;
+        if (dt < 0) dt = 0;
+        if (dt > GLIDE_MAX_S) dt = GLIDE_MAX_S;
+        double nm = pl.kt * dt / 3600.0, a = pl.trk * M_PI / 180;
+        double dlat = nm * cos(a) / 60.0, dlon = nm * sin(a) / (60.0 * cos(pl.lat * M_PI / 180));
+        x += (float)(dlon * pl.ppd_lon);
+        y -= (float)(dlat * pl.ppd_lat);
+    }
+    pl.x = x;
+    pl.y = y;
+    lv_coord_t ox = (lv_coord_t)lroundf(x - OV_W / 2.0f), oy = (lv_coord_t)lroundf(y - OV_CY);
+    if (lv_obj_has_flag(plane_o, LV_OBJ_FLAG_HIDDEN)) lv_obj_clear_flag(plane_o, LV_OBJ_FLAG_HIDDEN);
+    if (lv_obj_get_x(plane_o) != ox || lv_obj_get_y(plane_o) != oy) lv_obj_set_pos(plane_o, ox, oy);
+    else lv_obj_invalidate(plane_o);                             /* the track to it may have grown */
+}
+
+static void plane_glide_cb(lv_timer_t *t)
+{
+    if (pl.on && pl.glide && win_now == WIN_GARY) plane_o_place();
 }
 
 /* --- Land and water, filled ---------------------------------------------------------------
@@ -376,10 +455,13 @@ static void map_draw(const gary_ac_t *a)
      * degrees tall (30 nm). Zoom closes in or opens out from there.     */
     bool track = a && a->flight.n;
     double mid_lat = BASE_LAT, mid_lon = BASE_LON, dlat = 0, dlon = 0;
+    /* Where he is: the newest position heard while flying (OGN can be every
+     * few seconds), else the flight's last point (a point is kept every 20 s). */
+    bool newer = track && a->live && a->seen && a->seen >= a->flight.start + a->flight.pts[a->flight.n - 1].dt_s;
     if (track) {
         const gt_point_t *last = &a->flight.pts[a->flight.n - 1];
-        mid_lat = last->lat / 1e5;
-        mid_lon = last->lon / 1e5;
+        mid_lat = newer ? a->seen_lat : last->lat / 1e5;
+        mid_lon = newer ? a->seen_lon : last->lon / 1e5;
         for (uint16_t k = 0; k < a->flight.n; k++) {          /* the furthest the track goes from him */
             dlat = fmax(dlat, fabs(a->flight.pts[k].lat / 1e5 - mid_lat));
             dlon = fmax(dlon, fabs(a->flight.pts[k].lon / 1e5 - mid_lon));
@@ -444,8 +526,7 @@ static void map_draw(const gary_ac_t *a)
     nu = 0;
     lv_point_t gp = { -1000, -1000 };
     if (track) {
-        const gt_point_t *last = &a->flight.pts[a->flight.n - 1];
-        to_px(&v, last->lat / 1e5, last->lon / 1e5, &gp);
+        to_px(&v, mid_lat, mid_lon, &gp);
         used[nu++] = (lv_area_t){ gp.x - 30, gp.y - 54, gp.x + 30, gp.y - 24 };   /* "Gary" above ... */
         used[nu++] = (lv_area_t){ gp.x - 26, gp.y - 26, gp.x + 26, gp.y + 26 };   /* ... and the aeroplane (wingspan 50) */
     }
@@ -500,14 +581,44 @@ static void map_draw(const gary_ac_t *a)
             if (n == RUN_MAX) { draw_run(n, &tr); run[0] = run[n - 1]; n = 1; }
             to_px(&v, a->flight.pts[k].lat / 1e5, a->flight.pts[k].lon / 1e5, &run[n++]);
         }
+        if (n == RUN_MAX) { draw_run(n, &tr); run[0] = run[n - 1]; n = 1; }
+        run[n++] = gp;                                           /* on to the newest position */
         draw_run(n, &tr);
-        plane_draw(a, &v, gp, a->live ? C_TRACK : lv_color_hex(0xb0bec5));
-        t.font = FONT_PANE;
-        t.color = lv_color_white();
-        t.align = LV_TEXT_ALIGN_CENTER;                          /* above the dot: a name may sit to its right */
-        lv_canvas_draw_text(map_canvas, gp.x - 60, gp.y - 52, 120, &t, a->live ? "Gary" : "Landed");
-        t.align = LV_TEXT_ALIGN_LEFT;
+        /* The aeroplane: drawn by the overlay (it glides). Its nose: the
+         * track reported with the position, else from the line itself. */
+        float dx = 0, dy = 0;
+        for (int k = (int)a->flight.n - 1; k >= 0; k--) {
+            lv_point_t q;
+            to_px(&v, a->flight.pts[k].lat / 1e5, a->flight.pts[k].lon / 1e5, &q);
+            dx = gp.x - q.x;
+            dy = gp.y - q.y;
+            if (dx * dx + dy * dy >= 64) break;
+        }
+        bool has_trk = a->live && a->seen && a->seen_trk != GARY_NO_TRK;
+        if (has_trk) {
+            dx = sinf(a->seen_trk * (float)M_PI / 180);
+            dy = -cosf(a->seen_trk * (float)M_PI / 180);
+        }
+        float len = sqrtf(dx * dx + dy * dy);
+        pl.on = true;
+        pl.live = a->live;
+        pl.dot = !has_trk && len < 8;
+        pl.fx = len > 0 ? dx / len : 0;
+        pl.fy = len > 0 ? dy / len : -1;
+        pl.glider = a->what && strcmp(a->what, "glider") == 0;
+        pl.col = a->live ? C_TRACK : lv_color_hex(0xb0bec5);
+        pl.head = gp;
+        pl.glide = has_trk && newer && a->seen_kt >= GT_FLYING_KT;
+        pl.t0 = a->seen;
+        pl.kt = a->seen_kt;
+        pl.trk = a->seen_trk;
+        pl.lat = (float)mid_lat;
+        pl.ppd_lat = v.ppd_lat;
+        pl.ppd_lon = v.ppd_lon;
+    } else {
+        pl.on = false;
     }
+    plane_o_place();
 
     /* A scale bar, bottom left: a round number of miles, 40 to 160 pixels long. */
     double px_per_mile = v.ppd_lat / 69.05;
@@ -574,6 +685,14 @@ void gary_build(lv_obj_t *win)
         map_canvas = lv_canvas_create(win);
         lv_canvas_set_buffer(map_canvas, map_buf, MAP_W, MAP_H, LV_IMG_CF_TRUE_COLOR);
         lv_obj_set_pos(map_canvas, 0, MAP_Y);
+        lv_obj_clear_flag(map_canvas, LV_OBJ_FLAG_SCROLLABLE);   /* the overlay may hang over its edge */
+        plane_o = lv_obj_create(map_canvas);                     /* the aeroplane, over the map */
+        lv_obj_remove_style_all(plane_o);
+        lv_obj_set_size(plane_o, OV_W, OV_H);
+        lv_obj_clear_flag(plane_o, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+        lv_obj_add_flag(plane_o, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_event_cb(plane_o, plane_o_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+        lv_timer_create(plane_glide_cb, 250, NULL);              /* four times a second */
         lv_obj_clear_flag(map_canvas, LV_OBJ_FLAG_CLICKABLE);
         zoom_in_b = big_button(win, LV_SYMBOL_PLUS, FONT_32, lv_color_hex(0x37474f), ZB_SIZE, ZB_SIZE, zoom_cb, (void *)1);
         lv_obj_set_pos(zoom_in_b, ZB_X, MAP_Y + 8);
