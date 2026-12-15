@@ -43,6 +43,11 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
 **Where's Gary? map**
 - **Gary always in the middle of the map**, far enough out for the whole
   flight round him. Before any flight: centred on Albany International.
+- **Raised buttons:** every big button (the two side buttons, the popup's
+  Yes / Not now, + and -, Wi-Fi setup) is lit from above (lighter top,
+  darker bottom), has a soft shadow and, where it has no white frame, a
+  darker lip along its bottom. Pressed, it sinks 4 px and darkens
+  (`button_paint` in ui_widgets.c).
 - **Fixed: the settings page restarted the board.** Opening it (and so
   every Pretend / Test / Save, which come back to it) crashed the web
   server: it asked which update had failed, which maps the OTA data, and

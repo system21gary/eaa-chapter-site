@@ -35,7 +35,7 @@ void win_show(win_t w)
         if (i == (int)w) { lv_obj_clear_flag(wins[i], LV_OBJ_FLAG_HIDDEN); continue; }
         lv_obj_add_flag(wins[i], LV_OBJ_FLAG_HIDDEN);
         nav_to[k] = (win_t)i;                        /* the other two, in order */
-        lv_obj_set_style_bg_color(navs[k], nav_color(i), 0);
+        button_paint(navs[k], nav_color(i));
         lv_label_set_text(lv_obj_get_child(navs[k], 0), NAV_TEXT[i]);
         k++;
     }
@@ -88,6 +88,7 @@ void build_ui(void)
         lv_obj_set_pos(navs[i], NAV_X, i * (SCREEN_H - NAV_H));
         lv_obj_set_style_border_color(navs[i], lv_color_white(), 0);
         lv_obj_set_style_border_width(navs[i], 3, 0);
+        lv_obj_set_style_border_side(navs[i], LV_BORDER_SIDE_FULL, 0);   /* a white frame, not the lip */
     }
 
     offline_build();                                 /* "No internet": over the windows, under the rest */

@@ -40,14 +40,45 @@ void set_text(lv_obj_t *l, const char *t)
 }
 
 /* A big, rounded, coloured button with its words in the middle. */
+/* A button that looks like it stands up off the screen: lit from above
+ * (lighter at the top, darker at the bottom), a darker lip along its
+ * bottom edge, and a soft shadow under it. Pressed, it sinks: it moves
+ * down 4 px, the lip and shadow shrink and the face darkens. Called
+ * again to change the colour (the nav buttons, ui.c).                */
+void button_paint(lv_obj_t *b, lv_color_t c)
+{
+    lv_obj_set_style_bg_color(b, lv_color_lighten(c, LV_OPA_30), 0);
+    lv_obj_set_style_bg_grad_color(b, lv_color_darken(c, LV_OPA_30), 0);
+    lv_obj_set_style_bg_grad_dir(b, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_shadow_color(b, lv_color_black(), 0);
+    lv_obj_set_style_shadow_opa(b, LV_OPA_70, 0);
+    lv_obj_set_style_shadow_width(b, 14, 0);
+    lv_obj_set_style_shadow_ofs_y(b, 6, 0);
+    lv_obj_set_style_outline_width(b, 0, 0);
+    /* the lip: a thick bottom edge in the darkest shade (the nav buttons'
+     * white frame replaces it: they set a border of their own)           */
+    if (lv_obj_get_style_border_width(b, LV_PART_MAIN) <= 6 &&
+        lv_color_to32(lv_obj_get_style_border_color(b, LV_PART_MAIN)) != lv_color_to32(lv_color_white())) {
+        lv_obj_set_style_border_side(b, LV_BORDER_SIDE_BOTTOM, 0);
+        lv_obj_set_style_border_width(b, 6, 0);
+        lv_obj_set_style_border_color(b, lv_color_darken(c, LV_OPA_60), 0);
+        lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
+    }
+    /* pressed: sunk in */
+    lv_obj_set_style_bg_color(b, lv_color_darken(c, LV_OPA_10), LV_STATE_PRESSED);
+    lv_obj_set_style_bg_grad_color(b, lv_color_darken(c, LV_OPA_40), LV_STATE_PRESSED);
+    lv_obj_set_style_translate_y(b, 4, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_ofs_y(b, 2, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_width(b, 6, LV_STATE_PRESSED);
+}
+
 lv_obj_t *big_button(lv_obj_t *parent, const char *t, const lv_font_t *font, lv_color_t color,
                      int w, int h, lv_event_cb_t cb, void *user)
 {
     lv_obj_t *b = lv_btn_create(parent);
     lv_obj_set_size(b, w, h);
     lv_obj_set_style_radius(b, 18, 0);
-    lv_obj_set_style_bg_color(b, color, 0);
-    lv_obj_set_style_shadow_width(b, 0, 0);
+    button_paint(b, color);
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
     lv_obj_t *l = text(b, t, font, lv_color_white());
     lv_obj_set_style_text_align(l, LV_TEXT_ALIGN_CENTER, 0);

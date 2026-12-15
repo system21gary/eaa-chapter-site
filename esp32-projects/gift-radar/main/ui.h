@@ -84,6 +84,7 @@ lv_obj_t *plain(lv_obj_t *parent, int x, int y, int w, int h);   /* no style, no
 lv_obj_t *text(lv_obj_t *parent, const char *t, const lv_font_t *font, lv_color_t color);
 lv_obj_t *text_at(lv_obj_t *parent, int x, int y, int w, const lv_font_t *font, lv_color_t color);
 void set_text(lv_obj_t *label, const char *t);  /* only if it changed: no needless redraws */
+void button_paint(lv_obj_t *b, lv_color_t c);    /* raised look, in colour c (again to recolour) */
 lv_obj_t *big_button(lv_obj_t *parent, const char *t, const lv_font_t *font, lv_color_t color,
                      int w, int h, lv_event_cb_t cb, void *user);
 
