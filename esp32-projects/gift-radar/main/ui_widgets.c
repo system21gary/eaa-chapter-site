@@ -1,5 +1,5 @@
 /*
- * Gift Radar · the look: plain boxes, text, and the big buttons.
+ * Mom's Radar · the look: plain boxes, text, and the big buttons.
  */
 #include <string.h>
 #include "ui.h"

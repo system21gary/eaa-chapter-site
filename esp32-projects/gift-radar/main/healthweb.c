@@ -1,5 +1,5 @@
 /*
- * Gift Radar · healthweb.c: see healthweb.h.
+ * Mom's Radar · healthweb.c: see healthweb.h.
  */
 #include "healthweb.h"
 

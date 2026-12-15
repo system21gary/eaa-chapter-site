@@ -1,5 +1,5 @@
 /*
- * Gift Radar · ui.h: what main.c and the parts of the screen (ui_*.c) share.
+ * Mom's Radar · ui.h: what main.c and the parts of the screen (ui_*.c) share.
  *
  * The screen: three windows on the left (640 x 480) and two big buttons
  * down the right (152 wide) naming the other two windows (ui.c):
@@ -121,8 +121,8 @@ void night_build(void);
 void night_wake(void);                          /* as a tap on the night clock: windows for 5 minutes */
 
 /* The settings page (webconfig.c): read, change, apply. */
-void config_get(gift_config_t *c);
-void config_set(const gift_config_t *c);
+void config_get(moms_config_t *c);
+void config_set(const moms_config_t *c);
 void config_apply(void);
 
 /* ---- ui_radar.c: the radar --------------------------------------------------------- */

@@ -1,5 +1,5 @@
 /*
- * Gift Radar · portal.h: Wi-Fi setup from a phone. From Plane Radar 1.0
+ * Mom's Radar · portal.h: Wi-Fi setup from a phone. From Plane Radar 1.0
  * (ticket 19); the network is called "Radar-Setup" here.
  *
  * With no Wi-Fi saved, the radar makes its own network, "Radar-Setup"

@@ -1,5 +1,5 @@
 /*
- * Gift Radar · internal_stack.c: see internal_stack.h.
+ * Mom's Radar · internal_stack.c: see internal_stack.h.
  */
 #include "internal_stack.h"
 

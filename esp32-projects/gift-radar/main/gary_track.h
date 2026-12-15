@@ -1,5 +1,5 @@
 /*
- * Gift Radar · gary_track.h: one aircraft's flights, from the positions we
+ * Mom's Radar · gary_track.h: one aircraft's flights, from the positions we
  * hear (adsb.fi or OGN). Pure C, no ESP-IDF: tested on a PC.
  *
  * A flight starts with the first position that is clearly flying (25 kt or

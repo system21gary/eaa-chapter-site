@@ -1,5 +1,5 @@
 /*
- * Gift Radar · tools/test_host.c: the pure-C parts, tested on a PC.
+ * Mom's Radar · tools/test_host.c: the pure-C parts, tested on a PC.
  *   sh tools/test_host.sh
  * forecast_parse.c with a real Open-Meteo answer (fixtures/), the words;
  * gary_track.c with made-up flights; ogn_parse.c with a line like

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Gift Radar · tools/make_map.py: the data for the "Where's Gary?" map.
+Mom's Radar · tools/make_map.py: the data for the "Where's Gary?" map.
 
 Reads Natural Earth GeoJSON files (public domain, naturalearthdata.com) and
 writes main/map_data.c, for North America only (where Gary flies, BOX):

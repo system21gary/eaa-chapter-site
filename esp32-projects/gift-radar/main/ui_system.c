@@ -1,5 +1,5 @@
 /*
- * Gift Radar · the board itself: updates on trial (rollback), crash
+ * Mom's Radar · the board itself: updates on trial (rollback), crash
  * reports, the Wi-Fi setup screen, "No internet" with its Wi-Fi help, and
  * the board's vitals for /health. From Plane Radar 1.0's ui_system.c,
  * without the Debug panel.
@@ -24,7 +24,7 @@
 #include "healthweb.h"
 #include "portal.h"
 
-static const char *TAG = "gift";
+static const char *TAG = "moms";
 
 /* --- Memory, in the log every 5 minutes (1.0 showed it in Settings) ------------- */
 void memory_task(void *arg)

@@ -1,5 +1,5 @@
 /*
- * Gift Radar · gary_track.c: see gary_track.h.
+ * Mom's Radar · gary_track.c: see gary_track.h.
  */
 #include "gary_track.h"
 

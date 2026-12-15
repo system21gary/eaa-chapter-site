@@ -1,6 +1,6 @@
-# Gift Radar release notes
+# Mom's Radar release notes
 
-## gift-1.0 (December 2026)
+## moms-1.0 (December 2026)
 
 The first version: a Christmas present, forked from Plane Radar 1.0
 (`../plane-radar/projects/radar`, branch `esp32projects` at cd09efe).
@@ -33,12 +33,21 @@ The first version: a Christmas present, forked from Plane Radar 1.0
 the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
 
 **Technical**
-- Project `gift_radar`, `PROJECT_VER gift-1.0`. OTA accepts only Gift Radar
+- Project `moms_radar`, `PROJECT_VER moms-1.0`. OTA accepts only Mom's Radar
   builds. Same partition table (two 4 MB slots).
 - Settings and flights in NVS namespace `gift`; the Wi-Fi stays in `radar`.
-- Builds with 0 warnings on ESP-IDF v5.5.2: `gift_radar.bin` 2.24 MB.
+- Builds with 0 warnings on ESP-IDF v5.5.2: `moms_radar.bin` 2.24 MB.
 
 ### Since the first draft (15 Dec): trimmed, and a better map for Gary
+
+- **Renamed Mom's Radar** (it was Gift Radar): the settings page, the
+  health page, the network name shown to phones and Macs, the project
+  (`moms_radar`, so the file is `build\moms_radar.bin`), the version
+  (`moms-1.0`) and the web user agent. Kept as they were: the folder
+  (`esp32-projects/gift-radar`), the branch, the hostname `mumsradar` and
+  the saved settings (NVS namespace `gift`), so nothing saved is lost. A
+  board running a `gift_radar` build refuses `moms_radar` over the air:
+  flash it by USB once.
 
 **Where's Gary? map**
 - **Gary always in the middle of the map**, far enough out for the whole

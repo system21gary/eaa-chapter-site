@@ -1,5 +1,5 @@
 /*
- * Gift Radar, version 1.0: the start. A simpler fork of Plane Radar 1.0
+ * Mom's Radar, version 1.0: the start. A simpler fork of Plane Radar 1.0
  * (../plane-radar/projects/radar), made as a Christmas present: three
  * windows, two big buttons, nothing else to press. app_main() loads the
  * settings, starts the screen and Wi-Fi, then the data tasks (adsb.c,
@@ -50,7 +50,7 @@
 #include "mdns.h"
 #include "waveshare_rgb_lcd_port.h"
 
-static const char *TAG = "gift";
+static const char *TAG = "moms";
 
 #if !LV_FONT_MONTSERRAT_48 || !LV_FONT_MONTSERRAT_40 || !LV_FONT_MONTSERRAT_32 || !LV_FONT_MONTSERRAT_28
 #error "A big font is off. Check sdkconfig.defaults has Montserrat 28, 32, 40 and 48, delete the sdkconfig file, then build again."
@@ -204,8 +204,8 @@ static void mdns_announce(void)
     if (mdns_init() != ESP_OK) { ESP_LOGW(TAG, "mDNS didn't start: use the IP address"); return; }
     started = true;
     mdns_hostname_set(RADAR_HOSTNAME);
-    mdns_instance_name_set("Gift Radar");
-    mdns_service_add("Gift Radar settings", "_http", "_tcp", 80, NULL, 0);
+    mdns_instance_name_set("Mom's Radar");
+    mdns_service_add("Mom's Radar settings", "_http", "_tcp", 80, NULL, 0);
     ESP_LOGI(TAG, "Settings page also at http://%s.local/", RADAR_HOSTNAME);
 }
 

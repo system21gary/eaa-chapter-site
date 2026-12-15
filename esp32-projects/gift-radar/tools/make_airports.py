@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Gift Radar - build the airport table from OurAirports (from Plane Radar 1.0,
+Mom's Radar - build the airport table from OurAirports (from Plane Radar 1.0,
 ticket 18). The gift needs Britain (EGBB, the radar) and North America
 (Gary's map), so only COUNTRIES are kept.
 

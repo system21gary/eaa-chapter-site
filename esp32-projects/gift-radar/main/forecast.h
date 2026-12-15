@@ -1,5 +1,5 @@
 /*
- * Gift Radar · forecast.h: Solihull's weather in plain words, from Open-Meteo.
+ * Mom's Radar · forecast.h: Solihull's weather in plain words, from Open-Meteo.
  *
  * A background task asks Open-Meteo (https://open-meteo.com) every 30
  * minutes for the weather now and the next few days, using the UK Met

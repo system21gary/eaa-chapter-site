@@ -1,5 +1,5 @@
 #!/bin/sh
-# Gift Radar: build and run the PC tests (needs gcc and ESP-IDF's cJSON).
+# Mom's Radar: build and run the PC tests (needs gcc and ESP-IDF's cJSON).
 #   sh tools/test_host.sh            (from the gift-radar folder)
 set -e
 cd "$(dirname "$0")/.."

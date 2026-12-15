@@ -1,5 +1,5 @@
 /*
- * Gift Radar · healthweb.h: /health, how the board is doing (from Plane
+ * Mom's Radar · healthweb.h: /health, how the board is doing (from Plane
  * Radar 1.0's mirror.c, without the mirror itself).
  *
  * The screen task publishes the board's vitals (vitals.c) every 10 s; this

@@ -1,5 +1,5 @@
 /*
- * Gift Radar · traffic.h (from Plane Radar 1.0, tickets 07-17): the
+ * Mom's Radar · traffic.h (from Plane Radar 1.0, tickets 07-17): the
  * aircraft table the radar draws, filled from adsb.fi.
  */
 #pragma once

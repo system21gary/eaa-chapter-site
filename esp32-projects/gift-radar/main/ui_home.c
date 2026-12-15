@@ -1,5 +1,5 @@
 /*
- * Gift Radar · the Weather window (Solihull), the one that shows first:
+ * Mom's Radar · the Weather window (Solihull), the one that shows first:
  *
  *   +-------------+----------------------------+
  *   |  analogue   | Tuesday                    |

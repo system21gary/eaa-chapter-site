@@ -1,5 +1,5 @@
 /*
- * Gift Radar · ogn_parse.h: read one OGN APRS line (from Plane Radar 1.0,
+ * Mom's Radar · ogn_parse.h: read one OGN APRS line (from Plane Radar 1.0,
  * ticket 17; gary.c uses it for N177RF's trackers). Pure C: tested on a desktop against ogn.mjs (ticket
  * 16) on every line of fixtures/ogn-sample.txt before it ran on the board.
  *

@@ -1,5 +1,5 @@
 /*
- * Gift Radar · webconfig.c: from Plane Radar 1.0 (tickets 19, 20, 21).
+ * Mom's Radar · webconfig.c: from Plane Radar 1.0 (tickets 19, 20, 21).
  */
 #include "webconfig.h"
 
@@ -92,7 +92,7 @@ static void bad_version(void *arg)
 static esp_err_t page_get(httpd_req_t *req)
 {
     if (!from_lan(req)) return refuse(req);
-    gift_config_t c;
+    moms_config_t c;
     W.get(&c);
     char msg[96] = "";
     size_t ql = httpd_req_get_url_query_len(req);
@@ -107,11 +107,11 @@ static esp_err_t page_get(httpd_req_t *req)
     }
     char esc[100];
     httpd_resp_set_type(req, "text/html");
-    OUT("<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>Gift Radar</title><style>");
+    OUT("<!doctype html><html><head><meta name=viewport content='width=device-width,initial-scale=1'><title>Mom's Radar</title><style>");
     OUT("body{font-family:system-ui,sans-serif;background:#0b1220;color:#eee;margin:0;padding:1rem;max-width:34rem}h1{font-size:1.4rem}h2{font-size:1.1rem;margin-top:1.6rem;color:#40e08a}");
     OUT("label{display:block;margin:.8rem 0 .25rem;font-weight:700}label.c{font-weight:400}select,input{font-size:1.05rem;padding:.5rem;border-radius:.5rem;border:1px solid #456;background:#152238;color:#fff;box-sizing:border-box}");
     OUT("select,input:not([type=checkbox]){width:100%%}button{margin-top:1.4rem;width:100%%;font-size:1.15rem;padding:.8rem;border:0;border-radius:.6rem;background:#40e08a;color:#04140b;font-weight:800}");
-    OUT(".m{background:#14361f;padding:.6rem;border-radius:.5rem}.n{opacity:.7;font-size:.9rem}</style></head><body><h1>&#9992; Gift Radar</h1>");
+    OUT(".m{background:#14361f;padding:.6rem;border-radius:.5rem}.n{opacity:.7;font-size:.9rem}</style></head><body><h1>&#9992; Mom's Radar</h1>");
     if (msg[0]) OUT("<p class=m>%s</p>", msg);
     OUT("<p><a href=/health style='color:#9ad'>How the board is doing</a> <span class=n>(memory, Wi-Fi, data sources, last 48 hours)</span></p>");
     OUT("<form method=post action=/save><h2>Screen</h2>");
@@ -166,7 +166,7 @@ static esp_err_t page_get(httpd_req_t *req)
     if (!esp_ota_get_next_update_partition(NULL)) {
         OUT("<p class=n>No update slot: flash by USB once.</p>");
     } else {
-        OUT("<label>Firmware file (build\\gift_radar.bin)</label><input type=file id=fw accept=.bin>");
+        OUT("<label>Firmware file (build\\moms_radar.bin)</label><input type=file id=fw accept=.bin>");
         OUT("<button type=button onclick=up()>Install update</button><p id=us class=n></p>");
         OUT("<script>function up(){var f=document.getElementById('fw').files[0],s=document.getElementById('us');"
             "if(!f){s.textContent='Choose the .bin file first.';return}var x=new XMLHttpRequest();x.open('POST','/update');"
@@ -214,7 +214,7 @@ static esp_err_t save_post(httpd_req_t *req)
     if (!from_lan(req)) return refuse(req);
     char body[400], v[8];
     if (read_body(req, body, sizeof(body)) < 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Too long");
-    gift_config_t c;
+    moms_config_t c;
     W.get(&c);                                                 /* start from what's there */
     unsigned r = num(body, "range", 0, 255, c.range_nm);
     for (size_t i = 0; i < W.nranges; i++) if (W.ranges[i] == r) c.range_nm = (uint8_t)r;   /* only real ranges */
@@ -247,7 +247,7 @@ static esp_err_t test_post(httpd_req_t *req)
 }
 
 /* Plane Radar 1.0's mirror (/mirror, polling /data.json every second) isn't
- * in Gift Radar. A browser tab left open on it from before the board was
+ * in Mom's Radar. A browser tab left open on it from before the board was
  * flashed would fill the log with 404 warnings: answer it quietly instead,
  * say so once in the log, and send a reloaded /mirror to the settings page. */
 static esp_err_t old_mirror_get(httpd_req_t *req)
@@ -264,7 +264,7 @@ static esp_err_t old_mirror_get(httpd_req_t *req)
     }
     httpd_resp_set_status(req, "410 Gone");
     httpd_resp_set_type(req, "text/plain");
-    return httpd_resp_sendstr(req, "This is Gift Radar: there is no mirror. Close this page.");
+    return httpd_resp_sendstr(req, "This is Mom's Radar: there is no mirror. Close this page.");
 }
 
 static void restart_cb(void *arg) { esp_restart(); }
@@ -291,7 +291,7 @@ static esp_err_t wifi_post(httpd_req_t *req)
  * The browser sends the .bin file as the request body. We write it into the
  * slot we're NOT running from, piece by piece (4 KB at a time: the whole file
  * never needs to fit in memory). esp_ota_end() checks it's a complete,
- * uncorrupted ESP32 image; we also check it's a Gift Radar build. Only
+ * uncorrupted ESP32 image; we also check it's a Mom's Radar build. Only
  * then is it made the one to boot next. If it then fails to start, the
  * bootloader goes back to this one by itself (see main.c: the trial).  */
 static esp_err_t update_fail(httpd_req_t *req, esp_ota_handle_t ota, const char *why)
@@ -315,7 +315,7 @@ static esp_err_t update_post(httpd_req_t *req)
     const esp_partition_t *next = esp_ota_get_next_update_partition(NULL);
     if (!next) return update_fail(req, 0, "No update slot: flash by USB once.");
     if (req->content_len < 64 * 1024 || req->content_len > next->size)
-        return update_fail(req, 0, "Not installed: that file is the wrong size for this firmware (build\\gift_radar.bin).");
+        return update_fail(req, 0, "Not installed: that file is the wrong size for this firmware (build\\moms_radar.bin).");
     char *buf = heap_caps_malloc(4096, MALLOC_CAP_SPIRAM);
     if (!buf) return update_fail(req, 0, "Not installed: out of memory.");
     ESP_LOGI(TAG, "Update: %u bytes into %s", (unsigned)req->content_len, next->label);
@@ -348,7 +348,7 @@ static esp_err_t update_post(httpd_req_t *req)
     esp_app_desc_t d;
     if (esp_ota_get_partition_description(next, &d) != ESP_OK ||
         strcmp(d.project_name, esp_app_get_description()->project_name) != 0)
-        return update_fail(req, 0, "Not installed: that's firmware for something else, not the Gift Radar.");
+        return update_fail(req, 0, "Not installed: that's firmware for something else, not Mom's Radar.");
     st.err = ESP_ERR_NO_MEM;
     on_internal_stack(ota_boot_step, &st);
     if (st.err != ESP_OK) return update_fail(req, 0, "Not installed: couldn't select it.");

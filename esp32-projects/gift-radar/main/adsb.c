@@ -1,5 +1,5 @@
 /*
- * Gift Radar · adsb.c: from Plane Radar 1.0 (tickets 12, 17, 18, 20, 24).
+ * Mom's Radar · adsb.c: from Plane Radar 1.0 (tickets 12, 17, 18, 20, 24).
  * The gift keeps the radar's fetch and the runway in use; it drops
  * Movements, routes and OGN gliders, and adds Gary's two aircraft: asked
  * for by their ICAO address every 30 s, a second after a radar fetch, so
@@ -28,7 +28,7 @@
 static const char *TAG = "adsb";
 
 #define ADSB_API       "https://opendata.adsb.fi/api/v3"
-#define USER_AGENT     "esp32-gift-radar/1.0"
+#define USER_AGENT     "esp32-moms-radar/1.0"
 #define ADSB_V2        "https://opendata.adsb.fi/api/v2"
 #define GARY_EVERY_US  (30 * 1000000LL)       /* Gary's two aircraft: every 30 s ... */
 #define GARY_FAST_US   (10 * 1000000LL)       /* ... every 10 s while one is flying (or a test) */

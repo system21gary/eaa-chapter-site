@@ -1,5 +1,5 @@
 /*
- * Gift Radar · the Where's Gary? window, and the "Gary is flying" question.
+ * Mom's Radar · the Where's Gary? window, and the "Gary is flying" question.
  *
  *   Gary is flying!                                 (or: Gary's last flight)
  *   In the Pipistrel N40CQ over New York, near Saratoga County Airport.

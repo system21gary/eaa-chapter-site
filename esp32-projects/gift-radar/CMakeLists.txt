@@ -14,9 +14,9 @@ endif()
 
 # The version, shown on the settings page and /health. Raise it for every
 # update you install over Wi-Fi, so you can tell them apart.
-set(PROJECT_VER "gift-1.0")  # see RELEASE-NOTES.md
+set(PROJECT_VER "moms-1.0")  # see RELEASE-NOTES.md
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 add_compile_options("-Wno-attributes")
-# The name: the update page only accepts a gift_radar build (not a Plane Radar one).
-project(gift_radar)
+# The name: the update page only accepts a moms_radar build (not a Plane Radar one).
+project(moms_radar)

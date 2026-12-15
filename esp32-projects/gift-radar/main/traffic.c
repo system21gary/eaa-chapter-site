@@ -1,5 +1,5 @@
 /*
- * Gift Radar · traffic.c (from Plane Radar 1.0, tickets 07-17): the
+ * Mom's Radar · traffic.c (from Plane Radar 1.0, tickets 07-17): the
  * aircraft table's helpers. Distance and bearing come from latitude and
  * longitude (geo.c).
  */

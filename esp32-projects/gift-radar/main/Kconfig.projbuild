@@ -115,7 +115,7 @@ menu "Example Configuration"
                 Height of LVGL buffer. The width of the buffer is the same as that of the LCD.
     endmenu
 endmenu
-menu "Gift Radar"
+menu "Mom's Radar"
 
     config RADAR_WIFI_SSID
         string "Wi-Fi network name (SSID)"

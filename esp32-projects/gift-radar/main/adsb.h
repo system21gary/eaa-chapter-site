@@ -1,5 +1,5 @@
 /*
- * Gift Radar · adsb.h: live traffic from adsb.fi in the background.
+ * Mom's Radar · adsb.h: live traffic from adsb.fi in the background.
  * From Plane Radar 1.0 (tickets 12, 17, 24), made smaller for the gift.
  *
  * A worker task fetches https://opendata.adsb.fi/api/v3/lat/../lon/../dist/{nm}

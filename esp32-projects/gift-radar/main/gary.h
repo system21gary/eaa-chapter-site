@@ -1,5 +1,5 @@
 /*
- * Gift Radar · gary.h: where is Gary? Two aircraft, two sources.
+ * Mom's Radar · gary.h: where is Gary? Two aircraft, two sources.
  *
  *  - N40CQ, a Pipistrel Sinus motor-glider (ICAO a4aa89): ADS-B, from adsb.fi.
  *  - N177RF, a Standard Cirrus glider (ICAO a134ab): its OGN trackers, from

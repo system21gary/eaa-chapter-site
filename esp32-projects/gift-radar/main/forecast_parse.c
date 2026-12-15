@@ -1,5 +1,5 @@
 /*
- * Gift Radar · forecast_parse.c: Open-Meteo's answer -> forecast_t, and the
+ * Mom's Radar · forecast_parse.c: Open-Meteo's answer -> forecast_t, and the
  * plain words. Pure C plus cJSON, so it is tested on a PC
  * (tools/test_host.sh) with a real answer kept in tools/fixtures.
  */

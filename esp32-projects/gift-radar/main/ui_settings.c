@@ -1,5 +1,5 @@
 /*
- * Gift Radar · settings: what's saved in NVS, brightness (the backlight is
+ * Mom's Radar · settings: what's saved in NVS, brightness (the backlight is
  * on/off, so a dark sheet dims it), the clock (always UK time), the night
  * clock, and the values the settings page (webconfig.c) reads and writes.
  * From Plane Radar 1.0's ui_settings.c, made smaller.
@@ -15,7 +15,7 @@
 #include "nvs_flash.h"
 #include "ui.h"
 
-static const char *TAG = "gift";
+static const char *TAG = "moms";
 
 /* --- Brightness, done in software (1.0, ticket 03) ---------------------------------
  * The backlight can't dim, so a see-through black sheet lies over the whole
@@ -230,10 +230,10 @@ void clock_timer_cb(lv_timer_t *t)
  * webconfig.c runs in the web server's task, so it must not touch the screen.
  * It reads the settings and hands back new ones; we keep a copy and post
  * MSG_CONFIG, and the LVGL task applies them.                              */
-static gift_config_t cfg_pending;
+static moms_config_t cfg_pending;
 static portMUX_TYPE cfg_lock = portMUX_INITIALIZER_UNLOCKED;
 
-void config_get(gift_config_t *c)
+void config_get(moms_config_t *c)
 {
     memset(c, 0, sizeof(*c));
     c->range_nm = RANGES_NM[range_idx < RANGE_COUNT ? range_idx : 1];
@@ -244,7 +244,7 @@ void config_get(gift_config_t *c)
     strlcpy(c->wifi, wifi_ssid, sizeof(c->wifi));
 }
 
-void config_set(const gift_config_t *c)
+void config_set(const moms_config_t *c)
 {
     portENTER_CRITICAL(&cfg_lock);
     cfg_pending = *c;
@@ -255,7 +255,7 @@ void config_set(const gift_config_t *c)
 
 void config_apply(void)
 {
-    gift_config_t c;
+    moms_config_t c;
     portENTER_CRITICAL(&cfg_lock);
     c = cfg_pending;
     portEXIT_CRITICAL(&cfg_lock);

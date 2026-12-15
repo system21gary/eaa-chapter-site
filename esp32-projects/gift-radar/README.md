@@ -1,6 +1,6 @@
-# Gift Radar, version gift-1.0
+# Mom's Radar, version moms-1.0
 
-Mum's Christmas radar: a simplified fork of the ESP32 Plane Radar 1.0
+Mom's Christmas radar (first called Gift Radar): a simplified fork of the ESP32 Plane Radar 1.0
 (`../plane-radar/projects/radar`). It is built for someone who presses
 buttons and then gets lost, so nothing on the screen can lead her anywhere
 she can't get back from with one tap.
@@ -149,11 +149,13 @@ Open **this folder** (`esp32-projects/gift-radar`) in VS Code with ESP-IDF
 first build downloads LVGL and Waveshare's display components.
 
 - **The first time, flash by USB** (`Ctrl+E` then `D`). It's a new project
-  (`gift_radar`), so a Plane Radar board won't accept it over the air.
+  (`moms_radar`), so a Plane Radar board won't accept it over the air.
+  Nor will a board still running a Gift Radar build (`gift_radar`, the
+  old name): flash that one by USB once too.
 - The Wi-Fi saved by a Plane Radar is kept (same storage), so a board that
   has been a Plane Radar joins straight away.
 - **Later updates:** raise `PROJECT_VER` in `CMakeLists.txt`, build, then on
-  the settings page under **Update** choose `build\gift_radar.bin`. A new
+  the settings page under **Update** choose `build\moms_radar.bin`. A new
   version runs on trial: if it hasn't reached Wi-Fi and run a healthy minute
   within 3 minutes, the board goes back to the version before by itself.
 

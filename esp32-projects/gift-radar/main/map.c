@@ -1,5 +1,5 @@
 /*
- * Gift Radar · map.c: which state or province a position is in, from the
+ * Mom's Radar · map.c: which state or province a position is in, from the
  * outlines in map_data.c. Pure C: tested on a desktop (tools/test_host.c).
  */
 #include "map_data.h"

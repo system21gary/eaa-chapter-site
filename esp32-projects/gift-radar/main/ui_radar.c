@@ -1,5 +1,5 @@
 /*
- * Gift Radar · the radar, from Plane Radar 1.0: range rings, the sweep, the
+ * Mom's Radar · the radar, from Plane Radar 1.0: range rings, the sweep, the
  * airport's runways and the one in use, aircraft with dead reckoning,
  * trails, decluttering. For the gift: always Birmingham, a fixed range,
  * airline names on the labels ("Ryanair", not "RYR4TK"), and nothing on it

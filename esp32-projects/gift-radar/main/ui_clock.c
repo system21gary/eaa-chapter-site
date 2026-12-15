@@ -1,5 +1,5 @@
 /*
- * Gift Radar · ui_clock.c: an analogue clock, drawn by hand.
+ * Mom's Radar · ui_clock.c: an analogue clock, drawn by hand.
  *
  * A plain object that paints itself (a draw event, like 1.0's sweep): the
  * face, the minute marks, 1 to 12 in big figures, and the hands. It is only

@@ -1,5 +1,5 @@
 /*
- * Gift Radar · forecast.c: the task that asks Open-Meteo (see forecast.h).
+ * Mom's Radar · forecast.c: the task that asks Open-Meteo (see forecast.h).
  */
 #include "forecast.h"
 #include "health.h"
@@ -24,7 +24,7 @@ static const char *TAG = "forecast";
             "&current=temperature_2m,apparent_temperature,weather_code,wind_speed_10m,wind_gusts_10m,is_day" \
             "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,wind_speed_10m_max" \
             "&timezone=Europe%2FLondon&forecast_days=4&wind_speed_unit=mph&models=ukmo_seamless"
-#define USER_AGENT  "esp32-gift-radar/1.0"
+#define USER_AGENT  "esp32-moms-radar/1.0"
 #define EVERY_S     1800                 /* every 30 minutes: about 50 calls a day */
 #define RETRY_S     60                   /* after a failure: 1, 2, 4, 8, 15 min    */
 #define RETRY_MAX_S 900

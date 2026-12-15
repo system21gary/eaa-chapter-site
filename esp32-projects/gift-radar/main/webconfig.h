@@ -1,5 +1,5 @@
 /*
- * Gift Radar · webconfig.h: the settings page, on the home network.
+ * Mom's Radar · webconfig.h: the settings page, on the home network.
  * From Plane Radar 1.0 (tickets 19, 20, 21), with only what the gift has.
  *
  * Once the radar is on the Wi-Fi, open http://mumsradar.local/ (or its IP
@@ -22,11 +22,11 @@ typedef struct {
     bool    h12;              /* 12-hour clock                                   */
     bool    sweep;            /* sweep on                                        */
     char    wifi[33];         /* the Wi-Fi in use (shown only)                   */
-} gift_config_t;
+} moms_config_t;
 
 typedef struct {
-    void (*get)(gift_config_t *out);           /* read the current settings */
-    void (*set)(const gift_config_t *in);      /* apply (main posts it to the LVGL task) */
+    void (*get)(moms_config_t *out);           /* read the current settings */
+    void (*set)(const moms_config_t *in);      /* apply (main posts it to the LVGL task) */
     const uint8_t *ranges;          size_t nranges;
     void (*demo)(void);                        /* a pretend flight, to try the Gary window */
     bool (*test)(const char *hex);             /* another aircraft as Gary for an hour ("" stops) */

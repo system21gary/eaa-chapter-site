@@ -1,5 +1,5 @@
 /*
- * Gift Radar · portal.c: from Plane Radar 1.0 (ticket 19). The Wi-Fi is
+ * Mom's Radar · portal.c: from Plane Radar 1.0 (ticket 19). The Wi-Fi is
  * kept in the same place ("radar"), so a board that ran 1.0 keeps it.
  * Captive-portal idea from ESP-IDF's example (public domain); the DNS reply
  * and form reading are our own, in web_util.c, tested on a desktop.

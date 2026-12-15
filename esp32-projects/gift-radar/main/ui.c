@@ -1,5 +1,5 @@
 /*
- * Gift Radar · the screen: three windows and two big buttons that go to
+ * Mom's Radar · the screen: three windows and two big buttons that go to
  * the other two. build_ui() lays everything out once, at the start.
  *
  * No button for the window she's already on: the two buttons always name
@@ -15,7 +15,7 @@
 #include "esp_log.h"
 #include "ui.h"
 
-static const char *TAG = "gift";
+static const char *TAG = "moms";
 
 win_t win_now = WIN_WEATHER;
 lv_obj_t *radar_win;

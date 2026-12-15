@@ -1,5 +1,5 @@
 /*
- * Gift Radar · the Planes window: the radar (ui_radar.c) on the left, and a
+ * Mom's Radar · the Planes window: the radar (ui_radar.c) on the left, and a
  * narrow side that says in words what it shows. Also here: each adsb.fi
  * batch coming in (with the runway in use, worked out from the traffic),
  * and the airline names on the labels. From 1.0's ui_status.c, without

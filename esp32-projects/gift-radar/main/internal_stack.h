@@ -1,5 +1,5 @@
 /*
- * Gift Radar · internal_stack.h: run a function on a stack in internal RAM.
+ * Mom's Radar · internal_stack.h: run a function on a stack in internal RAM.
  *
  * Most of our tasks (the web server, LVGL, gary, forecast) keep their
  * stacks in PSRAM to save internal RAM. That is fine for ordinary flash

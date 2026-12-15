@@ -1,5 +1,5 @@
 /*
- * Gift Radar · gary.c: see gary.h. The OGN part follows 1.0's ogn.c
+ * Mom's Radar · gary.c: see gary.h. The OGN part follows 1.0's ogn.c
  * (ticket 17): one TCP connection, read-only login, a "#" keep-alive every
  * 4 minutes, a fresh connection after a silent minute (the server itself
  * sends a comment line every 20 s or so, even when we hear no aircraft).
@@ -238,7 +238,7 @@ static bool ddb_check(void)
     b.data[0] = '\0';
     esp_http_client_config_t cfg = { .url = DDB_URL, .event_handler = on_http_event, .user_data = &b,
                                      .crt_bundle_attach = esp_crt_bundle_attach, .timeout_ms = 15000,
-                                     .user_agent = "esp32-gift-radar/1.0" };
+                                     .user_agent = "esp32-moms-radar/1.0" };
     esp_http_client_handle_t c = esp_http_client_init(&cfg);
     esp_err_t err = c ? esp_http_client_perform(c) : ESP_ERR_NO_MEM;
     int status = (err == ESP_OK && c) ? esp_http_client_get_status_code(c) : 0;
@@ -370,7 +370,7 @@ static void gary_task(void *arg)
         struct timeval tv = { .tv_sec = 5 };
         setsockopt(s, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
         char login[700];                                   /* 8 trackers x 6 prefixes: about 520 */
-        int n = snprintf(login, sizeof(login), "user GIFT%04u pass -1 vers esp32-gift-radar 1.0 filter b",
+        int n = snprintf(login, sizeof(login), "user MOMS%04u pass -1 vers esp32-moms-radar 1.0 filter b",
                          (unsigned)(esp_random() % 10000));
         static const char *const PREFIX[] = { "OGN", "FLR", "ICA", "SKY", "FNT", "PAW" };   /* however it's relayed */
         for (size_t i = 0; i < ogn_n; i++)
@@ -407,7 +407,7 @@ static void gary_task(void *arg)
             }
             if (now - last_rx > SILENT_US) { ESP_LOGW(TAG, "OGN: nothing for a minute, reconnecting"); break; }
             if (now - last_ka > KEEPALIVE_US) {
-                send(s, "# esp32-gift-radar keepalive\r\n", 30, 0);
+                send(s, "# esp32-moms-radar keepalive\r\n", 30, 0);
                 last_ka = now;
             }
             if (now - last_house > 5000000) { housekeeping(); last_house = now; }
