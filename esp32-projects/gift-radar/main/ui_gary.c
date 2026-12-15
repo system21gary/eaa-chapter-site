@@ -140,7 +140,7 @@ static void draw_outline(const view_t *v, const map_line_t *l, const lv_draw_lin
     for (uint16_t k = 0; k < l->n; k++) {
         const map_pt_t *q = &MAP_PTS[l->first + k];
         lv_point_t p;
-        bool near = to_px(v, q->lat / 100.0, q->lon / 100.0, &p);
+        bool near = to_px(v, q->lat / 1e4, q->lon / 1e4, &p);
         if (!near) {                                         /* end the run here (with this point) */
             if (n) { run[n++] = p; draw_run(n, d); n = 0; }
             run[0] = p;                                      /* it may start the next one */
@@ -285,31 +285,64 @@ static void plane_draw(const gary_ac_t *a, const view_t *v, lv_point_t p, lv_col
 #define C_SEA   0x0b1d33                  /* sea and lakes: deep blue   */
 #define C_LAND  0x26352c                  /* land: dark sage            */
 #define C_EDGE  0x557a8c                  /* where land meets water     */
-#define RING_MAX 1024                     /* the longest outline is 840 points */
-static float *ring_x, *ring_y;            /* PSRAM scratch: one outline on screen */
-static int16_t *cross_x;                  /*   ... and one row's crossings        */
+#define RING_MAX 4096                     /* the longest outline is 2,501 points */
+typedef struct { float x, dx; int16_t last, next; } edge_t;   /* one edge, while filling */
+static edge_t *edges;                     /* PSRAM scratch: one outline's edges     */
+static int16_t *row_first;                /*   ... the edges starting on each row   */
+static int16_t *cross_x;                  /*   ... and one row's crossings          */
 
+/* An "active edge" fill: each edge is put on the row where it starts,
+ * carries its x down the rows (x += dx), and leaves after its last row.
+ * The work goes with the crossings, not points x rows.               */
 static void fill_ring(const view_t *v, const map_line_t *l, lv_color_t c)
 {
-    if (!ring_x || l->n < 3 || l->n > RING_MAX) return;
-    float ymin = 1e9f, ymax = -1e9f;
+    if (!edges || l->n < 3 || l->n > RING_MAX) return;
+    for (int y = 0; y < MAP_H; y++) row_first[y] = -1;
+    float px = 0, py = 0;
+    {
+        const map_pt_t *q = &MAP_PTS[l->first + l->n - 1];          /* start from the last: closed */
+        px = (float)((q->lon / 1e4 - v->lon0) * v->ppd_lon);
+        py = (float)((v->lat0 - q->lat / 1e4) * v->ppd_lat);
+    }
+    int ne = 0;
     for (uint16_t i = 0; i < l->n; i++) {
         const map_pt_t *q = &MAP_PTS[l->first + i];
-        ring_x[i] = (float)((q->lon / 100.0 - v->lon0) * v->ppd_lon);
-        ring_y[i] = (float)((v->lat0 - q->lat / 100.0) * v->ppd_lat);
-        if (ring_y[i] < ymin) ymin = ring_y[i];
-        if (ring_y[i] > ymax) ymax = ring_y[i];
+        float x = (float)((q->lon / 1e4 - v->lon0) * v->ppd_lon), y = (float)((v->lat0 - q->lat / 1e4) * v->ppd_lat);
+        float x0 = px, y0 = py, x1 = x, y1 = y;
+        px = x;
+        py = y;
+        if (y0 == y1) continue;                                     /* flat: crosses no row centre */
+        if (y0 > y1) { float t = x0; x0 = x1; x1 = t; t = y0; y0 = y1; y1 = t; }
+        int first = (int)ceilf(y0 - 0.5f), last = (int)ceilf(y1 - 0.5f) - 1;   /* rows whose centre it spans */
+        if (last < 0 || first > MAP_H - 1 || first > last) continue;
+        if (first < 0) first = 0;
+        if (last > MAP_H - 1) last = MAP_H - 1;
+        edge_t *e = &edges[ne];
+        e->dx = (x1 - x0) / (y1 - y0);
+        e->x = x0 + (first + 0.5f - y0) * e->dx;
+        e->last = (int16_t)last;
+        e->next = row_first[first];
+        row_first[first] = (int16_t)ne++;
     }
-    int y0 = ymin < 0 ? 0 : (int)ceilf(ymin - 0.5f), y1 = ymax > MAP_H - 1 ? MAP_H - 1 : (int)floorf(ymax - 0.5f);
-    for (int y = y0; y <= y1; y++) {
-        float sy = y + 0.5f;
-        int m = 0;
-        for (uint16_t i = 0, j = l->n - 1; i < l->n; j = i++) {
-            if ((ring_y[i] > sy) == (ring_y[j] > sy)) continue;
-            float x = ring_x[i] + (sy - ring_y[i]) * (ring_x[j] - ring_x[i]) / (ring_y[j] - ring_y[i]);
-            cross_x[m++] = (int16_t)(x < -1 ? -1 : x > MAP_W + 1 ? MAP_W + 1 : lroundf(x));
+    int16_t active = -1;
+    for (int y = 0; y < MAP_H; y++) {
+        for (int16_t k = row_first[y]; k >= 0;) {                  /* new edges join */
+            int16_t nx = edges[k].next;
+            edges[k].next = active;
+            active = k;
+            k = nx;
         }
-        for (int a = 1; a < m; a++) {                            /* a handful: insertion sort */
+        int m = 0;
+        int16_t *link = &active;
+        while (*link >= 0) {                                        /* this row's crossings; drop finished edges */
+            edge_t *e = &edges[*link];
+            float x = e->x;
+            cross_x[m++] = (int16_t)(x < -1 ? -1 : x > MAP_W + 1 ? MAP_W + 1 : lroundf(x));
+            e->x += e->dx;
+            if (e->last <= y) *link = e->next;
+            else link = &e->next;
+        }
+        for (int a = 1; a < m; a++) {                               /* a handful: insertion sort */
             int16_t t = cross_x[a];
             int b = a - 1;
             while (b >= 0 && cross_x[b] > t) { cross_x[b + 1] = cross_x[b]; b--; }
@@ -533,10 +566,10 @@ void gary_build(lv_obj_t *win)
     title_l = text_at(win, 0, 0, WIN_W, FONT_32, lv_color_hex(0xffb74d));
     line_l  = text_at(win, 0, 44, WIN_W, FONT_BIG, C_TEXT);
     map_buf = heap_caps_malloc(LV_CANVAS_BUF_SIZE_TRUE_COLOR(MAP_W, MAP_H), MALLOC_CAP_SPIRAM);
-    ring_x = heap_caps_malloc(RING_MAX * sizeof(float), MALLOC_CAP_SPIRAM);
-    ring_y = heap_caps_malloc(RING_MAX * sizeof(float), MALLOC_CAP_SPIRAM);
+    edges = heap_caps_malloc(RING_MAX * sizeof(edge_t), MALLOC_CAP_SPIRAM);
+    row_first = heap_caps_malloc(MAP_H * sizeof(int16_t), MALLOC_CAP_SPIRAM);
     cross_x = heap_caps_malloc(RING_MAX * sizeof(int16_t), MALLOC_CAP_SPIRAM);
-    if (!ring_x || !ring_y || !cross_x) ring_x = NULL;          /* no fill: lines only */
+    if (!edges || !row_first || !cross_x) edges = NULL;          /* no fill: lines only */
     if (map_buf) {
         map_canvas = lv_canvas_create(win);
         lv_canvas_set_buffer(map_canvas, map_buf, MAP_W, MAP_H, LV_IMG_CF_TRUE_COLOR);

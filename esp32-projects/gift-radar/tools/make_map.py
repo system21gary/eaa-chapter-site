@@ -4,16 +4,18 @@ Gift Radar · tools/make_map.py: the data for the "Where's Gary?" map.
 
 Reads Natural Earth GeoJSON files (public domain, naturalearthdata.com) and
 writes main/map_data.c, for North America only (where Gary flies, BOX):
-  - coastlines, lakes, rivers and country borders at 1:50m, as lines;
-  - US states and Canadian provinces at 1:50m, as outlines (drawn as the
-    state lines, and used to say which state Gary is over), with their
-    two-letter codes and label points;
+  - coastlines, lakes, rivers and country borders at 1:10m, as lines;
+  - US states and Canadian provinces at 1:10m, as outlines (filled as the
+    land, drawn as the state lines, and used to say which state Gary is
+    over), with their two-letter codes and label points;
   - towns and cities of 20,000 people or more (1:10m populated places).
-Each line is thinned (Douglas-Peucker) and stored as hundredths of a
-degree in int16 pairs, with its bounding box so the board can skip what is
-off the map.
+Each line is thinned (Douglas-Peucker): finely (FINE, about 200 m) inside
+DETAIL, the lower 48 (where Gary flies, and any US state seen close up), and
+coarsely (COARSE, about 2 km) elsewhere. Points are stored as
+ten-thousandths of a degree (about 11 m) in int32 pairs; each line keeps
+its bounding box (hundredths) so the board can skip what is off the map.
 
-Download the seven files from
+Download the six files from
   https://github.com/nvkelso/natural-earth-vector/tree/master/geojson
 into one folder, then:
   python3 tools/make_map.py <that folder> > main/map_data.c
@@ -25,13 +27,17 @@ import sys
 import unicodedata
 
 COAST, LAKE, BORDER, STATE, RIVER = 0, 1, 2, 3, 5     # 4 was the world inset (gone)
-SOURCES = [   # file, kind, thinning tolerance (degrees)
-    ("ne_50m_coastline.geojson", COAST, 0.02),
-    ("ne_50m_lakes.geojson", LAKE, 0.02),
-    ("ne_50m_admin_0_boundary_lines_land.geojson", BORDER, 0.02),
-    ("ne_50m_rivers_lake_centerlines.geojson", RIVER, 0.02),
+SOURCES = [   # file, kind, the biggest Natural Earth scalerank kept
+    ("ne_10m_coastline.geojson", COAST, 99),
+    ("ne_10m_lakes.geojson", LAKE, 99),
+    ("ne_10m_admin_0_boundary_lines_land.geojson", BORDER, 99),
+    ("ne_10m_rivers_lake_centerlines.geojson", RIVER, 7),
 ]
-STATES = "ne_50m_admin_1_states_provinces.geojson"
+STATES = "ne_10m_admin_1_states_provinces.geojson"
+DETAIL = (24.0, -125.0, 50.0, -66.0)              # lat min, lon min, lat max, lon max: the lower 48, in detail
+FINE, COARSE = 0.002, 0.02                        # thinning tolerance, degrees (~200 m, ~2 km)
+LAKE_MIN = (0.03, 0.3)                            # smallest lake kept (box diagonal, degrees): in DETAIL, elsewhere
+SCALE = 10000                                     # points: ten-thousandths of a degree
 PLACES = "ne_10m_populated_places_simple.geojson"
 COUNTRIES = {"US", "CA"}                          # states and provinces
 BOX = (15.0, -170.0, 75.0, -50.0)                 # lat min, lon min, lat max, lon max: North America
@@ -47,8 +53,14 @@ def perp(p, a, b):
     return math.hypot(x - (x1 + t * dx), y - (y1 + t * dy))
 
 
-def thin(pts, tol):
-    """Douglas-Peucker, without recursion (long coastlines)."""
+def in_detail(p):
+    lon, lat = p
+    return DETAIL[0] <= lat <= DETAIL[2] and DETAIL[1] <= lon <= DETAIL[3]
+
+
+def thin(pts, tol=None):
+    """Douglas-Peucker, without recursion (long coastlines). The tolerance
+    is FINE where the point in question is inside DETAIL, else COARSE."""
     if len(pts) < 3:
         return pts
     keep = [False] * len(pts)
@@ -61,7 +73,7 @@ def thin(pts, tol):
             d = perp(pts[m], pts[i], pts[j])
             if d > best:
                 best, k = d, m
-        if k >= 0 and best > tol:
+        if k >= 0 and best > (FINE if in_detail(pts[k]) else COARSE):
             keep[k] = True
             stack += [(i, k), (k, j)]
     return [p for p, kp in zip(pts, keep) if kp]
@@ -94,21 +106,30 @@ def load(folder, name):
         return json.load(f)["features"]
 
 
-def add_line(pts, lines, line, kind, tol, clip=True):
+def add_line(pts, lines, line, kind, clip=True):
+    if clip and not in_box([p[1] for p in line], [p[0] for p in line]):
+        return False                              # off the map: don't even thin it
     q = []
-    for lon, lat, *_ in thin([(p[0], p[1]) for p in line], tol):
-        pt = (int(round(lat * 100)), int(round(lon * 100)))
+    for lon, lat, *_ in thin([(p[0], p[1]) for p in line]):
+        pt = (int(round(lat * SCALE)), int(round(lon * SCALE)))
         if not q or q[-1] != pt:
             q.append(pt)
     if len(q) < 2:
         return False
-    lats = [p[0] / 100 for p in q]
-    lons = [p[1] / 100 for p in q]
-    if clip and not in_box(lats, lons):
-        return False
-    lines.append((len(pts), len(q), kind, int(min(lats) * 100), int(min(lons) * 100), int(max(lats) * 100), int(max(lons) * 100)))
+    lats = [p[0] / SCALE for p in q]
+    lons = [p[1] / SCALE for p in q]
+    lines.append((len(pts), len(q), kind, math.floor(min(lats) * 100), math.floor(min(lons) * 100),
+                  math.ceil(max(lats) * 100), math.ceil(max(lons) * 100)))
     pts += q
     return True
+
+
+def big_enough(line):
+    """Lakes: only those big enough to see (a smaller limit in DETAIL)."""
+    lons = [p[0] for p in line]
+    lats = [p[1] for p in line]
+    diag = math.hypot(max(lats) - min(lats), max(lons) - min(lons))
+    return diag >= (LAKE_MIN[0] if in_detail((sum(lons) / len(lons), sum(lats) / len(lats))) else LAKE_MIN[1])
 
 
 def main(folder):
@@ -121,17 +142,21 @@ def main(folder):
             continue
         first = len(lines)
         for ring in lines_of(feat["geometry"]):
-            add_line(pts, lines, ring, STATE, 0.02, clip=False)
+            add_line(pts, lines, ring, STATE, clip=False)
         if len(lines) == first:
             continue
         box = [min(lines[k][3] for k in range(first, len(lines))), min(lines[k][4] for k in range(first, len(lines))),
                max(lines[k][5] for k in range(first, len(lines))), max(lines[k][6] for k in range(first, len(lines)))]
         regions.append((ascii(p["name"]), p["postal"], int(round(p["latitude"] * 100)), int(round(p["longitude"] * 100)),
                         first, len(lines) - first, *box))
-    for name, kind, tol in SOURCES:
+    for name, kind, rank in SOURCES:
         for feat in load(folder, name):
+            if (feat["properties"].get("scalerank") or 0) > rank:
+                continue
             for line in lines_of(feat["geometry"] or {"type": "", "coordinates": []}):
-                add_line(pts, lines, line, kind, tol)
+                if kind == LAKE and not big_enough(line):
+                    continue
+                add_line(pts, lines, line, kind)
     cities = []
     for feat in load(folder, PLACES):
         p = feat["properties"]
@@ -161,7 +186,7 @@ def main(folder):
         out.write('    {%d,%d,%d,"%s"},\n' % c)
     out.write("};\n\nconst size_t MAP_CITY_COUNT = %d;\n" % len(cities))
     sys.stderr.write("%d lines, %d points, %d regions, %d cities (%d KB)\n" % (
-        len(lines), len(pts), len(regions), len(cities), (len(pts) * 4 + len(lines) * 16 + len(regions) * 24 + len(cities) * 32) // 1024))
+        len(lines), len(pts), len(regions), len(cities), (len(pts) * 8 + len(lines) * 16 + len(regions) * 24 + len(cities) * 32) // 1024))
 
 
 if __name__ == "__main__":

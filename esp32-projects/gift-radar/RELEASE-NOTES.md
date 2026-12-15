@@ -43,6 +43,15 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
 **Where's Gary? map**
 - **Gary always in the middle of the map**, far enough out for the whole
   flight round him. Before any flight: centred on Albany International.
+- **Smoother coasts and lakes:** the map is built from Natural Earth's
+  1:10m data, not 1:50m. Lines are thinned to about 200 m over the
+  lower 48 (lat 24-50, lon -125 to -66) and 2 km elsewhere, and stored to
+  0.0001 degree (about 11 m), not 0.01 degree (about 1 km), so coasts,
+  rivers and lakes follow their real curves close up. Smaller lakes are
+  kept in the lower 48. `map_data.c` grows from 163 KB to about 1 MB; the
+  firmware is 3.1 MB of the 4 MB slot (26% free). The land fill is now an
+  active-edge scanline fill, so its work goes with the crossings, not
+  outline points x rows.
 - **A filled map:** land (every state and province outline) is filled in
   dark sage and lakes in deep blue, straight into the canvas with a
   scanline fill; the sea is what's left. The bright blue coast and lake
@@ -110,7 +119,8 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
   NVS (`ogn`); `/health` shows "connected, 4 of 4 trackers".
 
 **Trimmed**
-- Map data: North America only, no world outline: 377 KB to 163 KB.
+- Map data: North America only, no world outline: 377 KB to 163 KB
+  (then 1:10m detail, below: about 1 MB).
 - Airport table: Britain, the US and Canada only (2,187 airports, from 18,000).
 - Gone: the AWOS feed and METAR text reader (5B2 only, never used for EGBB),
   TAF, visibility, cloud and pressure parsing; the radar's selection halo
