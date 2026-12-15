@@ -31,6 +31,7 @@ typedef struct {
     void (*demo)(void);                        /* a pretend flight, to try the Gary window */
     bool (*test)(const char *hex);             /* another aircraft as Gary for an hour ("" stops) */
     void (*test_status)(char hex[7], uint32_t *minutes_left);
+    void (*test_heard)(char *out, size_t len);  /* what the test has heard, in words */
 } webconfig_t;
 
 /* Start the page (call once, when Wi-Fi has an address). */

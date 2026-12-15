@@ -498,6 +498,15 @@ static void words_show(void)
     struct tm ny;
     new_york(now, &ny);
     fmt_time(tmp, sizeof(tmp), &ny);
+    if (i < 0 && g->test) {                                  /* a test, before its aircraft has flown */
+        set_text(title_l, "Where's Gary? (test)");
+        gary_test_words(g, a1, sizeof(a1));
+        set_text(line_l, a1);
+        snprintf(l1, sizeof(l1), "It's %s in New York.", tmp);
+        set_text(info1_l, l1);
+        set_text(info2_l, "The test ends by itself after an hour, or from the settings page.");
+        return;
+    }
     if (i < 0) {
         set_text(title_l, "Where's Gary?");
         set_text(line_l, "No flights seen yet. When Gary flies the Pipistrel N40CQ or the glider N177RF, it shows here.");

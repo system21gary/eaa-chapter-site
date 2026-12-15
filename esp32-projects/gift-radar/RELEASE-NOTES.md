@@ -43,8 +43,14 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
 **Where's Gary? map**
 - **Gary always in the middle of the map**, far enough out for the whole
   flight round him. Before any flight: centred on Albany International.
+- **Wi-Fi setup by hand:** hold the Weather window's clock for 10 seconds
+  (silent for 4, then a countdown; letting go cancels) to bring up the
+  QR code screen any time, even with no network. The old Wi-Fi is kept,
+  with the 15-minute fallback.
 - **Test with a real aircraft** (settings page): follow any aircraft by
   its hex code as Gary for an hour, in N40CQ's place (`gary_test`, `/test`).
+  Until it flies, the window and the page say what has been heard of it
+  (not yet, on the ground, flying), and the log has a line each time.
   Tried first on the PC with N206BZ (Breeze A220) climbing out of Albany,
   15 Dec 20:27 New York time: 47 real positions, one new flight, the popup
   and the map all as expected.

@@ -90,7 +90,7 @@ static esp_err_t page_get(httpd_req_t *req)
         httpd_req_get_url_query_str(req, q, sizeof(q));
         if (strncmp(q, "ok", 2) == 0) strlcpy(msg, "&#10003; Saved", sizeof(msg));
         else if (strncmp(q, "demo", 4) == 0) strlcpy(msg, "&#10003; A pretend flight for 3 minutes: look at the screen", sizeof(msg));
-        else if (strncmp(q, "test", 4) == 0) strlcpy(msg, "&#10003; Following it as Gary: it shows when adsb.fi next hears it (within a minute)", sizeof(msg));
+        else if (strncmp(q, "test", 4) == 0) strlcpy(msg, "&#10003; Following it as Gary: it shows on the screen once it's heard flying", sizeof(msg));
         else if (strncmp(q, "stop", 4) == 0) strlcpy(msg, "&#10003; Test stopped: N40CQ is back", sizeof(msg));
         else if (strncmp(q, "bad", 3) == 0) strlcpy(msg, "That isn't a hex code: six characters, 0-9 and a-f, e.g. a1a87e", sizeof(msg));
     }
@@ -125,6 +125,11 @@ static esp_err_t page_get(httpd_req_t *req)
     OUT("<h3>Test with a real aircraft</h3>");
     if (th[0]) {
         OUT("<p>Following <b>%s</b> as Gary, in N40CQ's place: %u minute%s left. Nothing is saved.</p>", th, (unsigned)left, left == 1 ? "" : "s");
+        char heard[200] = "";
+        if (W.test_heard) W.test_heard(heard, sizeof(heard));
+        char heard_esc[300];
+        html_escape(heard, heard_esc, sizeof(heard_esc));
+        if (heard[0]) OUT("<p>%s <a style='color:#9ad' href=/>Refresh</a></p>", heard_esc);
         OUT("<form method=post action=/test><input type=hidden name=hex value=''><button style='background:#e6a04d'>Stop the test</button></form>");
     } else {
         OUT("<p class=n>Follow any aircraft as if it were Gary, for an hour, in N40CQ's place: the map, the words and \"Gary is flying!\" all work as for real. "

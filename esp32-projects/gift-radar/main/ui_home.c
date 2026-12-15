@@ -16,6 +16,11 @@
  *
  * Words, not numbers, wherever words will do. The forecast comes from
  * forecast.c (Open-Meteo, the Met Office's model), every 30 minutes.
+ *
+ * Hidden: a finger held on the clock for 10 seconds starts the phone
+ * Wi-Fi setup (the QR code), for a new router or a new house. Nothing
+ * shows for the first 4 seconds, then a countdown; letting go stops it.
+ * The old Wi-Fi is kept: setup not finished in 15 minutes, back to it.
  */
 #include <math.h>
 #include <stdio.h>
@@ -24,6 +29,7 @@
 
 #include "esp_heap_caps.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "forecast.h"
 #include "ui.h"
 
@@ -33,6 +39,10 @@
 
 static forecast_t *fc;                       /* in PSRAM: the latest copy */
 static lv_obj_t *face, *ny_l, *day_l, *date_l, *part_l, *now_icon, *temp_l, *words_l, *feels_l, *credit_l;
+static lv_obj_t *hold_l;                     /* the countdown over the clock */
+static const char *TAG = "home";
+#define HOLD_S      10                       /* hold the clock this long: Wi-Fi setup */
+#define HOLD_QUIET  4                        /* ... silent for the first seconds */
 static lv_obj_t *card_name[CARDS], *card_icon[CARDS], *card_temp[CARDS], *card_words[CARDS], *card_more[CARDS];
 
 /* --- Little weather pictures, drawn (no image files) -------------------------------- */
@@ -147,11 +157,50 @@ static void icon_set(lv_obj_t *o, int kind)
     lv_obj_invalidate(o);
 }
 
+/* --- Hold the clock for Wi-Fi setup --------------------------------------------------- */
+static void clock_hold_cb(lv_event_t *e)
+{
+    static int64_t press_us;
+    static int shown = -1;                                   /* seconds left on the countdown */
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_PRESSED) {
+        press_us = esp_timer_get_time();
+        shown = -1;
+    } else if (c == LV_EVENT_PRESSING && press_us) {
+        int held = (int)((esp_timer_get_time() - press_us) / 1000000);
+        if (held < HOLD_QUIET) return;
+        int left = HOLD_S - held;
+        if (left == shown) return;
+        shown = left;
+        if (left > 0) {
+            lv_label_set_text_fmt(hold_l, "Keep holding\nWi-Fi setup\nin %d", left);
+            lv_obj_clear_flag(hold_l, LV_OBJ_FLAG_HIDDEN);
+        } else {
+            press_us = 0;                                    /* once */
+            lv_label_set_text(hold_l, "Starting\nWi-Fi setup...");
+            ESP_LOGW(TAG, "Wi-Fi setup asked for: clock held for %d s", HOLD_S);
+            wifi_setup_again();
+        }
+    } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
+        if (press_us) lv_obj_add_flag(hold_l, LV_OBJ_FLAG_HIDDEN);   /* let go: nothing happens */
+        press_us = 0;
+    }
+}
+
 /* --- The window ---------------------------------------------------------------------- */
 void home_build(lv_obj_t *win)
 {
     fc = heap_caps_calloc(1, sizeof(forecast_t), MALLOC_CAP_SPIRAM);
     face = clock_face_create(win, 22, 4, 208, CLOCK_SECONDS);
+    lv_obj_add_flag(face, LV_OBJ_FLAG_CLICKABLE);            /* for the 10-second hold only */
+    lv_obj_add_event_cb(face, clock_hold_cb, LV_EVENT_ALL, NULL);
+    hold_l = text_at(win, 22, 54, 208, FONT_28, lv_color_white());
+    lv_obj_set_style_text_align(hold_l, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_style_bg_color(hold_l, lv_color_hex(0x37474f), 0);
+    lv_obj_set_style_bg_opa(hold_l, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(hold_l, 14, 0);
+    lv_obj_set_style_pad_ver(hold_l, 8, 0);
+    lv_obj_add_flag(hold_l, LV_OBJ_FLAG_HIDDEN);
     ny_l = text_at(win, 0, 218, 252, FONT_BIG, C_SOFT);      /* Gary's time, under hers */
     lv_obj_set_style_text_align(ny_l, LV_TEXT_ALIGN_CENTER, 0);
     day_l   = text_at(win, 260, 4, WIN_W - 260, FONT_40, C_TEXT);

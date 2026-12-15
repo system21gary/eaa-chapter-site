@@ -158,6 +158,8 @@ void gary_take_adsb(const aircraft_t *list, size_t n)
             if (test) {
                 const char *nm = list[k].reg[0] ? list[k].reg : list[k].callsign;
                 if (nm[0]) strlcpy(test_name, nm, sizeof(test_name));   /* "N206BZ" */
+                ESP_LOGI(TAG, "Test: %s heard, %d ft, %u kt%s", test_name, (int)list[k].alt_ft,
+                         (unsigned)list[k].gs_kt, list[k].on_ground ? ", on the ground" : "");
             }
             float age = list[k].pos_age_s > 0 && list[k].pos_age_s < 600 ? list[k].pos_age_s : 0;
             gt_fix_t x = { .t = now - (uint32_t)age, .lat = list[k].lat, .lon = list[k].lon,
@@ -450,6 +452,7 @@ uint32_t gary_version(void) { return version; }
 
 int gary_pick(const gary_t *g)
 {
+    if (g->test) return g->ac[0].flight.start ? 0 : -1;    /* a test: nothing else until it ends */
     int best = -1;
     for (int i = 0; i < GARY_N; i++) {
         const gary_ac_t *a = &g->ac[i];
@@ -528,6 +531,36 @@ bool gary_test(const char *hex)
     }
     xSemaphoreGive(lock);
     return true;
+}
+
+void gary_test_words(const gary_t *g, char *out, size_t len)
+{
+    const gary_ac_t *a = &g->ac[0];
+    uint32_t now = (uint32_t)time(NULL);
+    if (!g->test) { out[0] = '\0'; return; }
+    if (!a->seen) {
+        snprintf(out, len, "Not heard yet (adsb.fi is asked every 30 seconds). "
+                           "Nothing after 2 minutes? Check the hex code.");
+        return;
+    }
+    uint32_t ago = now > a->seen ? now - a->seen : 0;
+    char when[24];
+    if (ago < 90) snprintf(when, sizeof(when), "%u seconds ago", (unsigned)ago);
+    else snprintf(when, sizeof(when), "%u minutes ago", (unsigned)((ago + 30) / 60));
+    int mph = (int)lroundf(a->seen_kt * 1.15078f);
+    if (a->live) snprintf(out, len, "%s heard %s, flying at %d mph.", a->reg, when, mph);
+    else if (a->flight.start) snprintf(out, len, "%s heard %s: its flight is over, shown as Gary's last flight.", a->reg, when);
+    else if (a->seen_ground) snprintf(out, len, "%s heard %s, on the ground (%d mph). It shows once it takes off.", a->reg, when, mph);
+    else snprintf(out, len, "%s heard %s.", a->reg, when);
+}
+
+void gary_test_heard(char *out, size_t len)
+{
+    out[0] = '\0';
+    if (!lock || !state) return;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    gary_test_words(state, out, len);
+    xSemaphoreGive(lock);
 }
 
 void gary_test_status(char hex[7], uint32_t *minutes_left)

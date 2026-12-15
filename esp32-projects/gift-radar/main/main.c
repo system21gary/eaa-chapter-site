@@ -241,7 +241,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         wifi_show(text);
         const webconfig_t web = { .get = config_get, .set = config_set,
                                   .ranges = RANGES_NM, .nranges = RANGE_COUNT, .demo = gary_demo,
-                                  .test = gary_test, .test_status = gary_test_status };
+                                  .test = gary_test, .test_status = gary_test_status,
+                                  .test_heard = gary_test_heard };
         webconfig_start(&web);                             /* ticket 19: once; later calls do nothing */
         mdns_announce();                                   /* stage 3: http://mumsradar.local */
         healthweb_start();                                 /* /health on the same server */

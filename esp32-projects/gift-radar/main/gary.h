@@ -66,7 +66,8 @@ void gary_get(gary_t *out);
 uint32_t gary_version(void);              /* changes when there's something new */
 
 /* Which aircraft to talk about: a live one (the newest if both are),
- * else the one with the newest flight; -1 if none ever flew. */
+ * else the one with the newest flight; -1 if none ever flew. During a
+ * test, only the test aircraft (0), and -1 until it has flown.       */
 int gary_pick(const gary_t *g);
 
 typedef struct {
@@ -91,6 +92,11 @@ void gary_demo(void);
  * false if the hex isn't six hex digits.                              */
 bool gary_test(const char *hex);
 void gary_test_status(char hex[7], uint32_t *minutes_left);   /* "" when none */
+
+/* What the test has heard of its aircraft, in words for the screen and
+ * the settings page: "Not heard yet...", "On the ground...", "Flying...". */
+void gary_test_words(const gary_t *g, char *out, size_t len);
+void gary_test_heard(char *out, size_t len);              /* the same, now (for the settings page) */
 
 /* What adsb.c asks adsb.fi for: "a4aa89,a134ab", plus a test aircraft. */
 void gary_hexes(char *out, size_t len);
