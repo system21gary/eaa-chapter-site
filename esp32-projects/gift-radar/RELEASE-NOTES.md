@@ -48,11 +48,13 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
   scanline fill; the sea is what's left. The bright blue coast and lake
   lines are now a fine 1 px edge, rivers a softer blue, and the state
   letters a shade lighter than the land.
-- **Raised buttons:** every big button (the two side buttons, the popup's
-  Yes / Not now, + and -, Wi-Fi setup) is lit from above (lighter top,
-  darker bottom), has a soft shadow and, where it has no white frame, a
-  darker lip along its bottom. Pressed, it sinks 4 px and darkens
-  (`button_paint` in ui_widgets.c).
+- **Buttons like keys:** every big button (the two side buttons, the
+  popup's Yes / Not now, + and -, Wi-Fi setup) has a face lit from above
+  (45% lighter at the top), a soft white gloss over its top, a thick
+  darker side along its bottom (5 to 10 px), a crisp dark outline and a
+  deep shadow. Pressed, the key goes down onto its side and darkens
+  (`button_paint` in ui_widgets.c). The side buttons and + / - lost their
+  white frames for it.
 - **Fixed: the settings page restarted the board.** Opening it (and so
   every Pretend / Test / Save, which come back to it) crashed the web
   server: it asked which update had failed, which maps the OTA data, and

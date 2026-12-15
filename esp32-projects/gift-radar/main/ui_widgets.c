@@ -39,45 +39,62 @@ void set_text(lv_obj_t *l, const char *t)
     if (l && strcmp(lv_label_get_text(l), t) != 0) lv_label_set_text(l, t);
 }
 
-/* A big, rounded, coloured button with its words in the middle. */
-/* A button that looks like it stands up off the screen: lit from above
- * (lighter at the top, darker at the bottom), a darker lip along its
- * bottom edge, and a soft shadow under it. Pressed, it sinks: it moves
- * down 4 px, the lip and shadow shrink and the face darkens. Called
- * again to change the colour (the nav buttons, ui.c).                */
+/* A button that looks like a key standing up off the screen:
+ *  - its face lit from above: the colour 45% lighter at the top, to the
+ *    colour itself at the bottom;
+ *  - a gloss over the top: a soft white sheen (the first child, made
+ *    by big_button);
+ *  - the key's side: a thick bottom edge in a much darker shade;
+ *  - a crisp dark outline and a deep soft shadow under it.
+ * Pressed, the key goes down onto its side: it moves down by the side's
+ * height, the side all but vanishes, the shadow tucks in and the face
+ * darkens. Called again to change the colour (the nav buttons, ui.c). */
 void button_paint(lv_obj_t *b, lv_color_t c)
 {
-    lv_obj_set_style_bg_color(b, lv_color_lighten(c, LV_OPA_30), 0);
-    lv_obj_set_style_bg_grad_color(b, lv_color_darken(c, LV_OPA_30), 0);
+    int h = lv_obj_get_style_height(b, LV_PART_MAIN);
+    int side = h / 20 < 5 ? 5 : h / 20 > 10 ? 10 : h / 20;       /* 5 px (+ -) to 10 px (big ones) */
+    lv_obj_set_style_bg_color(b, lv_color_lighten(c, LV_OPA_40), 0);
+    lv_obj_set_style_bg_grad_color(b, c, 0);
     lv_obj_set_style_bg_grad_dir(b, LV_GRAD_DIR_VER, 0);
+    lv_obj_set_style_border_side(b, LV_BORDER_SIDE_BOTTOM, 0);
+    lv_obj_set_style_border_width(b, side, 0);
+    lv_obj_set_style_border_color(b, lv_color_darken(c, LV_OPA_60), 0);
+    lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
+    lv_obj_set_style_outline_width(b, 2, 0);
+    lv_obj_set_style_outline_pad(b, 0, 0);
+    lv_obj_set_style_outline_color(b, lv_color_darken(c, LV_OPA_80), 0);
+    lv_obj_set_style_outline_opa(b, LV_OPA_COVER, 0);
     lv_obj_set_style_shadow_color(b, lv_color_black(), 0);
-    lv_obj_set_style_shadow_opa(b, LV_OPA_70, 0);
-    lv_obj_set_style_shadow_width(b, 14, 0);
-    lv_obj_set_style_shadow_ofs_y(b, 6, 0);
-    lv_obj_set_style_outline_width(b, 0, 0);
-    /* the lip: a thick bottom edge in the darkest shade (the nav buttons'
-     * white frame replaces it: they set a border of their own)           */
-    if (lv_obj_get_style_border_width(b, LV_PART_MAIN) <= 6 &&
-        lv_color_to32(lv_obj_get_style_border_color(b, LV_PART_MAIN)) != lv_color_to32(lv_color_white())) {
-        lv_obj_set_style_border_side(b, LV_BORDER_SIDE_BOTTOM, 0);
-        lv_obj_set_style_border_width(b, 6, 0);
-        lv_obj_set_style_border_color(b, lv_color_darken(c, LV_OPA_60), 0);
-        lv_obj_set_style_border_opa(b, LV_OPA_COVER, 0);
-    }
-    /* pressed: sunk in */
-    lv_obj_set_style_bg_color(b, lv_color_darken(c, LV_OPA_10), LV_STATE_PRESSED);
-    lv_obj_set_style_bg_grad_color(b, lv_color_darken(c, LV_OPA_40), LV_STATE_PRESSED);
-    lv_obj_set_style_translate_y(b, 4, LV_STATE_PRESSED);
-    lv_obj_set_style_shadow_ofs_y(b, 2, LV_STATE_PRESSED);
-    lv_obj_set_style_shadow_width(b, 6, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_opa(b, LV_OPA_80, 0);
+    lv_obj_set_style_shadow_width(b, 20, 0);
+    lv_obj_set_style_shadow_ofs_y(b, 10, 0);
+    /* pressed: down onto its side */
+    lv_obj_set_style_bg_color(b, c, LV_STATE_PRESSED);
+    lv_obj_set_style_bg_grad_color(b, lv_color_darken(c, LV_OPA_20), LV_STATE_PRESSED);
+    lv_obj_set_style_translate_y(b, side - 2, LV_STATE_PRESSED);
+    lv_obj_set_style_border_width(b, 2, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_ofs_y(b, 3, LV_STATE_PRESSED);
+    lv_obj_set_style_shadow_width(b, 8, LV_STATE_PRESSED);
 }
 
+/* A big, rounded, coloured button with its words in the middle (its last
+ * child: lv_obj_get_child(b, -1) for the words).                       */
 lv_obj_t *big_button(lv_obj_t *parent, const char *t, const lv_font_t *font, lv_color_t color,
                      int w, int h, lv_event_cb_t cb, void *user)
 {
     lv_obj_t *b = lv_btn_create(parent);
     lv_obj_set_size(b, w, h);
     lv_obj_set_style_radius(b, 18, 0);
+    lv_obj_set_style_pad_all(b, 0, 0);
+    lv_obj_t *g = lv_obj_create(b);                              /* the gloss: under the words */
+    lv_obj_remove_style_all(g);
+    lv_obj_clear_flag(g, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_flag(g, LV_OBJ_FLAG_IGNORE_LAYOUT);
+    lv_obj_set_pos(g, 5, 4);
+    lv_obj_set_size(g, w - 10, h * 2 / 5);
+    lv_obj_set_style_radius(g, 14, 0);
+    lv_obj_set_style_bg_color(g, lv_color_white(), 0);
+    lv_obj_set_style_bg_opa(g, LV_OPA_20, 0);
     button_paint(b, color);
     if (cb) lv_obj_add_event_cb(b, cb, LV_EVENT_CLICKED, user);
     lv_obj_t *l = text(b, t, font, lv_color_white());

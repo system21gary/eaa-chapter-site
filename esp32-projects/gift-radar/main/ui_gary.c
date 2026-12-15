@@ -546,12 +546,6 @@ void gary_build(lv_obj_t *win)
         lv_obj_set_pos(zoom_in_b, ZB_X, MAP_Y + 8);
         zoom_out_b = big_button(win, LV_SYMBOL_MINUS, FONT_32, lv_color_hex(0x37474f), ZB_SIZE, ZB_SIZE, zoom_cb, (void *)-1);
         lv_obj_set_pos(zoom_out_b, ZB_X, MAP_Y + 16 + ZB_SIZE);
-        lv_obj_set_style_border_color(zoom_in_b, lv_color_white(), 0);
-        lv_obj_set_style_border_width(zoom_in_b, 2, 0);
-        lv_obj_set_style_border_color(zoom_out_b, lv_color_white(), 0);
-        lv_obj_set_style_border_width(zoom_out_b, 2, 0);
-        lv_obj_set_style_border_side(zoom_in_b, LV_BORDER_SIDE_FULL, 0);   /* a white frame, not the lip */
-        lv_obj_set_style_border_side(zoom_out_b, LV_BORDER_SIDE_FULL, 0);
         zoom_buttons_show();
     }
     info1_l = text_at(win, 0, MAP_Y + MAP_H + 4, WIN_W, FONT_PANE, C_TEXT);

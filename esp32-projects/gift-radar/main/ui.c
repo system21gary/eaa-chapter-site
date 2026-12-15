@@ -36,7 +36,7 @@ void win_show(win_t w)
         lv_obj_add_flag(wins[i], LV_OBJ_FLAG_HIDDEN);
         nav_to[k] = (win_t)i;                        /* the other two, in order */
         button_paint(navs[k], nav_color(i));
-        lv_label_set_text(lv_obj_get_child(navs[k], 0), NAV_TEXT[i]);
+        lv_label_set_text(lv_obj_get_child(navs[k], -1), NAV_TEXT[i]);
         k++;
     }
     if (w != win_now) ESP_LOGI(TAG, "Window: %s", NAV_TEXT[w]);
@@ -86,9 +86,6 @@ void build_ui(void)
     for (int i = 0; i < NAV_N; i++) {
         navs[i] = big_button(scr, "", FONT_32, C_GARY, NAV_W, NAV_H, nav_cb, (void *)(intptr_t)i);
         lv_obj_set_pos(navs[i], NAV_X, i * (SCREEN_H - NAV_H));
-        lv_obj_set_style_border_color(navs[i], lv_color_white(), 0);
-        lv_obj_set_style_border_width(navs[i], 3, 0);
-        lv_obj_set_style_border_side(navs[i], LV_BORDER_SIDE_FULL, 0);   /* a white frame, not the lip */
     }
 
     offline_build();                                 /* "No internet": over the windows, under the rest */
