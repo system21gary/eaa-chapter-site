@@ -1,0 +1,50 @@
+/*
+ * Gift Radar · weather.h: the radar airport's METAR (from Plane Radar 1.0,
+ * ticket 23), for the wind arrow and the runway in use on the Planes window.
+ *
+ * A background task asks aviationweather.gov (NOAA) for the airport's
+ * latest METAR every 10 minutes (the site asks for no more than 100
+ * requests a minute, from everyone together, and a User-Agent of our own).
+ * No report of its own? The nearest airport with one within 50 nm stands in.
+ *
+ * The screen task copies the latest with weather_get() and checks
+ * weather_version() to know when to redraw: the network never touches LVGL.
+ */
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "freertos/FreeRTOS.h"
+#include "freertos/event_groups.h"
+#include "airports.h"
+#include "wx.h"
+
+#define WEATHER_NEAR_NM 50                 /* how far a stand-in may be */
+
+typedef struct {
+    char        code[8];                   /* the airport it's for: "EGBB" ("" = nothing yet)  */
+    bool        have;                      /* a report to show                                  */
+    float       dist_nm;                   /* from that airport to the station (0: its own)     */
+    bool        none_near;                 /* asked: no report within WEATHER_NEAR_NM           */
+    int64_t     fetched_us;                /* esp_timer time of the last good answer            */
+    wx_report_t r;
+} weather_t;
+
+/* Start the task; it waits for 'online_bit' in 'net' before using the network. */
+void weather_start(EventGroupHandle_t net, EventBits_t online_bit);
+
+/* The airport to report on (the radar's centre). Fetches now if it changed. */
+void weather_watch(const airport_t *a);
+
+/* Copy the latest into *out. */
+void weather_get(weather_t *out);
+
+/* Goes up by one whenever there is something new to show. */
+uint32_t weather_version(void);
+
+typedef struct {
+    uint32_t asked;                        /* requests made                     */
+    uint32_t failed;                       /* network trouble or a refusal      */
+    int      last_status;                  /* the last failure's HTTP status     */
+} weather_stats_t;
+void weather_stats(weather_stats_t *out);

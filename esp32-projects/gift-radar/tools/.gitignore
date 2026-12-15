@@ -1,0 +1,3 @@
+# The OurAirports downloads (16 MB): make_airports.py fetches them when needed.
+airports.csv
+runways.csv

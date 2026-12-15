@@ -1,0 +1,606 @@
+/*
+ * Gift Radar · the Where's Gary? window, and the "Gary is flying" question.
+ *
+ *   Gary is flying!                                 (or: Gary's last flight)
+ *   In the Pipistrel N40CQ over New York, near Saratoga County Airport.
+ *   +--------------------------------------------------------+
+ *   |  the map: coast, lakes, rivers, state lines and   [ + ] |
+ *   |  their codes (NY, VT), towns, airports, the track [ - ] |
+ *   |  so far, and where Gary is now                          |
+ *   +--------------------------------------------------------+
+ *   3,200 feet up at 70 mph. Flying for 25 minutes.
+ *   It's 2:15 pm in New York. 3,280 miles from you.
+ *
+ * When either aircraft takes off and another window is showing, a question
+ * covers the screen: "Gary is flying! Would you like to see?" with two big
+ * buttons, "Yes, show me" and "Not now" (asks again in an hour while the
+ * flight goes on). Never at night while the night clock shows.
+ *
+ * The map is always centred on Gary, far enough out to show the whole
+ * flight round him. + and - zoom in and out (up to the whole Northeast);
+ * it goes back to the whole flight whenever the window is opened again,
+ * and after 2 minutes without a touch.
+ */
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <time.h>
+
+#include "esp_heap_caps.h"
+#include "esp_log.h"
+#include "esp_timer.h"
+#include "gary.h"
+#include "geo.h"
+#include "map_data.h"
+#include "ui.h"
+
+static const char *TAG = "garyui";
+
+#define MAP_W   600
+#define MAP_H   286
+#define MAP_Y   112
+#define HOME_LAT 52.41                       /* Solihull: for "3,270 miles from you" */
+#define HOME_LON -1.78
+#define BASE_LAT 43.0512                     /* 5B2, Saratoga County: the map before any flight */
+#define BASE_LON -73.8612
+#define C_TRACK  lv_color_hex(0xffa040)
+#define C_WATER  lv_color_hex(0x4fc3f7)
+#define SNOOZE_S 3600
+#define ZOOM_IN_MAX   3                      /* 8 times closer than the whole flight */
+#define ZOOM_OUT_MAX  4                      /* 16 times further out */
+#define ZOOM_BACK_MS  (2 * 60 * 1000)        /* untouched this long: back to the whole flight */
+#define ZB_SIZE  64                          /* the + and - buttons, at the map's right edge */
+#define ZB_X     (MAP_W - ZB_SIZE - 8)
+
+static gary_t *g;                            /* in PSRAM: the latest copy */
+static lv_obj_t *title_l, *line_l, *info1_l, *info2_l, *map_canvas, *zoom_in_b, *zoom_out_b;
+static lv_color_t *map_buf;
+static bool map_dirty = true;
+static int zoom;                             /* 0 the whole flight; + closer, - further out */
+
+/* --- Words ----------------------------------------------------------------------------- */
+
+/* The nearest airport worth naming: a big one within 20 nm, else any within
+ * 30 nm. "" over open country. */
+static const airport_t *airport_near(double lat, double lon, float *nm_out)
+{
+    const airport_t *best = NULL, *any = NULL;
+    float best_nm = 20, any_nm = 30;
+    for (size_t i = 0; i < AIRPORT_COUNT; i++) {
+        const airport_t *a = &AIRPORTS[i];
+        if (fabs(a->lat - lat) > 0.6) continue;              /* quick: about 36 nm */
+        float d, b;
+        geo_flat(lat, lon, a->lat, a->lon, &d, &b);
+        if (a->rank <= 1 && d < best_nm) { best = a; best_nm = d; }
+        if (d < any_nm) { any = a; any_nm = d; }
+    }
+    if (any && (any_nm < 3 || !best)) { best = any; best_nm = any_nm; }   /* right at one, or nothing bigger */
+    if (nm_out) *nm_out = best ? best_nm : 999;
+    return best;
+}
+
+static void duration(char *out, size_t len, uint32_t s)
+{
+    unsigned h = s / 3600, m = (s % 3600 + 30) / 60;
+    if (m == 60) { h++; m = 0; }
+    if (h == 0) snprintf(out, len, "%u minute%s", m, m == 1 ? "" : "s");
+    else if (m == 0) snprintf(out, len, "%u hour%s", h, h == 1 ? "" : "s");
+    else snprintf(out, len, "%u hour%s %u minute%s", h, h == 1 ? "" : "s", m, m == 1 ? "" : "s");
+}
+
+/* The day in her words: "today", "yesterday", or "on Sunday 13 December". */
+static void which_day(char *out, size_t len, time_t when)
+{
+    time_t now = time(NULL);
+    struct tm a, b;
+    localtime_r(&when, &a);
+    localtime_r(&now, &b);
+    time_t y = now - 86400;
+    struct tm c;
+    localtime_r(&y, &c);
+    if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(out, len, "today");
+    else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, len, "yesterday");
+    else snprintf(out, len, "on %s %d %s", DAYS[a.tm_wday], a.tm_mday, MONTHS[a.tm_mon]);
+}
+
+/* New York's time without touching TZ (other tasks share it): EST, or EDT
+ * from the second Sunday in March to the first Sunday in November, 2 am. */
+static void new_york(time_t utc, struct tm *out)
+{
+    struct tm u;
+    gmtime_r(&utc, &u);
+    int y = u.tm_year;
+    struct tm m = { .tm_year = y, .tm_mon = 2, .tm_mday = 1, .tm_hour = 12 };
+    struct tm n = { .tm_year = y, .tm_mon = 10, .tm_mday = 1, .tm_hour = 12 };
+    mktime(&m);                                               /* only for the weekday of the 1st */
+    mktime(&n);
+    int mar_sun2 = 1 + (7 - m.tm_wday) % 7 + 7;               /* second Sunday in March */
+    int nov_sun1 = 1 + (7 - n.tm_wday) % 7;                   /* first Sunday in November */
+    bool dst = (u.tm_mon > 2 && u.tm_mon < 10)
+            || (u.tm_mon == 2 && (u.tm_mday > mar_sun2 || (u.tm_mday == mar_sun2 && u.tm_hour >= 7)))
+            || (u.tm_mon == 10 && (u.tm_mday < nov_sun1 || (u.tm_mday == nov_sun1 && u.tm_hour < 6)));
+    time_t local = utc - (dst ? 4 : 5) * 3600;
+    gmtime_r(&local, out);
+}
+
+static void with_commas(char *out, size_t len, long v)
+{
+    if (v >= 1000) snprintf(out, len, "%ld,%03ld", v / 1000, v % 1000);
+    else snprintf(out, len, "%ld", v);
+}
+
+/* --- The map --------------------------------------------------------------------------- */
+typedef struct { double lat0, lon0, ppd_lat, ppd_lon; } view_t;   /* top-left corner, pixels a degree */
+
+static bool to_px(const view_t *v, double lat, double lon, lv_point_t *p)
+{
+    double x = (lon - v->lon0) * v->ppd_lon, y = (v->lat0 - lat) * v->ppd_lat;
+    bool near = x > -2000 && x < MAP_W + 2000 && y > -2000 && y < MAP_H + 2000;
+    if (x < -4000) x = -4000; else if (x > 4000) x = 4000;
+    if (y < -4000) y = -4000; else if (y > 4000) y = 4000;
+    p->x = (lv_coord_t)lround(x);
+    p->y = (lv_coord_t)lround(y);
+    return near;
+}
+
+#define RUN_MAX 256
+static lv_point_t run[RUN_MAX];
+
+static void draw_run(int n, const lv_draw_line_dsc_t *d)
+{
+    if (n >= 2) lv_canvas_draw_line(map_canvas, run, n, d);
+}
+
+/* One outline, in runs of points near the view (far parts are skipped). */
+static void draw_outline(const view_t *v, const map_line_t *l, const lv_draw_line_dsc_t *d)
+{
+    int n = 0;
+    for (uint16_t k = 0; k < l->n; k++) {
+        const map_pt_t *q = &MAP_PTS[l->first + k];
+        lv_point_t p;
+        bool near = to_px(v, q->lat / 100.0, q->lon / 100.0, &p);
+        if (!near) {                                         /* end the run here (with this point) */
+            if (n) { run[n++] = p; draw_run(n, d); n = 0; }
+            run[0] = p;                                      /* it may start the next one */
+            n = 1;
+            continue;
+        }
+        if (n == RUN_MAX) { draw_run(n, d); run[0] = run[n - 1]; n = 1; }
+        run[n++] = p;
+    }
+    draw_run(n, d);
+}
+
+/* Is this label's box free (inside the map, clear of the buttons and the others)? */
+#define LABELS_MAX 24
+static lv_area_t used[LABELS_MAX];
+static int nu;
+
+static bool label_free(const lv_area_t *b)
+{
+    if (b->x1 < 0 || b->y1 < 0 || b->x2 > MAP_W || b->y2 > MAP_H) return false;
+    if (b->x2 > ZB_X - 4 && b->y1 < 2 * ZB_SIZE + 24) return false;          /* the zoom buttons */
+    for (int k = 0; k < nu; k++)
+        if (b->x1 <= used[k].x2 && used[k].x1 <= b->x2 && b->y1 <= used[k].y2 && used[k].y1 <= b->y2) return false;
+    return true;
+}
+
+/* A dot and a name beside it (right, left, below or above), if there's room anywhere. */
+static bool place_label(lv_point_t p, const char *name, const lv_font_t *font, lv_color_t col,
+                        int dot_r, int gap)
+{
+    if (nu == LABELS_MAX) return false;
+    lv_point_t sz;
+    lv_txt_get_size(&sz, name, font, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    int h = sz.y / 2, w = sz.x + 2;
+    const lv_area_t tries[4] = {                                   /* right, left, below, above */
+        { p.x + gap, p.y - h, p.x + gap + w, p.y + h },
+        { p.x - gap - w, p.y - h, p.x - gap, p.y + h },
+        { p.x - w / 2, p.y + dot_r + 2, p.x + w / 2, p.y + dot_r + 2 + sz.y },
+        { p.x - w / 2, p.y - dot_r - 2 - sz.y, p.x + w / 2, p.y - dot_r - 2 },
+    };
+    int k = 0;
+    while (k < 4 && !label_free(&tries[k])) k++;
+    if (k == 4) return false;
+    const lv_area_t box = tries[k];
+    lv_draw_rect_dsc_t dot;
+    lv_draw_rect_dsc_init(&dot);
+    dot.radius = LV_RADIUS_CIRCLE;
+    dot.bg_color = col;
+    lv_canvas_draw_rect(map_canvas, p.x - dot_r, p.y - dot_r, 2 * dot_r + 1, 2 * dot_r + 1, &dot);
+    lv_draw_label_dsc_t t;
+    lv_draw_label_dsc_init(&t);
+    t.font = font;
+    t.color = col;
+    lv_canvas_draw_text(map_canvas, box.x1, box.y1, sz.x + 2, &t, name);
+    used[nu++] = box;
+    return true;
+}
+
+static bool on_map(const view_t *v, double lat, double lon, lv_point_t *p)
+{
+    to_px(v, lat, lon, p);
+    return p->x >= 0 && p->x < MAP_W && p->y >= 0 && p->y < MAP_H;
+}
+
+static void map_draw(const gary_ac_t *a)
+{
+    if (!map_canvas) return;
+    int64_t t0 = esp_timer_get_time();
+    /* The view: always centred on Gary (where he is, or where he landed),
+     * far enough out to show the whole flight round him, at least 0.5
+     * degrees tall (30 nm). Zoom closes in or opens out from there.     */
+    bool track = a && a->flight.n;
+    double mid_lat = BASE_LAT, mid_lon = BASE_LON, dlat = 0, dlon = 0;
+    if (track) {
+        const gt_point_t *last = &a->flight.pts[a->flight.n - 1];
+        mid_lat = last->lat / 1e5;
+        mid_lon = last->lon / 1e5;
+        for (uint16_t k = 0; k < a->flight.n; k++) {          /* the furthest the track goes from him */
+            dlat = fmax(dlat, fabs(a->flight.pts[k].lat / 1e5 - mid_lat));
+            dlon = fmax(dlon, fabs(a->flight.pts[k].lon / 1e5 - mid_lon));
+        }
+    }
+    double coslat = cos(mid_lat * M_PI / 180);
+    double span_lat = fmax(dlat * 2 * 1.15, 0.5), span_lon = fmax(dlon * 2 * 1.15, 0.5 / coslat);
+    double ppd = fmin(MAP_H / span_lat, MAP_W / (span_lon * coslat));   /* pixels per degree of latitude */
+    ppd *= zoom >= 0 ? (1 << zoom) : 1.0 / (1 << -zoom);
+    view_t v = { .ppd_lat = ppd, .ppd_lon = ppd * coslat };
+    v.lat0 = mid_lat + MAP_H / 2.0 / v.ppd_lat;
+    v.lon0 = mid_lon - MAP_W / 2.0 / v.ppd_lon;
+    double lat_lo = v.lat0 - MAP_H / v.ppd_lat, lon_hi = v.lon0 + MAP_W / v.ppd_lon;
+    double miles_tall = MAP_H / v.ppd_lat * 69.05;
+
+    lv_canvas_fill_bg(map_canvas, lv_color_hex(0x0a1626), LV_OPA_COVER);
+
+    /* Underneath everything: each state's code, big and faint, at its label point. */
+    lv_draw_label_dsc_t t;
+    lv_draw_label_dsc_init(&t);
+    t.font = FONT_HUGE;
+    t.color = lv_color_hex(0x22384c);
+    for (size_t r = 0; r < MAP_REGION_COUNT; r++) {
+        lv_point_t p;
+        if (!on_map(&v, MAP_REGIONS[r].lat / 100.0, MAP_REGIONS[r].lon / 100.0, &p)) continue;
+        t.align = LV_TEXT_ALIGN_CENTER;
+        lv_canvas_draw_text(map_canvas, p.x - 40, p.y - 24, 80, &t, MAP_REGIONS[r].code);
+    }
+    t.align = LV_TEXT_ALIGN_LEFT;
+
+    static const struct { uint8_t kind; uint32_t col; uint8_t w; } STYLE[] = {
+        { MAP_STATE, 0x546e7a, 1 }, { MAP_BORDER, 0x90a4ae, 2 }, { MAP_RIVER, 0x2f7fb0, 2 },
+        { MAP_LAKE, 0x4fc3f7, 2 }, { MAP_COAST, 0x4fc3f7, 2 } };
+    lv_draw_line_dsc_t d;
+    lv_draw_line_dsc_init(&d);
+    for (size_t s = 0; s < sizeof(STYLE) / sizeof(STYLE[0]); s++) {
+        if (STYLE[s].kind == MAP_RIVER && miles_tall > 400) continue;   /* far out: rivers are just clutter */
+        d.color = lv_color_hex(STYLE[s].col);
+        d.width = STYLE[s].w;
+        for (size_t i = 0; i < MAP_LINE_COUNT; i++) {
+            const map_line_t *l = &MAP_LINES[i];
+            if (l->kind != STYLE[s].kind) continue;
+            if (l->box[0] / 100.0 > v.lat0 || l->box[2] / 100.0 < lat_lo
+                || l->box[1] / 100.0 > lon_hi || l->box[3] / 100.0 < v.lon0) continue;   /* off the map */
+            draw_outline(&v, l, &d);
+        }
+    }
+
+    /* Where Gary is (or landed): its place is kept clear of names. */
+    nu = 0;
+    lv_point_t gp = { -1000, -1000 };
+    if (track) {
+        const gt_point_t *last = &a->flight.pts[a->flight.n - 1];
+        to_px(&v, last->lat / 1e5, last->lon / 1e5, &gp);
+        used[nu++] = (lv_area_t){ gp.x - 30, gp.y - 44, gp.x + 30, gp.y - 14 };   /* "Gary" above ... */
+        used[nu++] = (lv_area_t){ gp.x - 13, gp.y - 13, gp.x + 13, gp.y + 13 };   /* ... and its dot */
+    }
+    used[nu++] = (lv_area_t){ 0, MAP_H - 40, 170, MAP_H };          /* the scale bar */
+
+    /* Names: where the flight began, then towns (biggest first), then big airports. */
+    const airport_t *from = NULL;
+    if (track) {
+        float nm;
+        from = airport_near(a->flight.pts[0].lat / 1e5, a->flight.pts[0].lon / 1e5, &nm);
+        if (nm > 5) from = NULL;
+    } else {
+        from = airport_find("5B2");
+    }
+    char name[40];
+    lv_point_t p;
+    if (from && on_map(&v, from->lat, from->lon, &p)) {
+        strlcpy(name, from->name, sizeof(name));
+        char *cut = strstr(name, " Airport");                   /* "Saratoga County" */
+        if (cut) *cut = '\0';
+        bool under = abs(p.x - gp.x) < 14 && abs(p.y - gp.y) < 14;   /* Gary is at (or over) it */
+        place_label(p, name, FONT_SMALL, lv_color_white(), 4, under ? 15 : 8);
+    }
+    uint32_t min_people = miles_tall < 60 ? 20000 : miles_tall < 150 ? 50000 : miles_tall < 400 ? 150000 : 500000;
+    int towns = 0;
+    for (size_t i = 0; i < MAP_CITY_COUNT && towns < 12; i++) {
+        const map_city_t *c = &MAP_CITIES[i];
+        if (c->people < min_people) break;                       /* biggest first: the rest are smaller */
+        if (!on_map(&v, c->lat / 100.0, c->lon / 100.0, &p)) continue;
+        bool big = c->people >= 500000;
+        if (place_label(p, c->name, big ? FONT_PANE : FONT_SMALL, lv_color_hex(big ? 0xffe0b2 : 0xd7ccc8), big ? 4 : 3, 7))
+            towns++;
+    }
+    for (size_t i = 0; i < AIRPORT_COUNT && miles_tall < 150; i++) {   /* airports: only when close enough */
+        const airport_t *ap = &AIRPORTS[i];
+        if (ap == from || ap->rank > (miles_tall < 60 ? 1 : 0)) continue;
+        if (!on_map(&v, ap->lat, ap->lon, &p)) continue;
+        strlcpy(name, ap->name, sizeof(name));
+        char *cut = strstr(name, " Airport");
+        if (cut) *cut = '\0';
+        place_label(p, name, FONT_SMALL, C_SOFT, 3, 7);
+    }
+
+    if (track) {                                                 /* the track, then where it is (or ended) */
+        lv_draw_line_dsc_t tr;
+        lv_draw_line_dsc_init(&tr);
+        tr.color = C_TRACK;
+        tr.width = 4;
+        tr.round_start = tr.round_end = 1;
+        int n = 0;
+        for (uint16_t k = 0; k < a->flight.n; k++) {
+            if (n == RUN_MAX) { draw_run(n, &tr); run[0] = run[n - 1]; n = 1; }
+            to_px(&v, a->flight.pts[k].lat / 1e5, a->flight.pts[k].lon / 1e5, &run[n++]);
+        }
+        draw_run(n, &tr);
+        lv_draw_rect_dsc_t dot;
+        lv_draw_rect_dsc_init(&dot);
+        dot.radius = LV_RADIUS_CIRCLE;
+        dot.bg_color = a->live ? C_TRACK : lv_color_hex(0xb0bec5);
+        dot.border_color = lv_color_white();
+        dot.border_width = 3;
+        lv_canvas_draw_rect(map_canvas, gp.x - 11, gp.y - 11, 23, 23, &dot);
+        t.font = FONT_PANE;
+        t.color = lv_color_white();
+        t.align = LV_TEXT_ALIGN_CENTER;                          /* above the dot: a name may sit to its right */
+        lv_canvas_draw_text(map_canvas, gp.x - 60, gp.y - 42, 120, &t, a->live ? "Gary" : "Landed");
+        t.align = LV_TEXT_ALIGN_LEFT;
+    }
+
+    /* A scale bar, bottom left: a round number of miles, 40 to 160 pixels long. */
+    double px_per_mile = v.ppd_lat / 69.05;
+    static const int STEPS[] = { 1, 2, 5, 10, 25, 50, 100, 250, 500 };
+    int miles = 500;
+    for (size_t k = 0; k < sizeof(STEPS) / sizeof(STEPS[0]); k++)
+        if (STEPS[k] * px_per_mile >= 40) { miles = STEPS[k]; break; }
+    int len = (int)lround(miles * px_per_mile);
+    lv_point_t bar[2] = { { 12, MAP_H - 14 }, { (lv_coord_t)(12 + len), MAP_H - 14 } };
+    d.color = lv_color_white();
+    d.width = 3;
+    lv_canvas_draw_line(map_canvas, bar, 2, &d);
+    char s[16];
+    snprintf(s, sizeof(s), "%d mile%s", miles, miles == 1 ? "" : "s");
+    t.font = FONT_SMALL;
+    t.color = lv_color_white();
+    lv_canvas_draw_text(map_canvas, 12, MAP_H - 36, 100, &t, s);
+
+    lv_obj_invalidate(map_canvas);
+    ESP_LOGI(TAG, "Map drawn in %d ms (zoom %d)", (int)((esp_timer_get_time() - t0) / 1000), zoom);
+}
+
+/* --- Zoom ------------------------------------------------------------------------------ */
+static void zoom_buttons_show(void)
+{
+    if (!zoom_in_b) return;
+    lv_obj_set_style_bg_opa(zoom_in_b, zoom < ZOOM_IN_MAX ? LV_OPA_80 : LV_OPA_30, 0);
+    lv_obj_set_style_bg_opa(zoom_out_b, zoom > -ZOOM_OUT_MAX ? LV_OPA_80 : LV_OPA_30, 0);
+}
+
+static void zoom_set(int z)
+{
+    if (z > ZOOM_IN_MAX) z = ZOOM_IN_MAX;
+    if (z < -ZOOM_OUT_MAX) z = -ZOOM_OUT_MAX;
+    if (z == zoom) return;
+    zoom = z;
+    zoom_buttons_show();
+    map_dirty = true;
+}
+
+static void zoom_cb(lv_event_t *e)
+{
+    zoom_set(zoom + (int)(intptr_t)lv_event_get_user_data(e));
+    gary_timer_cb(NULL);                                         /* draw it now, not in a second */
+}
+
+void gary_shown(void)
+{
+    zoom_set(0);                                                 /* always opens on the whole flight */
+}
+
+/* --- The window ------------------------------------------------------------------------ */
+void gary_build(lv_obj_t *win)
+{
+    g = heap_caps_calloc(1, sizeof(gary_t), MALLOC_CAP_SPIRAM);
+    title_l = text_at(win, 0, 0, WIN_W, FONT_32, lv_color_hex(0xffb74d));
+    line_l  = text_at(win, 0, 44, WIN_W, FONT_BIG, C_TEXT);
+    map_buf = heap_caps_malloc(LV_CANVAS_BUF_SIZE_TRUE_COLOR(MAP_W, MAP_H), MALLOC_CAP_SPIRAM);
+    if (map_buf) {
+        map_canvas = lv_canvas_create(win);
+        lv_canvas_set_buffer(map_canvas, map_buf, MAP_W, MAP_H, LV_IMG_CF_TRUE_COLOR);
+        lv_obj_set_pos(map_canvas, 0, MAP_Y);
+        lv_obj_clear_flag(map_canvas, LV_OBJ_FLAG_CLICKABLE);
+        zoom_in_b = big_button(win, LV_SYMBOL_PLUS, FONT_32, lv_color_hex(0x37474f), ZB_SIZE, ZB_SIZE, zoom_cb, (void *)1);
+        lv_obj_set_pos(zoom_in_b, ZB_X, MAP_Y + 8);
+        zoom_out_b = big_button(win, LV_SYMBOL_MINUS, FONT_32, lv_color_hex(0x37474f), ZB_SIZE, ZB_SIZE, zoom_cb, (void *)-1);
+        lv_obj_set_pos(zoom_out_b, ZB_X, MAP_Y + 16 + ZB_SIZE);
+        lv_obj_set_style_border_color(zoom_in_b, lv_color_white(), 0);
+        lv_obj_set_style_border_width(zoom_in_b, 2, 0);
+        lv_obj_set_style_border_color(zoom_out_b, lv_color_white(), 0);
+        lv_obj_set_style_border_width(zoom_out_b, 2, 0);
+        zoom_buttons_show();
+    }
+    info1_l = text_at(win, 0, MAP_Y + MAP_H + 4, WIN_W, FONT_PANE, C_TEXT);
+    info2_l = text_at(win, 0, MAP_Y + MAP_H + 30, WIN_W, FONT_PANE, C_SOFT);
+    lv_obj_t *credit = text_at(win, 0, 464, WIN_W, &lv_font_montserrat_12, lv_palette_main(LV_PALETTE_GREY));
+    lv_label_set_text(credit, "Positions: adsb.fi and the Open Glider Network. Map: Natural Earth.");
+}
+
+static void words_show(void)
+{
+    char a1[160], a2[160], l1[120], l2[120], when[48], dur[40], tmp[24];
+    int i = gary_pick(g);
+    time_t now = time(NULL);
+    struct tm ny;
+    new_york(now, &ny);
+    fmt_time(tmp, sizeof(tmp), &ny);
+    if (i < 0) {
+        set_text(title_l, "Where's Gary?");
+        set_text(line_l, "No flights seen yet. When Gary flies the Pipistrel N40CQ or the glider N177RF, it shows here.");
+        snprintf(l1, sizeof(l1), "It's %s in New York.", tmp);
+        set_text(info1_l, l1);
+        set_text(info2_l, "");
+        return;
+    }
+    const gary_ac_t *a = &g->ac[i];
+    const gt_flight_t *f = &a->flight;
+    char craft[48];
+    if (a->named) snprintf(craft, sizeof(craft), "the %s %s", a->what, a->reg);
+    else snprintf(craft, sizeof(craft), "the %s", a->what);
+    double lat, lon;
+    int32_t alt = 0;
+    gt_last(f, &lat, &lon, &alt);
+    float nm, miles_away, brg;
+    const airport_t *near = airport_near(lat, lon, &nm);
+    const map_region_t *region = map_region_at(lat, lon);          /* "over New York" */
+    geo_great_circle(HOME_LAT, HOME_LON, lat, lon, &miles_away, &brg);
+    miles_away *= 1.15078f;
+    char away[24];
+    with_commas(away, sizeof(away), lroundf(miles_away / 10) * 10);
+    if (a->live) {
+        set_text(title_l, g->demo && i == 0 ? "Gary is flying! (pretend)" : "Gary is flying!");
+        if (region && near) snprintf(a1, sizeof(a1), "In %s over %s, %s %s.", craft, region->name, nm < 2 ? "at" : "near", near->name);
+        else if (region) snprintf(a1, sizeof(a1), "In %s over %s.", craft, region->name);
+        else if (near) snprintf(a1, sizeof(a1), "In %s, %s %s.", craft, nm < 2 ? "at" : "near", near->name);
+        else snprintf(a1, sizeof(a1), "In %s.", craft);
+        set_text(line_l, a1);
+        char ft[16];
+        with_commas(ft, sizeof(ft), (alt + 50) / 100 * 100);
+        duration(dur, sizeof(dur), (uint32_t)(now > f->start ? now - f->start : 0));
+        if (a->seen_kt >= 5) {                                   /* knots to mph, to the nearest 5 */
+            int mph = (int)lroundf(a->seen_kt * 1.15078f / 5) * 5;
+            snprintf(l1, sizeof(l1), "%s feet up at %d mph. Flying for %s.", ft, mph, dur);
+        } else {
+            snprintf(l1, sizeof(l1), "%s feet up. Flying for %s.", ft, dur);
+        }
+        snprintf(l2, sizeof(l2), "It's %s in New York, %s miles from you.", tmp, away);
+    } else {
+        set_text(title_l, "Gary's last flight");
+        which_day(when, sizeof(when), f->start);
+        duration(dur, sizeof(dur), f->end - f->start);
+        snprintf(a2, sizeof(a2), "In %s, %s, for %s.", craft, when, dur);
+        set_text(line_l, a2);
+        float nm0;
+        const airport_t *from = airport_near(f->pts[0].lat / 1e5, f->pts[0].lon / 1e5, &nm0);
+        const map_region_t *home = map_region_at(f->pts[0].lat / 1e5, f->pts[0].lon / 1e5);
+        char st[32] = "";
+        if (home) snprintf(st, sizeof(st), ", %s", home->name);
+        if (from && nm0 < 5 && near && nm < 3 && from == near) snprintf(l1, sizeof(l1), "From %s%s, and back again.", from->name, st);
+        else if (from && nm0 < 5 && near && nm < 3) snprintf(l1, sizeof(l1), "From %s%s to %s.", from->name, st, near->name);
+        else if (from && nm0 < 5) snprintf(l1, sizeof(l1), "From %s%s.", from->name, st);
+        else if (region) snprintf(l1, sizeof(l1), "Landed in %s.", region->name);
+        else l1[0] = '\0';
+        snprintf(l2, sizeof(l2), "It's %s in New York, %s miles from you.", tmp, away);
+    }
+    set_text(info1_l, l1);
+    set_text(info2_l, l2);
+}
+
+/* --- The question: "Gary is flying!" --------------------------------------------------- */
+static lv_obj_t *popup, *popup_line;
+static uint32_t asked_for;                 /* the flight (its start) she said yes to */
+static time_t snooze_until;
+
+static void popup_hide(void) { if (popup) lv_obj_add_flag(popup, LV_OBJ_FLAG_HIDDEN); }
+
+static void popup_yes_cb(lv_event_t *e)
+{
+    int i = gary_pick(g);
+    asked_for = i >= 0 ? g->ac[i].flight.start : 1;
+    popup_hide();
+    win_show(WIN_GARY);
+    ESP_LOGI(TAG, "Popup: yes, show me");
+}
+
+static void popup_no_cb(lv_event_t *e)
+{
+    snooze_until = time(NULL) + SNOOZE_S;
+    popup_hide();
+    ESP_LOGI(TAG, "Popup: not now (asks again in an hour)");
+}
+
+void gary_popup_build(void)
+{
+    popup = full_screen_layer(lv_layer_top());               /* covers everything: taps behind do nothing */
+    lv_obj_set_style_bg_opa(popup, LV_OPA_70, 0);
+    lv_obj_add_flag(popup, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
+    lv_obj_t *box = lv_obj_create(popup);
+    lv_obj_remove_style_all(box);
+    lv_obj_set_size(box, 640, 400);
+    lv_obj_center(box);
+    lv_obj_set_style_bg_color(box, lv_color_hex(0x1b2333), 0);
+    lv_obj_set_style_bg_opa(box, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(box, 24, 0);
+    lv_obj_set_style_border_color(box, C_GARY, 0);
+    lv_obj_set_style_border_width(box, 6, 0);
+    lv_obj_clear_flag(box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_t *t = text_at(box, 0, 28, 640, FONT_HUGE, lv_color_hex(0xffb74d));
+    lv_label_set_text(t, "Gary is flying!");
+    lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
+    popup_line = text_at(box, 30, 96, 580, FONT_32, C_TEXT);
+    lv_obj_set_style_text_align(popup_line, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_t *yes = big_button(box, "Yes, show me", FONT_32, C_GARY, 280, 120, popup_yes_cb, NULL);
+    lv_obj_set_pos(yes, 30, 232);
+    lv_obj_t *no = big_button(box, "Not now", FONT_32, lv_color_hex(0x455a64), 280, 120, popup_no_cb, NULL);
+    lv_obj_set_pos(no, 330, 232);
+    lv_obj_t *hint = text_at(box, 330, 358, 280, FONT_SMALL, C_SOFT);
+    lv_label_set_text(hint, "Asks again in an hour");
+    lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
+}
+
+static void popup_check(void)
+{
+    int i = gary_pick(g);
+    bool live = i >= 0 && g->ac[i].live;
+    bool shown = popup && !lv_obj_has_flag(popup, LV_OBJ_FLAG_HIDDEN);
+    if (!live || night_now) { if (shown) popup_hide(); return; }   /* night: asks again when she wakes it */
+    uint32_t flight = g->ac[i].flight.start;
+    if (win_now == WIN_GARY) {                               /* she's looking already */
+        asked_for = flight;
+        if (shown) popup_hide();
+        return;
+    }
+    if (shown || asked_for == flight || time(NULL) < snooze_until) return;
+    char buf[96];
+    if (g->ac[i].named) snprintf(buf, sizeof(buf), "Up in the %s %s.\nWould you like to see where?", g->ac[i].what, g->ac[i].reg);
+    else snprintf(buf, sizeof(buf), "Up in the %s.\nWould you like to see where?", g->ac[i].what);
+    lv_label_set_text(popup_line, buf);
+    lv_obj_clear_flag(popup, LV_OBJ_FLAG_HIDDEN);
+    ESP_LOGI(TAG, "Popup: Gary is flying (%s)", g->ac[i].reg);
+}
+
+void gary_timer_cb(lv_timer_t *t)
+{
+    static uint32_t seen;
+    static int ticks;
+    if (!g) return;
+    bool fresh = gary_version() != seen;
+    if (fresh) {
+        seen = gary_version();
+        gary_get(g);
+        map_dirty = true;
+    }
+    if (fresh || ++ticks >= 30) {                            /* the words: when new, and every 30 s (clock, minutes) */
+        ticks = 0;
+        words_show();
+    }
+    if (zoom != 0 && lv_disp_get_inactive_time(NULL) > ZOOM_BACK_MS) zoom_set(0);   /* left zoomed: tidy up */
+    if (map_dirty && win_now == WIN_GARY) {                  /* drawn only when it can be seen */
+        int i = gary_pick(g);
+        map_draw(i >= 0 ? &g->ac[i] : NULL);
+        map_dirty = false;
+    }
+    popup_check();
+}
