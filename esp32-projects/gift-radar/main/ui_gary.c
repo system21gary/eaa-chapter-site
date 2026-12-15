@@ -37,13 +37,14 @@
 
 static const char *TAG = "garyui";
 
-#define MAP_W   600
+#define MAP_W   WIN_W
 #define MAP_H   286
 #define MAP_Y   112
 #define HOME_LAT 52.41                       /* Solihull: for "3,270 miles from you" */
 #define HOME_LON -1.78
-#define BASE_LAT 43.0512                     /* 5B2, Saratoga County: the map before any flight */
-#define BASE_LON -73.8612
+#define BASE_CODE "KALB"                     /* Albany International: the map before any flight */
+#define BASE_LAT 42.7483
+#define BASE_LON -73.8017
 #define C_TRACK  lv_color_hex(0xffa040)
 #define C_WATER  lv_color_hex(0x4fc3f7)
 #define SNOOZE_S 3600
@@ -102,26 +103,6 @@ static void which_day(char *out, size_t len, time_t when)
     if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) snprintf(out, len, "today");
     else if (a.tm_year == c.tm_year && a.tm_yday == c.tm_yday) snprintf(out, len, "yesterday");
     else snprintf(out, len, "on %s %d %s", DAYS[a.tm_wday], a.tm_mday, MONTHS[a.tm_mon]);
-}
-
-/* New York's time without touching TZ (other tasks share it): EST, or EDT
- * from the second Sunday in March to the first Sunday in November, 2 am. */
-static void new_york(time_t utc, struct tm *out)
-{
-    struct tm u;
-    gmtime_r(&utc, &u);
-    int y = u.tm_year;
-    struct tm m = { .tm_year = y, .tm_mon = 2, .tm_mday = 1, .tm_hour = 12 };
-    struct tm n = { .tm_year = y, .tm_mon = 10, .tm_mday = 1, .tm_hour = 12 };
-    mktime(&m);                                               /* only for the weekday of the 1st */
-    mktime(&n);
-    int mar_sun2 = 1 + (7 - m.tm_wday) % 7 + 7;               /* second Sunday in March */
-    int nov_sun1 = 1 + (7 - n.tm_wday) % 7;                   /* first Sunday in November */
-    bool dst = (u.tm_mon > 2 && u.tm_mon < 10)
-            || (u.tm_mon == 2 && (u.tm_mday > mar_sun2 || (u.tm_mday == mar_sun2 && u.tm_hour >= 7)))
-            || (u.tm_mon == 10 && (u.tm_mday < nov_sun1 || (u.tm_mday == nov_sun1 && u.tm_hour < 6)));
-    time_t local = utc - (dst ? 4 : 5) * 3600;
-    gmtime_r(&local, out);
 }
 
 static void with_commas(char *out, size_t len, long v)
@@ -218,6 +199,83 @@ static bool place_label(lv_point_t p, const char *name, const lv_font_t *font, l
     return true;
 }
 
+/* An aeroplane at the head of the track, pointing the way it was going
+ * (from the last point at least 8 px back): a glider for N177RF, a
+ * motor-glider (with a propeller) for the Pipistrel and anything else.
+ * Filled pieces with a white edge round them; a dot if there's no
+ * direction. Gary chose these two from six on 15 Dec.                   */
+typedef struct { float f, r; } fr_t;                            /* forward, right: px */
+typedef struct { uint8_t n; fr_t p[7]; } piece_t;
+static const piece_t GLIDER[5] = {
+    { 5, { { 14, 0 }, { 11, 1.6f }, { -14, 1 }, { -14, -1 }, { 11, -1.6f } } },     /* fuselage */
+    { 4, { { 3, 1 }, { 1.5f, 25 }, { -0.5f, 25 }, { -1.5f, 1 } } },                /* wings */
+    { 4, { { 3, -1 }, { 1.5f, -25 }, { -0.5f, -25 }, { -1.5f, -1 } } },
+    { 4, { { -12, 0.5f }, { -12.5f, 6 }, { -14.5f, 6 }, { -14.5f, 0.5f } } },      /* T-tail */
+    { 4, { { -12, -0.5f }, { -12.5f, -6 }, { -14.5f, -6 }, { -14.5f, -0.5f } } },
+};
+static const piece_t MOTOR_GLIDER[5] = {
+    { 7, { { 13, 0 }, { 10, 3 }, { 2, 3 }, { -14, 0.8f }, { -14, -0.8f }, { 2, -3 }, { 10, -3 } } },
+    { 4, { { 4, 1.5f }, { 1.5f, 22 }, { -0.5f, 22 }, { -2.5f, 1.5f } } },
+    { 4, { { 4, -1.5f }, { 1.5f, -22 }, { -0.5f, -22 }, { -2.5f, -1.5f } } },
+    { 4, { { -12, 0.5f }, { -12.5f, 6 }, { -14.5f, 6 }, { -14.5f, 0.5f } } },
+    { 4, { { -12, -0.5f }, { -12.5f, -6 }, { -14.5f, -6 }, { -14.5f, -0.5f } } },
+};
+
+static void plane_draw(const gary_ac_t *a, const view_t *v, lv_point_t p, lv_color_t col)
+{
+    float dx = 0, dy = 0;
+    for (int k = (int)a->flight.n - 2; k >= 0; k--) {
+        lv_point_t q;
+        to_px(v, a->flight.pts[k].lat / 1e5, a->flight.pts[k].lon / 1e5, &q);
+        dx = p.x - q.x;
+        dy = p.y - q.y;
+        if (dx * dx + dy * dy >= 64) break;
+    }
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len < 8) {                                               /* nowhere to point: a dot */
+        lv_draw_rect_dsc_t dot;
+        lv_draw_rect_dsc_init(&dot);
+        dot.radius = LV_RADIUS_CIRCLE;
+        dot.bg_color = col;
+        dot.border_color = lv_color_white();
+        dot.border_width = 3;
+        lv_canvas_draw_rect(map_canvas, p.x - 11, p.y - 11, 23, 23, &dot);
+        return;
+    }
+    float fx = dx / len, fy = dy / len;                          /* forward, on screen */
+    float rx = -fy, ry = fx;                                     /* to its right */
+    bool glider = a->what && strcmp(a->what, "glider") == 0;
+    const piece_t *pc = glider ? GLIDER : MOTOR_GLIDER;
+    lv_point_t e[8];
+#define XY(o, q) ((o).x = (lv_coord_t)lroundf(p.x + (q).f * fx + (q).r * rx), \
+                  (o).y = (lv_coord_t)lroundf(p.y + (q).f * fy + (q).r * ry))
+    lv_draw_line_dsc_t d;                                        /* a white edge round every piece */
+    lv_draw_line_dsc_init(&d);
+    d.round_start = d.round_end = 1;
+    d.color = lv_color_white();
+    d.width = 3;
+    for (int s = 0; s < 5; s++) {
+        for (int i = 0; i < pc[s].n; i++) XY(e[i], pc[s].p[i]);
+        e[pc[s].n] = e[0];
+        lv_canvas_draw_line(map_canvas, e, pc[s].n + 1, &d);
+    }
+    lv_draw_rect_dsc_t r;                                        /* then the pieces, filled */
+    lv_draw_rect_dsc_init(&r);
+    r.bg_color = col;
+    for (int s = 0; s < 5; s++) {
+        for (int i = 0; i < pc[s].n; i++) XY(e[i], pc[s].p[i]);
+        lv_canvas_draw_polygon(map_canvas, e, pc[s].n, &r);
+    }
+    if (!glider) {                                               /* a propeller across the nose */
+        static const fr_t PROP[2] = { { 14.5f, -5 }, { 14.5f, 5 } };
+        XY(e[0], PROP[0]);
+        XY(e[1], PROP[1]);
+        d.width = 2;
+        lv_canvas_draw_line(map_canvas, e, 2, &d);
+    }
+#undef XY
+}
+
 static bool on_map(const view_t *v, double lat, double lon, lv_point_t *p)
 {
     to_px(v, lat, lon, p);
@@ -291,8 +349,8 @@ static void map_draw(const gary_ac_t *a)
     if (track) {
         const gt_point_t *last = &a->flight.pts[a->flight.n - 1];
         to_px(&v, last->lat / 1e5, last->lon / 1e5, &gp);
-        used[nu++] = (lv_area_t){ gp.x - 30, gp.y - 44, gp.x + 30, gp.y - 14 };   /* "Gary" above ... */
-        used[nu++] = (lv_area_t){ gp.x - 13, gp.y - 13, gp.x + 13, gp.y + 13 };   /* ... and its dot */
+        used[nu++] = (lv_area_t){ gp.x - 30, gp.y - 54, gp.x + 30, gp.y - 24 };   /* "Gary" above ... */
+        used[nu++] = (lv_area_t){ gp.x - 26, gp.y - 26, gp.x + 26, gp.y + 26 };   /* ... and the aeroplane (wingspan 50) */
     }
     used[nu++] = (lv_area_t){ 0, MAP_H - 40, 170, MAP_H };          /* the scale bar */
 
@@ -303,7 +361,7 @@ static void map_draw(const gary_ac_t *a)
         from = airport_near(a->flight.pts[0].lat / 1e5, a->flight.pts[0].lon / 1e5, &nm);
         if (nm > 5) from = NULL;
     } else {
-        from = airport_find("5B2");
+        from = airport_find(BASE_CODE);
     }
     char name[40];
     lv_point_t p;
@@ -311,8 +369,8 @@ static void map_draw(const gary_ac_t *a)
         strlcpy(name, from->name, sizeof(name));
         char *cut = strstr(name, " Airport");                   /* "Saratoga County" */
         if (cut) *cut = '\0';
-        bool under = abs(p.x - gp.x) < 14 && abs(p.y - gp.y) < 14;   /* Gary is at (or over) it */
-        place_label(p, name, FONT_SMALL, lv_color_white(), 4, under ? 15 : 8);
+        bool under = abs(p.x - gp.x) < 26 && abs(p.y - gp.y) < 26;   /* Gary is at (or over) it */
+        place_label(p, name, FONT_SMALL, lv_color_white(), 4, under ? 28 : 8);
     }
     uint32_t min_people = miles_tall < 60 ? 20000 : miles_tall < 150 ? 50000 : miles_tall < 400 ? 150000 : 500000;
     int towns = 0;
@@ -338,7 +396,7 @@ static void map_draw(const gary_ac_t *a)
         lv_draw_line_dsc_t tr;
         lv_draw_line_dsc_init(&tr);
         tr.color = C_TRACK;
-        tr.width = 4;
+        tr.width = 3;
         tr.round_start = tr.round_end = 1;
         int n = 0;
         for (uint16_t k = 0; k < a->flight.n; k++) {
@@ -346,17 +404,11 @@ static void map_draw(const gary_ac_t *a)
             to_px(&v, a->flight.pts[k].lat / 1e5, a->flight.pts[k].lon / 1e5, &run[n++]);
         }
         draw_run(n, &tr);
-        lv_draw_rect_dsc_t dot;
-        lv_draw_rect_dsc_init(&dot);
-        dot.radius = LV_RADIUS_CIRCLE;
-        dot.bg_color = a->live ? C_TRACK : lv_color_hex(0xb0bec5);
-        dot.border_color = lv_color_white();
-        dot.border_width = 3;
-        lv_canvas_draw_rect(map_canvas, gp.x - 11, gp.y - 11, 23, 23, &dot);
+        plane_draw(a, &v, gp, a->live ? C_TRACK : lv_color_hex(0xb0bec5));
         t.font = FONT_PANE;
         t.color = lv_color_white();
         t.align = LV_TEXT_ALIGN_CENTER;                          /* above the dot: a name may sit to its right */
-        lv_canvas_draw_text(map_canvas, gp.x - 60, gp.y - 42, 120, &t, a->live ? "Gary" : "Landed");
+        lv_canvas_draw_text(map_canvas, gp.x - 60, gp.y - 52, 120, &t, a->live ? "Gary" : "Landed");
         t.align = LV_TEXT_ALIGN_LEFT;
     }
 
@@ -470,7 +522,8 @@ static void words_show(void)
     char away[24];
     with_commas(away, sizeof(away), lroundf(miles_away / 10) * 10);
     if (a->live) {
-        set_text(title_l, g->demo && i == 0 ? "Gary is flying! (pretend)" : "Gary is flying!");
+        set_text(title_l, g->demo && i == 0 ? "Gary is flying! (pretend)"
+                        : g->test && i == 0 ? "Gary is flying! (test)" : "Gary is flying!");
         if (region && near) snprintf(a1, sizeof(a1), "In %s over %s, %s %s.", craft, region->name, nm < 2 ? "at" : "near", near->name);
         else if (region) snprintf(a1, sizeof(a1), "In %s over %s.", craft, region->name);
         else if (near) snprintf(a1, sizeof(a1), "In %s, %s %s.", craft, nm < 2 ? "at" : "near", near->name);
@@ -487,7 +540,7 @@ static void words_show(void)
         }
         snprintf(l2, sizeof(l2), "It's %s in New York, %s miles from you.", tmp, away);
     } else {
-        set_text(title_l, "Gary's last flight");
+        set_text(title_l, g->test && i == 0 ? "Gary's last flight (test)" : "Gary's last flight");
         which_day(when, sizeof(when), f->start);
         duration(dur, sizeof(dur), f->end - f->start);
         snprintf(a2, sizeof(a2), "In %s, %s, for %s.", craft, when, dur);

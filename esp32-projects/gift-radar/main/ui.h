@@ -1,19 +1,19 @@
 /*
  * Gift Radar · ui.h: what main.c and the parts of the screen (ui_*.c) share.
  *
- * The screen: three windows on the left (600 x 480) and three big buttons
- * down the right (192 wide), always there, always the same:
+ * The screen: three windows on the left (640 x 480) and two big buttons
+ * down the right (152 wide) naming the other two windows (ui.c):
  *
  *   Weather          ui_home.c    Solihull: clock, today, the next days
  *   Planes           ui_planes.c  the radar for Birmingham (ui_radar.c)
  *   Where's Gary?    ui_gary.c    N40CQ or N177RF: flying now, or the last flight
  *
- * The buttons are the only things that react to a touch (and the popup's
- * two buttons, and a tap at night). She stays on the window she chose.
+ * The buttons are the only things that react to a touch (and + / - on
+ * Gary's map, the popup's two buttons, and a tap at night). She stays on the window she chose.
  *
  * Only the LVGL task may touch these (the golden rule from lesson 04):
  * other tasks post to ui_queue or adsb_queue, or keep their own data
- * behind a lock (forecast.c, gary.c, weather.c).
+ * behind a lock (forecast.c, gary.c).
  */
 #pragma once
 
@@ -28,7 +28,6 @@
 #include "adsb.h"
 #include "airports.h"
 #include "traffic.h"
-#include "weather.h"
 #include "webconfig.h"
 #include "vitals.h"
 
@@ -51,12 +50,12 @@ void screen_wdt_cb(lv_timer_t *t);
 void ui_queue_timer_cb(lv_timer_t *t);
 void wifi_setup_again(void);                    /* restart into the phone setup, keeping the old Wi-Fi */
 
-/* ---- ui.c: the screen, the three buttons, which window shows ----------------- */
+/* ---- ui.c: the screen, the two buttons, which window shows ------------------- */
 #define SCREEN_W   800
 #define SCREEN_H   480
-#define WIN_W      600                          /* the windows: x 0..599 */
-#define NAV_X      608                          /* the buttons: x 608..799 */
-#define NAV_W      192
+#define WIN_W      640                          /* the windows: x 0..639 */
+#define NAV_X      648                          /* the buttons: x 648..799 */
+#define NAV_W      152
 
 typedef enum { WIN_WEATHER, WIN_PLANES, WIN_GARY, WIN_COUNT } win_t;
 extern win_t win_now;
@@ -111,6 +110,7 @@ bool clock_set(void);                           /* the network clock has answere
 void clock_timer_cb(lv_timer_t *t);             /* 4x a second: clocks, night */
 void fmt_time(char *out, size_t len, const struct tm *t);   /* "7:15 pm" or "19:15" */
 const char *part_of_day(int hour);             /* "Morning", "Afternoon", "Evening", "Night" */
+void new_york(time_t utc, struct tm *out);      /* the time in New York, whatever TZ says */
 extern const char *const MONTHS[12];            /* "January" ... */
 extern const char *const DAYS[7];               /* "Sunday" ... (tm_wday) */
 
@@ -131,7 +131,6 @@ void config_apply(void);
 #define SWEEP_FRAME_MS  80
 #define MOTION_TICK_MS 100
 #define DECLUTTER_MS  3000
-#define WIND_FROM_SOUTH(d) ((d) > 90 && (d) < 270)
 
 extern const uint8_t RANGES_NM[3];
 #define RANGE_COUNT (sizeof(RANGES_NM) / sizeof(RANGES_NM[0]))
@@ -157,24 +156,17 @@ void motion_timer_cb(lv_timer_t *t);
 void declutter_timer_cb(lv_timer_t *t);
 
 extern lv_obj_t *rwy_obj;
-extern int wx_arrow_deg;
-extern char wx_arrow_text[16];
-extern bool wx_arrow_dim;
-extern int wx_fav;
 extern ru_result_t *use;
 extern int use_rwy;
 extern uint8_t use_end;
 extern char use_names[16];
-extern bool use_tail;
 void runways_create(void);
 
-/* ---- ui_planes.c: the Planes window: live data in, the side, the wind ---------------- */
+/* ---- ui_planes.c: the Planes window: live data in, the side ------------------------- */
 extern QueueHandle_t adsb_queue;
-extern weather_t *wx;                           /* EGBB's METAR: the wind arrow, the runway in use */
 void planes_build(lv_obj_t *win);
 void adsb_where(double *lat, double *lon, unsigned *range_nm);
 void adsb_timer_cb(lv_timer_t *t);
-void weather_timer_cb(lv_timer_t *t);
 void plane_label(const aircraft_t *a, char *out, size_t len);   /* "Ryanair", or the callsign */
 void status_vitals(vitals_t *v);                /* each feed: when it last delivered */
 

@@ -90,6 +90,9 @@ static esp_err_t page_get(httpd_req_t *req)
         httpd_req_get_url_query_str(req, q, sizeof(q));
         if (strncmp(q, "ok", 2) == 0) strlcpy(msg, "&#10003; Saved", sizeof(msg));
         else if (strncmp(q, "demo", 4) == 0) strlcpy(msg, "&#10003; A pretend flight for 3 minutes: look at the screen", sizeof(msg));
+        else if (strncmp(q, "test", 4) == 0) strlcpy(msg, "&#10003; Following it as Gary: it shows when adsb.fi next hears it (within a minute)", sizeof(msg));
+        else if (strncmp(q, "stop", 4) == 0) strlcpy(msg, "&#10003; Test stopped: N40CQ is back", sizeof(msg));
+        else if (strncmp(q, "bad", 3) == 0) strlcpy(msg, "That isn't a hex code: six characters, 0-9 and a-f, e.g. a1a87e", sizeof(msg));
     }
     char esc[100];
     httpd_resp_set_type(req, "text/html");
@@ -116,6 +119,19 @@ static esp_err_t page_get(httpd_req_t *req)
     OUT("<button>Save</button></form>");
     OUT("<h2>Where's Gary?</h2><p class=n>Try the window and the \"Gary is flying\" question with a pretend flight round Saratoga for 3 minutes. Nothing is saved.</p>");
     OUT("<form method=post action=/demo><button style='background:#e6a04d'>Pretend Gary is flying</button></form>");
+    char th[7] = "";
+    uint32_t left = 0;
+    if (W.test_status) W.test_status(th, &left);
+    OUT("<h3>Test with a real aircraft</h3>");
+    if (th[0]) {
+        OUT("<p>Following <b>%s</b> as Gary, in N40CQ's place: %u minute%s left. Nothing is saved.</p>", th, (unsigned)left, left == 1 ? "" : "s");
+        OUT("<form method=post action=/test><input type=hidden name=hex value=''><button style='background:#e6a04d'>Stop the test</button></form>");
+    } else {
+        OUT("<p class=n>Follow any aircraft as if it were Gary, for an hour, in N40CQ's place: the map, the words and \"Gary is flying!\" all work as for real. "
+            "Its hex code (ICAO address) is on <a style='color:#9ad' href='https://globe.adsb.fi/'>globe.adsb.fi</a>. Nothing is saved.</p>");
+        OUT("<form method=post action=/test><label>Hex code</label><input name=hex maxlength=6 placeholder=a1a87e autocapitalize=none autocomplete=off>");
+        OUT("<button style='background:#e6a04d'>Follow it as Gary</button></form>");
+    }
     html_escape(c.wifi, esc, sizeof(esc));
     OUT("<h2>Wi-Fi</h2><p class=n>Now on <b>%s</b>. To change it, give the new one; the radar restarts and joins it.</p>", esc);
     OUT("<form method=post action=/wifi><label>New Wi-Fi name</label><input name=ssid maxlength=32 autocapitalize=none>");
@@ -142,7 +158,7 @@ static esp_err_t page_get(httpd_req_t *req)
         OUT("x.onload=function(){s.textContent=x.responseText};x.onerror=function(){s.textContent='Lost the connection: try again.'};"
             "s.textContent='Sending...';x.send(f)}</script>");
     }
-    OUT("<p class=n>Home network only. Data: adsb.fi, OGN, Open-Meteo (Met Office), aviationweather.gov, OurAirports, Natural Earth.</p></body></html>");
+    OUT("<p class=n>Home network only. Data: adsb.fi, OGN, Open-Meteo (Met Office), OurAirports, Natural Earth.</p></body></html>");
     return httpd_resp_send_chunk(req, NULL, 0);
 }
 
@@ -202,6 +218,16 @@ static esp_err_t demo_post(httpd_req_t *req)
     if (!from_lan(req)) return refuse(req);
     if (W.demo) W.demo();
     return back(req, "demo");
+}
+
+static esp_err_t test_post(httpd_req_t *req)
+{
+    if (!from_lan(req)) return refuse(req);
+    char body[64], hex[16] = "";
+    if (read_body(req, body, sizeof(body)) < 0) return httpd_resp_send_err(req, HTTPD_400_BAD_REQUEST, "Too long");
+    form_get(body, "hex", hex, sizeof(hex));
+    if (!W.test || !W.test(hex)) return back(req, "bad");
+    return back(req, hex[0] ? "test" : "stop");
 }
 
 static void restart_cb(void *arg) { esp_restart(); }
@@ -294,7 +320,7 @@ void webconfig_start(const webconfig_t *cfg)
     hc.stack_size = 6144;
     hc.max_open_sockets = 5;                                   /* ticket 21: a TV and a laptop watching too */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 10;                                  /* 7 in use (5 here, 2 in healthweb.c) */
+    hc.max_uri_handlers = 10;                                  /* 8 in use (6 here, 2 in healthweb.c) */
     if (httpd_start(&server, &hc) != ESP_OK) { ESP_LOGE(TAG, "Settings page didn't start"); return; }
     const httpd_uri_t u[] = {
         { .uri = "/", .method = HTTP_GET, .handler = page_get },
@@ -302,6 +328,7 @@ void webconfig_start(const webconfig_t *cfg)
         { .uri = "/wifi", .method = HTTP_POST, .handler = wifi_post },
         { .uri = "/update", .method = HTTP_POST, .handler = update_post },   /* ticket 20 */
         { .uri = "/demo", .method = HTTP_POST, .handler = demo_post },       /* gift: a pretend flight */
+        { .uri = "/test", .method = HTTP_POST, .handler = test_post },       /* gift: a real aircraft as Gary */
     };
     for (size_t i = 0; i < sizeof(u) / sizeof(u[0]); i++) httpd_register_uri_handler(server, &u[i]);
     esp_netif_ip_info_t me;

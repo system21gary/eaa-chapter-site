@@ -28,8 +28,6 @@ idf_component_register(
         "webconfig.c"
         "health.c"
         "healthweb.c"
-        "wx.c"
-        "weather.c"
         "runway_use.c"
         "vitals.c"
         "../components/waveshare_rgb_lcd_port.c"

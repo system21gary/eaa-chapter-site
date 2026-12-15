@@ -53,6 +53,7 @@ typedef struct {
 typedef struct {
     gary_ac_t ac[GARY_N];
     bool      demo;                       /* ac[0]'s flight is pretend (the settings page) */
+    bool      test;                       /* ac[0] is another aircraft, as a test (gary_test) */
 } gary_t;
 
 void gary_start(EventGroupHandle_t net, EventBits_t online_bit);
@@ -82,3 +83,14 @@ void gary_stats(gary_stats_t *out);
  * Saratoga County Airport (5B2) for 3 minutes, as N40CQ. Never saved;
  * the real last flight comes back afterwards.                         */
 void gary_demo(void);
+
+/* The settings page's test: follow another aircraft (its ICAO hex, e.g.
+ * "a1a87e") in N40CQ's place for an hour, as if it were Gary: the map,
+ * the words and "Gary is flying!" all work as for real. Never saved; the
+ * real N40CQ and its last flight come back afterwards. "" stops it now.
+ * false if the hex isn't six hex digits.                              */
+bool gary_test(const char *hex);
+void gary_test_status(char hex[7], uint32_t *minutes_left);   /* "" when none */
+
+/* What adsb.c asks adsb.fi for: "a4aa89,a134ab", plus a test aircraft. */
+void gary_hexes(char *out, size_t len);

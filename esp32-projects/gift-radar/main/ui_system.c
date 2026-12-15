@@ -208,11 +208,11 @@ void offline_build(void)
     lv_obj_set_style_bg_color(offline_box, lv_palette_darken(LV_PALETTE_AMBER, 4), 0);
     lv_obj_set_style_bg_opa(offline_box, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(offline_box, 14, 0);
-    offline_text = text_at(offline_box, 16, 10, 330, FONT_BIG, lv_color_white());
+    offline_text = text_at(offline_box, 16, 10, 370, FONT_BIG, lv_color_white());
     offline_btn = big_button(offline_box, "Wi-Fi setup", FONT_BIG, lv_color_hex(0x37474f), 220, 64, NULL, NULL);
     lv_obj_add_event_cb(offline_btn, hold_cb, LV_EVENT_ALL, NULL);
-    lv_obj_set_pos(offline_btn, 364, 8);
-    offline_hint = text_at(offline_box, 340, 76, 260, FONT_SMALL, lv_color_white());
+    lv_obj_set_pos(offline_btn, WIN_W - 236, 8);
+    offline_hint = text_at(offline_box, WIN_W - 260, 76, 260, FONT_SMALL, lv_color_white());
     lv_obj_set_style_text_align(offline_hint, LV_TEXT_ALIGN_CENTER, 0);
     lv_label_set_text(offline_hint, "Hold for 3 seconds");
     lv_obj_add_flag(offline_box, LV_OBJ_FLAG_HIDDEN);

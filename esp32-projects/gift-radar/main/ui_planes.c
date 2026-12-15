@@ -1,9 +1,9 @@
 /*
  * Gift Radar · the Planes window: the radar (ui_radar.c) on the left, and a
  * narrow side that says in words what it shows. Also here: each adsb.fi
- * batch coming in, Birmingham's METAR for the wind arrow and the runway in
- * use, and the airline names on the labels. From 1.0's ui_status.c and
- * ui_wx.c, without the lists, the tabs and the banner.
+ * batch coming in (with the runway in use, worked out from the traffic),
+ * and the airline names on the labels. From 1.0's ui_status.c, without
+ * the lists, the tabs and the banner. No wind arrow, so no METAR.
  */
 #include <math.h>
 #include <stdio.h>
@@ -20,10 +20,8 @@
 static const char *TAG = "planes";
 
 QueueHandle_t adsb_queue;
-weather_t *wx;
 #define STALE_S 15                         /* no new data for 15 s: say so */
 #define DROP_S  60                         /* a minute: clear the radar rather than show old planes */
-#define WX_OLD_S (90 * 60)                 /* a METAR this old: the wind arrow goes faint (1.0) */
 static int64_t last_data_us;
 static uint32_t batches;
 static lv_obj_t *count_label, *count_word, *reach_label, *note_label;
@@ -60,7 +58,7 @@ void planes_build(lv_obj_t *win)
 {
     lv_obj_t *side = plain(win, 484, 0, WIN_W - 484, SCREEN_H);
     lv_obj_t *where = text_at(side, 0, 8, WIN_W - 484, FONT_BIG, C_TEXT);
-    lv_label_set_text(where, "Planes\nnear\nBirming-\nham\nAirport");
+    lv_label_set_text(where, "Planes near\nBirmingham\nAirport");
     count_label = text_at(side, 0, 160, WIN_W - 484, FONT_HUGE, lv_palette_lighten(LV_PALETTE_GREEN, 2));
     count_word = text_at(side, 0, 214, WIN_W - 484, FONT_BIG, C_TEXT);
     reach_label = text_at(side, 0, 270, WIN_W - 484, FONT_PANE, C_SOFT);
@@ -99,73 +97,22 @@ void adsb_where(double *lat, double *lon, unsigned *range_nm)
     *range_nm = RANGES_NM[range_idx];
 }
 
-/* --- The runway in use and the wind on the radar (1.0, tickets 23-24) ---------------- */
-static float use_head_kt(void)
-{
-    if (use == NULL || use->rwy < 0 || strcmp(use->code, centre->code) != 0) return NAN;
-    if (wx == NULL || !wx->have || strcmp(wx->code, centre->code) != 0 || wx->r.wspd <= 0 || wx->r.wdir < 0) return NAN;
-    return wx->r.wspd * cosf((wx->r.wdir - use->hdg) * (float)M_PI / 180.0f);
-}
-
+/* --- The runway in use on the radar (1.0, ticket 24: from the traffic) --------------- */
 static void use_radar_update(void)
 {
     int r = -1;
     uint8_t e = 0;
     char nm[16] = "";
-    bool tail = false;
     if (use && use->rwy >= 0 && strcmp(use->code, centre->code) == 0) {
         r = use->rwy;
         e = use->end;
         strlcpy(nm, use->names, sizeof(nm));
-        float h = use_head_kt();
-        tail = !isnan(h) && lroundf(h) <= -1;
     }
-    if (r == use_rwy && e == use_end && tail == use_tail && strcmp(nm, use_names) == 0) return;
+    if (r == use_rwy && e == use_end && strcmp(nm, use_names) == 0) return;
     use_rwy = r;
     use_end = e;
-    use_tail = tail;
     strlcpy(use_names, nm, sizeof(use_names));
     if (rwy_obj) lv_obj_invalidate(rwy_obj);
-}
-
-static void wx_radar_update(void)
-{
-    use_radar_update();
-    int fav = -1, deg = -1;
-    char txt[16] = "";
-    bool dim = false;
-    if (wx && wx->have && strcmp(wx->code, centre->code) == 0 && wx->r.wspd > 0 && wx->r.wdir >= 0) {
-        wx_rwy_t rw[12];
-        int best;
-        size_t n = wx_runways(&wx->r, centre, rw, 12, &best);
-        if (best >= 0 && (size_t)best < n) fav = rw[best].idx;
-        deg = wx->r.wdir;
-        if (wx->r.wgst > wx->r.wspd) snprintf(txt, sizeof(txt), "%dG%d", wx->r.wspd, wx->r.wgst);
-        else snprintf(txt, sizeof(txt), "%d", wx->r.wspd);
-        time_t now = time(NULL);
-        dim = wx->dist_nm > 0 || (now > 1700000000 && wx->r.obs && now - wx->r.obs > WX_OLD_S);
-    }
-    if (fav == wx_fav && deg == wx_arrow_deg && dim == wx_arrow_dim && strcmp(txt, wx_arrow_text) == 0) return;
-    bool flip = WIND_FROM_SOUTH(deg) != WIND_FROM_SOUTH(wx_arrow_deg);
-    wx_fav = fav;
-    wx_arrow_deg = deg;
-    if (flip) radar_draw_background();
-    wx_arrow_dim = dim;
-    strlcpy(wx_arrow_text, txt, sizeof(wx_arrow_text));
-    if (rwy_obj) lv_obj_invalidate(rwy_obj);
-}
-
-void weather_timer_cb(lv_timer_t *t)
-{
-    static uint32_t seen;
-    static int ticks;
-    if (wx == NULL) return;
-    if (weather_version() != seen) {
-        seen = weather_version();
-        weather_get(wx);
-        wx_radar_update();
-    }
-    if (++ticks >= 60) { ticks = 0; wx_radar_update(); }    /* once a minute: an old report goes faint */
 }
 
 /* --- Live traffic (1.0, ticket 12) ----------------------------------------------------
@@ -215,14 +162,6 @@ void status_vitals(vitals_t *v)
     *f = (vitals_feed_t){ .name = "Forecast (Open-Meteo)", .ok = fs.asked - fs.failed, .failed = fs.failed,
                           .age_s = fc.have ? (int32_t)((now - fc.fetched_us) / 1000000) : -1,
                           .state = fc.have ? "ok" : "waiting" };
-
-    weather_stats_t ws;
-    weather_stats(&ws);
-    f = &v->feeds[v->n_feeds++];
-    bool have = wx && wx->have && wx->fetched_us;
-    *f = (vitals_feed_t){ .name = "METAR (wind arrow)", .ok = ws.asked - ws.failed, .failed = ws.failed,
-                          .age_s = have ? (int32_t)((now - wx->fetched_us) / 1000000) : -1,
-                          .state = have ? "ok" : "waiting" };
 
     gary_stats_t gs;
     gary_stats(&gs);

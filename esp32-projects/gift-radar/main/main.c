@@ -1,19 +1,19 @@
 /*
  * Gift Radar, version 1.0: the start. A simpler fork of Plane Radar 1.0
  * (../plane-radar/projects/radar), made as a Christmas present: three
- * windows, three big buttons, nothing else to press. app_main() loads the
+ * windows, two big buttons, nothing else to press. app_main() loads the
  * settings, starts the screen and Wi-Fi, then the data tasks (adsb.c,
- * weather.c, forecast.c, gary.c). Also here: Wi-Fi, reconnecting, the name
+ * forecast.c, gary.c). Also here: Wi-Fi, reconnecting, the name
  * on the network, the one queue other tasks use to reach the screen, and
  * "set up the Wi-Fi again" from the screen.
  *
  * The screen is in ui_*.c, sharing ui.h:
- *   ui.c            the three windows and the three big buttons
+ *   ui.c            the three windows and the two big buttons
  *   ui_widgets.c    text, boxes, buttons (the look)
  *   ui_clock.c      an analogue clock
  *   ui_settings.c   saved settings, brightness, the night clock, the settings page's values
  *   ui_home.c       Weather: the clock, the date, today and the next days (Solihull)
- *   ui_planes.c     Planes: live data in, the side panel, the wind arrow, airline names
+ *   ui_planes.c     Planes: live data in, the side panel, airline names
  *   ui_radar.c      the radar itself (1.0's, for Birmingham only)
  *   ui_gary.c       Where's Gary?: the map, the words, "Gary is flying!"
  *   ui_system.c     updates on trial, crash reports, Wi-Fi setup and help, /health
@@ -240,7 +240,8 @@ static void wifi_event_handler(void *arg, esp_event_base_t base, int32_t id, voi
         xEventGroupSetBits(net_events, NET_ONLINE);        /* adsb.fi task: go */
         wifi_show(text);
         const webconfig_t web = { .get = config_get, .set = config_set,
-                                  .ranges = RANGES_NM, .nranges = RANGE_COUNT, .demo = gary_demo };
+                                  .ranges = RANGES_NM, .nranges = RANGE_COUNT, .demo = gary_demo,
+                                  .test = gary_test, .test_status = gary_test_status };
         webconfig_start(&web);                             /* ticket 19: once; later calls do nothing */
         mdns_announce();                                   /* stage 3: http://mumsradar.local */
         healthweb_start();                                 /* /health on the same server */
@@ -323,7 +324,6 @@ void app_main(void)
     crash_report_check();                            /* any crash since last time? */
     ota_boot_check();                                /* ticket 20: new version on trial? one rolled back? */
     healthweb_init();
-    wx = heap_caps_calloc(1, sizeof(weather_t), MALLOC_CAP_SPIRAM);   /* ticket 23 */
     use = heap_caps_calloc(1, sizeof(ru_result_t), MALLOC_CAP_SPIRAM);   /* ticket 24 */
     if (use) use->rwy = -1;
     const char *why = health_last_restart();         /* ticket 20: a watchdog? say so */
@@ -373,8 +373,6 @@ void app_main(void)
     xTaskCreate(bad_build_task, "badbuild", 2048, NULL, 5, NULL);   /* ticket 20: the rollback test */
 #endif
     adsb_start(net_events, NET_ONLINE, adsb_queue, adsb_where);   /* waits for Wi-Fi by itself */
-    weather_start(net_events, NET_ONLINE);                        /* EGBB's METAR: the wind arrow */
-    weather_watch(centre);
     adsb_runways_at(centre);                                      /* ticket 24: the runway in use */
     forecast_start(net_events, NET_ONLINE);                       /* Solihull's weather */
     gary_start(net_events, NET_ONLINE);                           /* N40CQ and N177RF */

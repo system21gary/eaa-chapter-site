@@ -28,10 +28,11 @@
 #include "ui.h"
 
 #define CARDS 3
+#define CARD_W ((WIN_W - 16) / CARDS)       /* 208: three across the window, 8 px apart */
 #define C_CARD lv_color_hex(0x14213a)
 
 static forecast_t *fc;                       /* in PSRAM: the latest copy */
-static lv_obj_t *face, *day_l, *date_l, *part_l, *now_icon, *temp_l, *words_l, *feels_l, *credit_l;
+static lv_obj_t *face, *ny_l, *day_l, *date_l, *part_l, *now_icon, *temp_l, *words_l, *feels_l, *credit_l;
 static lv_obj_t *card_name[CARDS], *card_icon[CARDS], *card_temp[CARDS], *card_words[CARDS], *card_more[CARDS];
 
 /* --- Little weather pictures, drawn (no image files) -------------------------------- */
@@ -150,25 +151,27 @@ static void icon_set(lv_obj_t *o, int kind)
 void home_build(lv_obj_t *win)
 {
     fc = heap_caps_calloc(1, sizeof(forecast_t), MALLOC_CAP_SPIRAM);
-    face = clock_face_create(win, 4, 6, 240, CLOCK_SECONDS);
-    day_l   = text_at(win, 260, 4, 340, FONT_40, C_TEXT);
-    date_l  = text_at(win, 260, 52, 340, FONT_32, C_TEXT);
-    part_l  = text_at(win, 260, 94, 340, FONT_28, C_SOFT);
+    face = clock_face_create(win, 22, 4, 208, CLOCK_SECONDS);
+    ny_l = text_at(win, 0, 218, 252, FONT_BIG, C_SOFT);      /* Gary's time, under hers */
+    lv_obj_set_style_text_align(ny_l, LV_TEXT_ALIGN_CENTER, 0);
+    day_l   = text_at(win, 260, 4, WIN_W - 260, FONT_40, C_TEXT);
+    date_l  = text_at(win, 260, 52, WIN_W - 260, FONT_32, C_TEXT);
+    part_l  = text_at(win, 260, 94, WIN_W - 260, FONT_28, C_SOFT);
     now_icon = icon_create(win, 252, 130, 84);
     temp_l  = text_at(win, 342, 134, 120, FONT_HUGE, C_TEXT);
-    words_l = text_at(win, 444, 132, 156, FONT_28, C_TEXT);
-    feels_l = text_at(win, 260, 220, 340, FONT_BIG, C_SOFT);
+    words_l = text_at(win, 444, 132, WIN_W - 444, FONT_28, C_TEXT);
+    feels_l = text_at(win, 260, 220, WIN_W - 260, FONT_BIG, C_SOFT);
     lv_label_set_text(words_l, "Waiting for the weather...");
     for (int i = 0; i < CARDS; i++) {
-        lv_obj_t *c = plain(win, i * 204, 262, 192, 196);
+        lv_obj_t *c = plain(win, i * (CARD_W + 8), 262, CARD_W, 196);
         lv_obj_set_style_bg_color(c, C_CARD, 0);
         lv_obj_set_style_bg_opa(c, LV_OPA_COVER, 0);
         lv_obj_set_style_radius(c, 14, 0);
-        card_name[i]  = text_at(c, 0, 6, 192, FONT_28, C_TEXT);
-        card_icon[i]  = icon_create(c, 64, 40, 64);
-        card_temp[i]  = text_at(c, 0, 106, 192, FONT_28, C_TEXT);
-        card_words[i] = text_at(c, 6, 140, 180, FONT_PANE, C_TEXT);
-        card_more[i]  = text_at(c, 6, 166, 180, FONT_PANE, C_SOFT);
+        card_name[i]  = text_at(c, 0, 6, CARD_W, FONT_28, C_TEXT);
+        card_icon[i]  = icon_create(c, (CARD_W - 64) / 2, 40, 64);
+        card_temp[i]  = text_at(c, 0, 106, CARD_W, FONT_28, C_TEXT);
+        card_words[i] = text_at(c, 6, 140, CARD_W - 12, FONT_PANE, C_TEXT);
+        card_more[i]  = text_at(c, 6, 166, CARD_W - 12, FONT_PANE, C_SOFT);
         lv_obj_t *ls[] = { card_name[i], card_temp[i], card_words[i], card_more[i] };
         for (int k = 0; k < 4; k++) lv_obj_set_style_text_align(ls[k], LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(card_words[i], LV_LABEL_LONG_DOT);
@@ -253,6 +256,7 @@ void home_timer_cb(lv_timer_t *t)
         set_text(day_l, "");
         set_text(date_l, "");
         set_text(part_l, "Setting the clock...");
+        set_text(ny_l, "");
     } else {
         struct tm lt;
         localtime_r(&now, &lt);
@@ -263,6 +267,11 @@ void home_timer_cb(lv_timer_t *t)
         fmt_time(tm, sizeof(tm), &lt);
         snprintf(buf, sizeof(buf), "%s, %s", part_of_day(lt.tm_hour), tm);
         set_text(part_l, buf);
+        struct tm ny;
+        new_york(now, &ny);
+        fmt_time(tm, sizeof(tm), &ny);
+        snprintf(buf, sizeof(buf), "New York %s", tm);
+        set_text(ny_l, buf);
         if (lt.tm_mday != last_mday || (lt.tm_min % 10 == 0 && lt.tm_min != last_min)) {   /* a new day; old news */
             last_mday = lt.tm_mday;
             seen--;                                                   /* redo the cards */

@@ -84,7 +84,7 @@ void build_ui(void)
 
     /* ---- The two buttons (words and colours set by win_show) ---- */
     for (int i = 0; i < NAV_N; i++) {
-        navs[i] = big_button(scr, "", FONT_40, C_GARY, NAV_W, NAV_H, nav_cb, (void *)(intptr_t)i);
+        navs[i] = big_button(scr, "", FONT_32, C_GARY, NAV_W, NAV_H, nav_cb, (void *)(intptr_t)i);
         lv_obj_set_pos(navs[i], NAV_X, i * (SCREEN_H - NAV_H));
         lv_obj_set_style_border_color(navs[i], lv_color_white(), 0);
         lv_obj_set_style_border_width(navs[i], 3, 0);
@@ -108,7 +108,6 @@ void build_ui(void)
     lv_timer_create(home_timer_cb, 250, NULL);       /* the Weather window: clock, forecast */
     lv_timer_create(gary_timer_cb, 1000, NULL);      /* Where's Gary? and the question */
     lv_timer_create(adsb_timer_cb, 200, NULL);       /* live traffic */
-    lv_timer_create(weather_timer_cb, 1000, NULL);   /* EGBB's METAR: the wind arrow */
     lv_timer_create(offline_timer_cb, 1000, NULL);
     lv_timer_create(vitals_timer_cb, 10000, NULL);   /* /health */
     lv_timer_create(motion_timer_cb, MOTION_TICK_MS, NULL);

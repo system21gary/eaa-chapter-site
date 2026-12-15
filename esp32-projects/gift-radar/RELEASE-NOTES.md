@@ -26,7 +26,8 @@ The first version: a Christmas present, forked from Plane Radar 1.0
   flying" button for testing.
 
 **Kept from 1.0:** watchdogs and restarts, updates over Wi-Fi with rollback,
-`/health`, crash notes, the radar drawing, runways and the runway in use.
+`/health`, crash notes, the radar drawing, runways and the runway in use
+(from the traffic).
 
 **Dropped:** gliders from OGN on the radar, Movements, the airport picker,
 the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
@@ -41,7 +42,21 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
 
 **Where's Gary? map**
 - **Gary always in the middle of the map**, far enough out for the whole
-  flight round him.
+  flight round him. Before any flight: centred on Albany International.
+- **Test with a real aircraft** (settings page): follow any aircraft by
+  its hex code as Gary for an hour, in N40CQ's place (`gary_test`, `/test`).
+  Tried first on the PC with N206BZ (Breeze A220) climbing out of Albany,
+  15 Dec 20:27 New York time: 47 real positions, one new flight, the popup
+  and the map all as expected.
+- **Bigger windows, slimmer buttons:** windows 600 to 640 px wide, buttons
+  192 to 152 px (text 40 to 32 pt); the map, the forecast cards and the
+  Planes side panel use the extra room.
+- **An aeroplane at the head of Gary's track**, pointing along it (orange
+  flying, grey landed): a glider for N177RF, a motor-glider with a
+  propeller for the Pipistrel (Gary chose them from six). The track is
+  thinner (3 px, was 4).
+- **New York's time on the Weather window**, under the clock
+  ("New York 8:25 pm"); the clock is a little smaller (208 px) to make room.
 - **+ and - buttons** on the map's right edge: in (8 times closer), out to
   the whole Northeast (16 times further). Back to the whole flight when the
   window opens, and after 2 minutes without a touch.
@@ -67,4 +82,8 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
   TAF, visibility, cloud and pressure parsing; the radar's selection halo
   (nothing can be selected); the glider colour bands (no OGN traffic on
   the radar); demo traffic, airport presets and other unused helpers.
+- **Wind arrow removed from the Planes window**, and with it EGBB's METAR
+  (weather.c, wx.c and aviationweather.gov), the green "favoured" runway
+  and the amber tailwind colour. The runway in use stays: it comes from
+  the traffic (runway_use.c), not the weather.
 - Firmware: 2.98 MB to 2.24 MB.

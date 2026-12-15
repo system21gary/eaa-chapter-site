@@ -149,13 +149,17 @@ static bool get(esp_http_client_handle_t *client, body_t *body, const char *url,
     return false;
 }
 
-/* Gary's two aircraft, by their ICAO addresses (gary.h), anywhere. */
+/* Gary's two aircraft, by their ICAO addresses (gary.h), anywhere; and a
+ * test aircraft from the settings page, if there is one. */
 static void gary_poll(esp_http_client_handle_t *client, body_t *body, aircraft_t *all)
 {
     int status;
     uint32_t ms;
     vTaskDelay(pdMS_TO_TICKS(1100));                       /* adsb.fi: one request a second */
-    if (!get(client, body, ADSB_V2 "/hex/" GARY_ADSB_HEXES, &status, &ms)) return;
+    char url[96], hexes[32];
+    gary_hexes(hexes, sizeof(hexes));
+    snprintf(url, sizeof(url), ADSB_V2 "/hex/%s", hexes);
+    if (!get(client, body, url, &status, &ms)) return;
     adsb_stats_t st = { 0 };
     int n = adsb_parse(body->data, body->len, all, PARSE_MAX, &st);
     if (n < 0) { ESP_LOGW(TAG, "Gary: the reply was not valid JSON"); return; }

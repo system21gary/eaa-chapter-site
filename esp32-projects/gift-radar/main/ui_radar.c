@@ -1,6 +1,6 @@
 /*
  * Gift Radar · the radar, from Plane Radar 1.0: range rings, the sweep, the
- * airport's runways with the wind arrow, aircraft with dead reckoning,
+ * airport's runways and the one in use, aircraft with dead reckoning,
  * trails, decluttering. For the gift: always Birmingham, a fixed range,
  * airline names on the labels ("Ryanair", not "RYR4TK"), and nothing on it
  * reacts to a touch. It all lives in radar_win, the Planes window, whose
@@ -34,7 +34,6 @@ const uint8_t RANGES_NM[] = { 15, 25, 50 };
  * (Ticket 18 remembers your choice through a reboot.)                       */
 const airport_t *centre;
 lv_obj_t *radar_canvas;
-int wx_arrow_deg = -1;                /* ticket 23: where the wind comes from (the arrow); -1: none */
 lv_color_t *radar_buf;
 
 /* A point 'r' pixels from the centre at compass bearing 'deg'.
@@ -88,10 +87,9 @@ void radar_draw_background(void)
     lbl.color = lv_palette_main(LV_PALETTE_GREEN);
 
     /* The centre: the airport's code under its runway diagram (stage 4: the
-     * runways themselves are drawn by their own object, above the aircraft).
-     * Ticket 23: above it instead when the wind arrow comes from the south. */
+     * runways themselves are drawn by their own object, above the aircraft). */
     lbl.align = LV_TEXT_ALIGN_CENTER;
-    lv_canvas_draw_text(radar_canvas, RADAR_CX - 40, WIND_FROM_SOUTH(wx_arrow_deg) ? RADAR_CY - 54 : RADAR_CY + 30, 80, &lbl, centre->code);
+    lv_canvas_draw_text(radar_canvas, RADAR_CX - 40, RADAR_CY + 30, 80, &lbl, centre->code);
     lbl.align = LV_TEXT_ALIGN_LEFT;
 
     lbl.color = lv_palette_main(LV_PALETTE_GREY);           /* adsb.fi's terms: credit them */
@@ -245,64 +243,17 @@ void sweep_timer_cb(lv_timer_t *t)
 #define RWY_SCALE 0.9f                       /* diagram units -> pixels: at most 25 px each way */
 lv_obj_t *rwy_obj;
 
-/* Ticket 23, stage 3: the wind on the radar. An arrow on the side the wind
- * comes FROM, pointing at the airport, with its speed ("12", "12G22"); and
- * the runway it favours (most headwind) drawn green. Fainter when the
- * report is a stand-in's (another airport's) or over 90 minutes old.
- * Set by wx_radar_update(), with the weather, below.                     */
-#define WIND_TIP_R   34                      /* just clear of the runways (25 px + edge) */
-#define WIND_TAIL_R  60
-#define WIND_TEXT_R  76
-int  wx_fav = -1;                     /* the favoured runway: its index at the centre, or -1 */
 /* Ticket 24: the runway in use (from the traffic: runway_use.c), as the
  * radar shows it: a bar across the end they start from (landing or taking
- * off), and its name beside the airport's code. Amber with a tailwind.  */
+ * off), and its name beside the airport's code.                         */
 ru_result_t *use;                     /* the latest answer, in PSRAM */
 int  use_rwy = -1;                    /* what the radar shows: runway index, or -1 */
 uint8_t use_end;
 char use_names[16];
-bool use_tail;
-char wx_arrow_text[16];
-bool wx_arrow_dim;
-
-static void wind_arrow_draw(lv_draw_ctx_t *ctx)
-{
-    if (wx_arrow_deg < 0) return;
-    float a = wx_arrow_deg * (float)M_PI / 180.0f, sn = sinf(a), cs = cosf(a);
-    lv_point_t tail, tip;
-    radar_point(WIND_TAIL_R, wx_arrow_deg, &tail);
-    radar_point(WIND_TIP_R, wx_arrow_deg, &tip);
-    /* the head: two points 10 px back from the tip, 6 px either side of the shaft */
-    float bx = RADAR_CX + (WIND_TIP_R + 10) * sn, by = RADAR_CY - (WIND_TIP_R + 10) * cs;
-    lv_point_t h1 = { (lv_coord_t)lroundf(bx + 6 * cs), (lv_coord_t)lroundf(by + 6 * sn) };
-    lv_point_t h2 = { (lv_coord_t)lroundf(bx - 6 * cs), (lv_coord_t)lroundf(by - 6 * sn) };
-    lv_draw_line_dsc_t d;
-    lv_draw_line_dsc_init(&d);
-    d.round_start = d.round_end = 1;
-    for (int pass = 0; pass < 2; pass++) {               /* a dark edge first, like the runways */
-        d.color = pass ? lv_palette_main(LV_PALETTE_CYAN) : lv_color_black();
-        d.width = pass ? 3 : 6;
-        d.opa = pass ? (wx_arrow_dim ? LV_OPA_50 : LV_OPA_COVER) : LV_OPA_60;
-        lv_draw_line(ctx, &d, &tail, &tip);
-        lv_draw_line(ctx, &d, &h1, &tip);
-        lv_draw_line(ctx, &d, &h2, &tip);
-    }
-    lv_point_t tp;
-    radar_point(WIND_TEXT_R, wx_arrow_deg, &tp);
-    lv_area_t box = { tp.x - 34, tp.y - 10, tp.x + 34, tp.y + 10 };
-    lv_draw_label_dsc_t l;
-    lv_draw_label_dsc_init(&l);
-    l.font = &lv_font_montserrat_16;
-    l.color = lv_palette_main(LV_PALETTE_CYAN);
-    l.opa = wx_arrow_dim ? LV_OPA_50 : LV_OPA_COVER;
-    l.align = LV_TEXT_ALIGN_CENTER;
-    lv_draw_label(ctx, &l, &box, wx_arrow_text, NULL);
-}
 
 static void rwy_draw_cb(lv_event_t *e)
 {
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
-    wind_arrow_draw(ctx);                                   /* ticket 23: the wind, outside the runways */
     lv_draw_line_dsc_t d;
     lv_draw_line_dsc_init(&d);
     d.round_start = d.round_end = 1;
@@ -321,7 +272,6 @@ static void rwy_draw_cb(lv_event_t *e)
         d.opa = pass ? LV_OPA_COVER : LV_OPA_70;
         for (int i = 0; i < centre->rwy_count; i++) {
             const runway_t *r = &RUNWAYS[centre->rwy_first + i];
-            if (pass) d.color = i == wx_fav ? lv_palette_lighten(LV_PALETTE_GREEN, 1) : lv_color_hex(0xcfd8dc);   /* ticket 23 */
             lv_point_t p1 = { RADAR_CX + (lv_coord_t)lroundf(r->x1 * RWY_SCALE), RADAR_CY + (lv_coord_t)lroundf(r->y1 * RWY_SCALE) };
             lv_point_t p2 = { RADAR_CX + (lv_coord_t)lroundf(r->x2 * RWY_SCALE), RADAR_CY + (lv_coord_t)lroundf(r->y2 * RWY_SCALE) };
             lv_draw_line(ctx, &d, &p1, &p2);
@@ -335,7 +285,7 @@ static void rwy_draw_cb(lv_event_t *e)
     float x1 = r->x1 * RWY_SCALE, y1 = r->y1 * RWY_SCALE, x2 = r->x2 * RWY_SCALE, y2 = r->y2 * RWY_SCALE;
     if (use_end) { float t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
     float len = hypotf(x2 - x1, y2 - y1);
-    lv_color_t c = use_tail ? lv_palette_main(LV_PALETTE_AMBER) : lv_color_white();
+    lv_color_t c = lv_color_white();
     if (len > 1) {
         float ux = (x2 - x1) / len, uy = (y2 - y1) / len;  /* along the runway, their way */
         lv_point_t b1 = { RADAR_CX + (lv_coord_t)lroundf(x1 - 6 * uy), RADAR_CY + (lv_coord_t)lroundf(y1 + 6 * ux) };
@@ -349,7 +299,7 @@ static void rwy_draw_cb(lv_event_t *e)
     }
     lv_point_t sz;                                          /* the name, just after the code */
     lv_txt_get_size(&sz, centre->code, FONT_PANE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_coord_t y = WIND_FROM_SOUTH(wx_arrow_deg) ? RADAR_CY - 54 : RADAR_CY + 30;   /* where the code is */
+    lv_coord_t y = RADAR_CY + 30;                           /* where the code is: under the runways */
     lv_area_t box = { RADAR_CX + sz.x / 2 + 6, y + 3, RADAR_CX + 111, y + 23 };
     lv_draw_label_dsc_t l;
     lv_draw_label_dsc_init(&l);
@@ -362,7 +312,7 @@ void runways_create(void)
 {
     rwy_obj = lv_obj_create(radar_win);
     lv_obj_remove_style_all(rwy_obj);
-    lv_obj_set_size(rwy_obj, 224, 224);                     /* ticket 23: room for the wind arrow and its speed */
+    lv_obj_set_size(rwy_obj, 224, 224);                     /* the runways, and the name beside the code */
     lv_obj_set_pos(rwy_obj, RADAR_CX - 112, RADAR_CY - 112);
     lv_obj_clear_flag(rwy_obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(rwy_obj, rwy_draw_cb, LV_EVENT_DRAW_MAIN, NULL);

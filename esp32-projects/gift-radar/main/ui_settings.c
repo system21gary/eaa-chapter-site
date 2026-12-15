@@ -162,6 +162,26 @@ const char *const MONTHS[12] = { "January", "February", "March", "April", "May",
 const char *const DAYS[7] = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" };
 
 /* "Morning", "Afternoon", "Evening" or "Night": the time of day in words. */
+/* New York's time without touching TZ (other tasks share it): EST, or EDT
+ * from the second Sunday in March to the first Sunday in November, 2 am. */
+void new_york(time_t utc, struct tm *out)
+{
+    struct tm u;
+    gmtime_r(&utc, &u);
+    int y = u.tm_year;
+    struct tm m = { .tm_year = y, .tm_mon = 2, .tm_mday = 1, .tm_hour = 12 };
+    struct tm n = { .tm_year = y, .tm_mon = 10, .tm_mday = 1, .tm_hour = 12 };
+    mktime(&m);                                               /* only for the weekday of the 1st */
+    mktime(&n);
+    int mar_sun2 = 1 + (7 - m.tm_wday) % 7 + 7;               /* second Sunday in March */
+    int nov_sun1 = 1 + (7 - n.tm_wday) % 7;                   /* first Sunday in November */
+    bool dst = (u.tm_mon > 2 && u.tm_mon < 10)
+            || (u.tm_mon == 2 && (u.tm_mday > mar_sun2 || (u.tm_mday == mar_sun2 && u.tm_hour >= 7)))
+            || (u.tm_mon == 10 && (u.tm_mday < nov_sun1 || (u.tm_mday == nov_sun1 && u.tm_hour < 6)));
+    time_t local = utc - (dst ? 4 : 5) * 3600;
+    gmtime_r(&local, out);
+}
+
 const char *part_of_day(int hour)
 {
     if (hour >= 5 && hour < 12) return "Morning";

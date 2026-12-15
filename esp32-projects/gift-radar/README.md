@@ -21,7 +21,7 @@ settings on the screen, apart from **+** and **-** on Gary's map.
 
 | Window | Shows |
 |---|---|
-| **Weather** (blue) | An analogue clock, the day and date, Solihull's weather now in big type ("12° Cloudy", "Feels like 9°. Breezy") and three cards: Today, Tomorrow and the day after |
+| **Weather** (blue) | An analogue clock with "New York 8:25 pm" under it (Gary's time), the day and date, Solihull's weather now in big type ("12° Cloudy", "Feels like 9°. Breezy") and three cards: Today, Tomorrow and the day after |
 | **Planes** (green) | The radar round Birmingham Airport (EGBB): runways, aircraft with their airline or callsign ("easyJet", "Police", "Air Ambulance"), how many are flying and the runway in use |
 | **Where's Gary?** (orange) | Gary on a map: where he is if he's flying, otherwise his last flight. Includes which state he's over, how high, how fast (mph), how long, the time in New York and how far away he is |
 
@@ -30,8 +30,12 @@ It always starts on Weather, after a power cut or a restart.
 ### Gary's map
 
 Coast, lakes, rivers, state and country lines, each state's two letters (NY,
-VT) in faint type, towns and cities, airports, and Gary's track in orange.
-Gary is always in the middle, and it opens far enough out to show the whole
+VT) in faint type, towns and cities, airports, and Gary's track as a thin
+orange line with an aeroplane at its head (a glider for N177RF, a motor-glider
+for the Pipistrel), pointing the way he's going
+(grey once he's landed).
+Before any flight it shows the country round Albany International Airport.
+Once there is one, Gary is always in the middle, and it opens far enough out to show the whole
 flight round him. **+** zooms in (to about 2 miles across the scale bar) and
 **-** zooms out (to the whole Northeast). Rivers and
 small towns drop out as it zooms out, so it never gets crowded. It goes back
@@ -97,6 +101,7 @@ router's device list).
 | Screen | Brightness, night clock hours and brightness, 12-hour clock |
 | Planes | Radar range (15, 25 or 50 nm); the sweep on or off |
 | Where's Gary? | **Pretend Gary is flying**: a 3-minute pretend flight round Saratoga, to try the popup and the map. Nothing is saved |
+| | **Test with a real aircraft**: type any aircraft's hex code (ICAO address, from [globe.adsb.fi](https://globe.adsb.fi/)) and the radar follows it as Gary for an hour, in N40CQ's place: the popup, the map and the words work as for real. Nothing is saved; **Stop the test** ends it sooner |
 | Wi-Fi | Change to another network |
 | Update | Install a new build over Wi-Fi |
 
@@ -120,7 +125,6 @@ last 48 hours. The pages answer only on the home network.
 | [adsb.fi](https://adsb.fi) | Aircraft round EGBB; N40CQ and N177RF | Personal, non-commercial use; not republished. Never more than one request a second |
 | [Open Glider Network](https://www.glidernet.org) | N177RF's trackers, found by registration in its Devices Database once a day | Devices marked not to be tracked, and beacons with the no-track or stealth bit, are ignored; nothing is used until the database has answered |
 | [Open-Meteo](https://open-meteo.com), Met Office model (`ukmo_seamless`) | Solihull's weather and 4-day forecast, every 30 minutes | Free for non-commercial use under 10,000 calls a day; CC BY 4.0, credited on screen |
-| [aviationweather.gov](https://aviationweather.gov) | EGBB's METAR, for the wind and runway in use | Every 10 minutes |
 | [Natural Earth](https://www.naturalearthdata.com) | The map: outlines, states and provinces, towns of 20,000 or more, North America only (`tools/make_map.py`) | Public domain |
 | [OurAirports](https://ourairports.com) | Airports and runways in Britain, the US and Canada (`tools/make_airports.py`) | Public domain |
 

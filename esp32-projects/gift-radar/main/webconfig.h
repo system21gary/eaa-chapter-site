@@ -29,6 +29,8 @@ typedef struct {
     void (*set)(const gift_config_t *in);      /* apply (main posts it to the LVGL task) */
     const uint8_t *ranges;          size_t nranges;
     void (*demo)(void);                        /* a pretend flight, to try the Gary window */
+    bool (*test)(const char *hex);             /* another aircraft as Gary for an hour ("" stops) */
+    void (*test_status)(char hex[7], uint32_t *minutes_left);
 } webconfig_t;
 
 /* Start the page (call once, when Wi-Fi has an address). */

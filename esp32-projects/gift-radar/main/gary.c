@@ -70,6 +70,10 @@ static uint32_t saved_at[GARY_N];
 static bool was_live[GARY_N];
 static gary_stats_t stats = { .ddb_ok = -1 };
 static uint32_t demo_until;              /* a pretend flight until then (UTC); 0 none */
+static uint32_t test_until;              /* another aircraft as Gary until then (UTC); 0 none */
+static char test_hex[7];                 /* its ICAO address, lower case */
+static char test_name[12];               /* its callsign or registration, once heard */
+#define TEST_S 3600
 static bool ddb_known;                    /* an answer, now or saved from before */
 static EventGroupHandle_t net_events;
 static EventBits_t online;
@@ -148,7 +152,13 @@ void gary_take_adsb(const aircraft_t *list, size_t n)
     if (!state || now < CLOCK_OK) return;
     for (size_t k = 0; k < n; k++) {
         for (int i = 0; i < GARY_N; i++) {
-            if (strcasecmp(list[k].hex, AIRCRAFT[i].hex) != 0) continue;
+            bool test = i == 0 && test_until && strcasecmp(list[k].hex, test_hex) == 0;
+            if (!test && strcasecmp(list[k].hex, AIRCRAFT[i].hex) != 0) continue;
+            if (!test && i == 0 && test_until) continue;   /* the real N40CQ waits while testing */
+            if (test) {
+                const char *nm = list[k].reg[0] ? list[k].reg : list[k].callsign;
+                if (nm[0]) strlcpy(test_name, nm, sizeof(test_name));   /* "N206BZ" */
+            }
             float age = list[k].pos_age_s > 0 && list[k].pos_age_s < 600 ? list[k].pos_age_s : 0;
             gt_fix_t x = { .t = now - (uint32_t)age, .lat = list[k].lat, .lon = list[k].lon,
                            .alt_ft = list[k].alt_ft, .gs_kt = list[k].gs_kt,
@@ -159,28 +169,40 @@ void gary_take_adsb(const aircraft_t *list, size_t n)
     }
 }
 
+/* A pretend flight or a test is over (call with the lock): N40CQ back as it was. */
+static void slot0_back(void)
+{
+    demo_until = test_until = 0;
+    test_hex[0] = '\0';
+    state->demo = state->test = false;
+    gary_ac_t *a = &state->ac[0];
+    a->reg = AIRCRAFT[0].reg;
+    a->what = AIRCRAFT[0].what;
+    a->named = true;
+    a->seen = 0;
+    a->seen_kt = 0;
+    nvs_handle_t h;
+    if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) { flight_load(h, 0); nvs_close(h); }
+    else memset(&a->flight, 0, sizeof(a->flight));
+    a->live = false;
+    was_live[0] = false;
+    dirty[0] = false;
+    version++;
+}
+
 /* Once every 5 s or so (from the OGN task): live or not, and to flash when due. */
 static void housekeeping(void)
 {
     uint32_t now = (uint32_t)time(NULL);
     if (now < CLOCK_OK) return;
     xSemaphoreTake(lock, portMAX_DELAY);
-    if (demo_until && now > demo_until) {                  /* the pretend flight is over: the real one back */
-        demo_until = 0;
-        state->demo = false;
-        nvs_handle_t h;
-        if (nvs_open(NVS_NS, NVS_READONLY, &h) == ESP_OK) { flight_load(h, 0); nvs_close(h); }
-        else memset(&state->ac[0].flight, 0, sizeof(state->ac[0].flight));
-        state->ac[0].live = false;
-        was_live[0] = false;
-        dirty[0] = false;
-        version++;
-    }
+    if ((demo_until && now > demo_until) || (test_until && now > test_until)) slot0_back();   /* over */
     for (int i = 0; i < GARY_N; i++) {
         gary_ac_t *a = &state->ac[i];
         if (demo_until && i == 0) continue;                /* pretend: never saved */
         bool live = gt_live(&a->flight, now);
         if (live != a->live) { a->live = live; version++; }
+        if (test_until && i == 0) { dirty[0] = false; was_live[0] = live; continue; }   /* a test: never saved */
         bool landed = was_live[i] && !live;                /* just ended: save it now */
         was_live[i] = live;
         if (dirty[i] && (landed || saved_at[i] == a->flight.start || now - saved_at[i] >= SAVE_EVERY_S || !live)) {
@@ -447,6 +469,7 @@ void gary_demo(void)
     uint32_t now = (uint32_t)time(NULL);
     if (!state || now < CLOCK_OK) return;
     xSemaphoreTake(lock, portMAX_DELAY);
+    if (test_until) slot0_back();                          /* one or the other */
     gary_ac_t *a = &state->ac[0];
     memset(&a->flight, 0, sizeof(a->flight));
     /* 25 minutes so far: out from 5B2 to the north-east, round, and back towards it. */
@@ -473,4 +496,61 @@ void gary_demo(void)
     version++;
     xSemaphoreGive(lock);
     ESP_LOGI(TAG, "A pretend flight for 3 minutes");
+}
+
+bool gary_test(const char *hex)
+{
+    if (!state || !hex) return false;
+    size_t n = strlen(hex);
+    if (n != 0 && n != 6) return false;
+    for (size_t k = 0; k < n; k++) if (!isxdigit((unsigned char)hex[k])) return false;
+    uint32_t now = (uint32_t)time(NULL);
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (demo_until || test_until) slot0_back();            /* whatever was on: off first */
+    if (n == 6) {
+        for (int k = 0; k < 6; k++) test_hex[k] = (char)tolower((unsigned char)hex[k]);
+        test_hex[6] = '\0';
+        for (int k = 0; k < 6; k++) test_name[k] = (char)toupper((unsigned char)hex[k]);
+        test_name[6] = '\0';                               /* until adsb.fi gives its registration */
+        test_until = (now > CLOCK_OK ? now : CLOCK_OK) + TEST_S;
+        gary_ac_t *a = &state->ac[0];
+        memset(&a->flight, 0, sizeof(a->flight));
+        a->reg = test_name;
+        a->what = "test aircraft";
+        a->named = true;
+        a->live = false;
+        a->seen = 0;
+        state->test = true;
+        version++;
+        ESP_LOGI(TAG, "Test: following %s as Gary for an hour", test_hex);
+    } else {
+        ESP_LOGI(TAG, "Test stopped");
+    }
+    xSemaphoreGive(lock);
+    return true;
+}
+
+void gary_test_status(char hex[7], uint32_t *minutes_left)
+{
+    uint32_t now = (uint32_t)time(NULL);
+    hex[0] = '\0';
+    *minutes_left = 0;
+    if (!lock) return;
+    xSemaphoreTake(lock, portMAX_DELAY);
+    if (test_until && test_until > now) {
+        strlcpy(hex, test_hex, 7);
+        *minutes_left = (test_until - now + 59) / 60;
+    }
+    xSemaphoreGive(lock);
+}
+
+void gary_hexes(char *out, size_t len)
+{
+    char t[7] = "";
+    if (lock) {
+        xSemaphoreTake(lock, portMAX_DELAY);
+        strlcpy(t, test_hex, sizeof(t));
+        xSemaphoreGive(lock);
+    }
+    snprintf(out, len, "%s%s%s", GARY_ADSB_HEXES, t[0] ? "," : "", t);
 }
