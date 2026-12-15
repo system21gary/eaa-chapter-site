@@ -106,7 +106,7 @@ router's device list).
 | Screen | Brightness, night clock hours and brightness, 12-hour clock |
 | Planes | Radar range (15, 25 or 50 nm); the sweep on or off |
 | Where's Gary? | **Pretend Gary is flying**: a 3-minute pretend flight round Saratoga, to try the popup and the map. Nothing is saved |
-| | **Test with a real aircraft**: type any aircraft's hex code (ICAO address, from [globe.adsb.fi](https://globe.adsb.fi/)) and the radar follows it as Gary for an hour, in N40CQ's place: the popup, the map and the words work as for real. Until it has flown, the window and the page say what has been heard ("Not heard yet", "on the ground"); during the test the window shows only the test aircraft. Nothing is saved; **Stop the test** ends it sooner |
+| | **Test with a real aircraft**: type any aircraft's hex code (ICAO address, from [globe.adsb.fi](https://globe.adsb.fi/)) and the radar follows it as Gary for an hour, in N40CQ's place: the popup, the map and the words work as for real. Until it has flown, the window and the page say what has been heard ("Not heard yet", "on the ground"); during the test the window shows only the test aircraft. For a test (and the pretend flight) the popup comes once whatever: at night, after "Not now", even with Where's Gary? open. Nothing is saved; **Stop the test** ends it sooner |
 | Wi-Fi | Change to another network |
 | Update | Install a new build over Wi-Fi |
 

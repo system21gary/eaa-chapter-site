@@ -51,6 +51,8 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
   its hex code as Gary for an hour, in N40CQ's place (`gary_test`, `/test`).
   Until it flies, the window and the page say what has been heard of it
   (not yet, on the ground, flying), and the log has a line each time.
+  For a test or the pretend flight, the popup comes once whatever (night,
+  snoozed, or Where's Gary? open); for real, the log says why it waits.
   Tried first on the PC with N206BZ (Breeze A220) climbing out of Albany,
   15 Dec 20:27 New York time: 47 real positions, one new flight, the popup
   and the map all as expected.

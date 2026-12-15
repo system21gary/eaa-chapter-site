@@ -117,6 +117,7 @@ extern const char *const DAYS[7];               /* "Sunday" ... (tm_wday) */
 /* Night: a big clock over everything, dimmed; a tap wakes it for 5 minutes. */
 extern bool night_now;                          /* it's night, and the night clock shows */
 void night_build(void);
+void night_wake(void);                          /* as a tap on the night clock: windows for 5 minutes */
 
 /* The settings page (webconfig.c): read, change, apply. */
 void config_get(gift_config_t *c);

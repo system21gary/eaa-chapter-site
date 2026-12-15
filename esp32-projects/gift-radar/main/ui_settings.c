@@ -136,14 +136,17 @@ static bool is_night(const struct tm *t)
     return t->tm_hour >= night_from || t->tm_hour < night_to;
 }
 
-static void night_tap_cb(lv_event_t *e)
+void night_wake(void)
 {
+    if (!night_now) return;
     night_woken = true;
     lv_obj_add_flag(night_layer, LV_OBJ_FLAG_HIDDEN);
     set_sheet(brightness);
     night_now = false;
     ESP_LOGI(TAG, "Night: woken by a tap");
 }
+
+static void night_tap_cb(lv_event_t *e) { night_wake(); }
 
 void night_build(void)
 {

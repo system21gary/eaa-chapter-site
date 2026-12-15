@@ -582,14 +582,21 @@ static void popup_yes_cb(lv_event_t *e)
     int i = gary_pick(g);
     asked_for = i >= 0 ? g->ac[i].flight.start : 1;
     popup_hide();
+    night_wake();                                            /* a test at night: show it */
     win_show(WIN_GARY);
     ESP_LOGI(TAG, "Popup: yes, show me");
 }
 
 static void popup_no_cb(lv_event_t *e)
 {
-    snooze_until = time(NULL) + SNOOZE_S;
+    int i = gary_pick(g);
     popup_hide();
+    if ((g->test || g->demo) && i == 0) {                    /* a test: once is enough, and no snooze */
+        asked_for = g->ac[0].flight.start;
+        ESP_LOGI(TAG, "Popup: not now (a test: not asked again)");
+        return;
+    }
+    snooze_until = time(NULL) + SNOOZE_S;
     ESP_LOGI(TAG, "Popup: not now (asks again in an hour)");
 }
 
@@ -622,25 +629,45 @@ void gary_popup_build(void)
     lv_obj_set_style_text_align(hint, LV_TEXT_ALIGN_CENTER, 0);
 }
 
+/* Why the question isn't shown, in the log once each time it changes. */
+static void popup_why(const char *why)
+{
+    static const char *said;
+    if (why != said && why) ESP_LOGI(TAG, "Popup: not now (%s)", why);
+    said = why;
+}
+
+/* During a test or the pretend flight (the settings page) the question
+ * comes once for that flight whatever: day or night, snoozed or not, even on the
+ * Where's Gary? window, so that Gary can see it working.               */
 static void popup_check(void)
 {
     int i = gary_pick(g);
     bool live = i >= 0 && g->ac[i].live;
+    bool test = live && (g->test || g->demo) && i == 0;     /* a test or the pretend flight */
     bool shown = popup && !lv_obj_has_flag(popup, LV_OBJ_FLAG_HIDDEN);
-    if (!live || night_now) { if (shown) popup_hide(); return; }   /* night: asks again when she wakes it */
-    uint32_t flight = g->ac[i].flight.start;
-    if (win_now == WIN_GARY) {                               /* she's looking already */
-        asked_for = flight;
+    if (!live) { if (shown) popup_hide(); popup_why(NULL); return; }
+    if (night_now && !test) {                                /* night: asks again when she wakes it */
         if (shown) popup_hide();
+        popup_why("night clock");
         return;
     }
-    if (shown || asked_for == flight || time(NULL) < snooze_until) return;
+    uint32_t flight = g->ac[i].flight.start;
+    if (win_now == WIN_GARY && !test) {                      /* she's looking already */
+        asked_for = flight;
+        if (shown) popup_hide();
+        popup_why("Where's Gary? is open");
+        return;
+    }
+    if (shown || asked_for == flight) return;
+    if (time(NULL) < snooze_until && !test) { popup_why("snoozed"); return; }
+    popup_why(NULL);
     char buf[96];
     if (g->ac[i].named) snprintf(buf, sizeof(buf), "Up in the %s %s.\nWould you like to see where?", g->ac[i].what, g->ac[i].reg);
     else snprintf(buf, sizeof(buf), "Up in the %s.\nWould you like to see where?", g->ac[i].what);
     lv_label_set_text(popup_line, buf);
     lv_obj_clear_flag(popup, LV_OBJ_FLAG_HIDDEN);
-    ESP_LOGI(TAG, "Popup: Gary is flying (%s)", g->ac[i].reg);
+    ESP_LOGI(TAG, "Popup: Gary is flying (%s)%s", g->ac[i].reg, test ? ", a test" : "");
 }
 
 void gary_timer_cb(lv_timer_t *t)
