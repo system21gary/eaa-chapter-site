@@ -12,6 +12,7 @@
 #include "freertos/FreeRTOS.h"
 #include "esp_core_dump.h"
 #include "esp_ota_ops.h"
+#include "internal_stack.h"
 #include "esp_app_desc.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
@@ -76,6 +77,11 @@ void ota_boot_check(void)
     }
 }
 
+/* These change the OTA data, which means mapping it: not from the LVGL
+ * task's PSRAM stack (see internal_stack.h). */
+static void mark_valid(void *arg) { esp_ota_mark_app_valid_cancel_rollback(); }
+static void mark_invalid(void *arg) { esp_ota_mark_app_invalid_rollback_and_reboot(); }
+
 void ota_trial_cb(lv_timer_t *t)          /* LVGL timer, once a second, while on trial */
 {
     int64_t up_s = esp_timer_get_time() / 1000000;
@@ -84,13 +90,13 @@ void ota_trial_cb(lv_timer_t *t)          /* LVGL timer, once a second, while on
     if (!online) online_since = 0;
     else if (online_since == 0) online_since = up_s;
     if (online_since && up_s - online_since >= TRIAL_OK_S) {
-        esp_ota_mark_app_valid_cancel_rollback();  /* the bootloader keeps it from now on */
+        on_internal_stack(mark_valid, NULL);       /* the bootloader keeps it from now on */
         on_trial = false;
         ESP_LOGI(TAG, "New version %s passed its trial: kept", esp_app_get_description()->version);
         lv_timer_del(t);
     } else if (up_s >= TRIAL_MAX_S) {
         ESP_LOGE(TAG, "New version failed its trial (no Wi-Fi in %d s): going back", TRIAL_MAX_S);
-        esp_ota_mark_app_invalid_rollback_and_reboot();   /* restarts into the old one */
+        on_internal_stack(mark_invalid, NULL);    /* restarts into the old one */
     }
 }
 

@@ -18,6 +18,7 @@ idf_component_register(
         "adsb_parse.c"
         "ogn_parse.c"
         "gary.c"
+        "internal_stack.c"
         "gary_track.c"
         "forecast.c"
         "forecast_parse.c"

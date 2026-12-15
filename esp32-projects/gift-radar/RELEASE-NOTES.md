@@ -43,6 +43,20 @@ the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.
 **Where's Gary? map**
 - **Gary always in the middle of the map**, far enough out for the whole
   flight round him. Before any flight: centred on Albany International.
+- **Fixed: the settings page restarted the board.** Opening it (and so
+  every Pretend / Test / Save, which come back to it) crashed the web
+  server: it asked which update had failed, which maps the OTA data, and
+  ESP-IDF won't map flash from a task whose stack is in PSRAM
+  (`assert failed: esp_cache_freeze_caches_disable_interrupts`). The same
+  would have stopped an update over Wi-Fi (`esp_ota_begin`, `esp_ota_end`,
+  `esp_ota_set_boot_partition`) and the "keep it" at the end of an
+  update's trial. Those calls now run on a short-lived task with its stack
+  in internal RAM (`internal_stack.c`). A restart also wiped any running
+  test, which is why the test aircraft never showed.
+- **A Plane Radar mirror tab left open** (it asks for `/data.json` every
+  second) no longer fills the log with 404 warnings: one line says so, the
+  requests get a quiet "410 Gone", and a reloaded `/mirror` goes to the
+  settings page.
 - **Wi-Fi setup by hand:** hold the Weather window's clock for 10 seconds
   (silent for 4, then a countdown; letting go cancels) to bring up the
   QR code screen any time, even with no network. The old Wi-Fi is kept,

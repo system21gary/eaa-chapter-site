@@ -18,6 +18,7 @@
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
+#include "internal_stack.h"
 #include "portal.h"
 #include "web_util.h"
 
@@ -76,6 +77,16 @@ static void select_u8(httpd_req_t *req, const char *name, const char *label, uns
 static void checkbox(httpd_req_t *req, const char *name, const char *label, bool on)
 {
     OUT("<label class=c><input type=checkbox name=%s%s> %s</label>", name, on ? " checked" : "", label);
+}
+
+/* The version of an update that failed and was rolled back ("" if none).
+ * Through on_internal_stack(): it maps the OTA data (see internal_stack.h). */
+static void bad_version(void *arg)
+{
+    char *out = arg;
+    const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
+    esp_app_desc_t d;
+    if (bad && esp_ota_get_partition_description(bad, &d) == ESP_OK) strlcpy(out, d.version, 33);
 }
 
 static esp_err_t page_get(httpd_req_t *req)
@@ -146,10 +157,10 @@ static esp_err_t page_get(httpd_req_t *req)
     char ver[40];
     html_escape(me->version, ver, sizeof(ver));
     OUT("<h2>Update</h2><p class=n>Running <b>%s</b>, built %s %s.</p>", ver, me->date, me->time);
-    const esp_partition_t *bad = esp_ota_get_last_invalid_partition();
-    esp_app_desc_t bd;
-    if (bad && esp_ota_get_partition_description(bad, &bd) == ESP_OK) {
-        html_escape(bd.version, ver, sizeof(ver));
+    char bad_ver[33] = "";                                       /* an update that rolled back */
+    on_internal_stack(bad_version, bad_ver);                     /* reads otadata: not on our PSRAM stack */
+    if (bad_ver[0]) {
+        html_escape(bad_ver, ver, sizeof(ver));
         OUT("<p class=m style='background:#4a2a08'>The update to <b>%s</b> didn't start properly, so the radar went back to this version.</p>", ver);
     }
     if (!esp_ota_get_next_update_partition(NULL)) {
@@ -235,6 +246,27 @@ static esp_err_t test_post(httpd_req_t *req)
     return back(req, hex[0] ? "test" : "stop");
 }
 
+/* Plane Radar 1.0's mirror (/mirror, polling /data.json every second) isn't
+ * in Gift Radar. A browser tab left open on it from before the board was
+ * flashed would fill the log with 404 warnings: answer it quietly instead,
+ * say so once in the log, and send a reloaded /mirror to the settings page. */
+static esp_err_t old_mirror_get(httpd_req_t *req)
+{
+    static bool said;
+    if (!said) {
+        said = true;
+        ESP_LOGW(TAG, "An old Plane Radar mirror page is still open somewhere (asking for %s): close or reload it", req->uri);
+    }
+    if (strcmp(req->uri, "/mirror") == 0) {
+        httpd_resp_set_status(req, "302 Found");
+        httpd_resp_set_hdr(req, "Location", "/");
+        return httpd_resp_send(req, NULL, 0);
+    }
+    httpd_resp_set_status(req, "410 Gone");
+    httpd_resp_set_type(req, "text/plain");
+    return httpd_resp_sendstr(req, "This is Gift Radar: there is no mirror. Close this page.");
+}
+
 static void restart_cb(void *arg) { esp_restart(); }
 
 static esp_err_t wifi_post(httpd_req_t *req)
@@ -270,6 +302,13 @@ static esp_err_t update_fail(httpd_req_t *req, esp_ota_handle_t ota, const char 
     return httpd_resp_sendstr(req, why);
 }
 
+/* The steps of an update that read or change the OTA data, or map the new
+ * image to check it: on an internal-RAM stack (see internal_stack.h). */
+typedef struct { const esp_partition_t *next; size_t len; esp_ota_handle_t ota; esp_err_t err; } ota_step_t;
+static void ota_begin_step(void *p) { ota_step_t *s = p; s->err = esp_ota_begin(s->next, s->len, &s->ota); }
+static void ota_end_step(void *p) { ota_step_t *s = p; s->err = esp_ota_end(s->ota); }
+static void ota_boot_step(void *p) { ota_step_t *s = p; s->err = esp_ota_set_boot_partition(s->next); }
+
 static esp_err_t update_post(httpd_req_t *req)
 {
     if (!from_lan(req)) return refuse(req);
@@ -279,9 +318,11 @@ static esp_err_t update_post(httpd_req_t *req)
         return update_fail(req, 0, "Not installed: that file is the wrong size for this firmware (build\\gift_radar.bin).");
     char *buf = heap_caps_malloc(4096, MALLOC_CAP_SPIRAM);
     if (!buf) return update_fail(req, 0, "Not installed: out of memory.");
-    esp_ota_handle_t ota = 0;
     ESP_LOGI(TAG, "Update: %u bytes into %s", (unsigned)req->content_len, next->label);
-    esp_err_t err = esp_ota_begin(next, req->content_len, &ota);   /* erases just enough of the slot */
+    ota_step_t st = { .next = next, .len = req->content_len, .err = ESP_ERR_NO_MEM };
+    on_internal_stack(ota_begin_step, &st);                     /* erases just enough of the slot */
+    esp_ota_handle_t ota = st.err == ESP_OK ? st.ota : 0;
+    esp_err_t err = st.err;
     size_t got = 0;
     int timeouts = 0;
     while (err == ESP_OK && got < req->content_len) {
@@ -299,13 +340,18 @@ static esp_err_t update_post(httpd_req_t *req)
     }
     free(buf);
     if (err != ESP_OK) return update_fail(req, ota, "Not installed: the upload was cut short. Try again.");
-    err = esp_ota_end(ota);                                     /* checks the whole image */
+    st.ota = ota;
+    st.err = ESP_ERR_NO_MEM;
+    on_internal_stack(ota_end_step, &st);                       /* checks the whole image */
+    err = st.err;
     if (err != ESP_OK) return update_fail(req, 0, "Not installed: the file is damaged or incomplete.");
     esp_app_desc_t d;
     if (esp_ota_get_partition_description(next, &d) != ESP_OK ||
         strcmp(d.project_name, esp_app_get_description()->project_name) != 0)
         return update_fail(req, 0, "Not installed: that's firmware for something else, not the Gift Radar.");
-    if (esp_ota_set_boot_partition(next) != ESP_OK) return update_fail(req, 0, "Not installed: couldn't select it.");
+    st.err = ESP_ERR_NO_MEM;
+    on_internal_stack(ota_boot_step, &st);
+    if (st.err != ESP_OK) return update_fail(req, 0, "Not installed: couldn't select it.");
     ESP_LOGI(TAG, "Update to %s installed: restarting", d.version);
     char msg[160];
     snprintf(msg, sizeof(msg), "Installed %.32s. The radar restarts now; it keeps the new version once it has run for a minute.", d.version);
@@ -325,7 +371,7 @@ void webconfig_start(const webconfig_t *cfg)
     hc.stack_size = 6144;
     hc.max_open_sockets = 5;                                   /* ticket 21: a TV and a laptop watching too */
     hc.lru_purge_enable = true;
-    hc.max_uri_handlers = 10;                                  /* 8 in use (6 here, 2 in healthweb.c) */
+    hc.max_uri_handlers = 12;                                  /* 10 in use (8 here, 2 in healthweb.c) */
     if (httpd_start(&server, &hc) != ESP_OK) { ESP_LOGE(TAG, "Settings page didn't start"); return; }
     const httpd_uri_t u[] = {
         { .uri = "/", .method = HTTP_GET, .handler = page_get },
@@ -334,6 +380,8 @@ void webconfig_start(const webconfig_t *cfg)
         { .uri = "/update", .method = HTTP_POST, .handler = update_post },   /* ticket 20 */
         { .uri = "/demo", .method = HTTP_POST, .handler = demo_post },       /* gift: a pretend flight */
         { .uri = "/test", .method = HTTP_POST, .handler = test_post },       /* gift: a real aircraft as Gary */
+        { .uri = "/data.json", .method = HTTP_GET, .handler = old_mirror_get },   /* 1.0's mirror, gone */
+        { .uri = "/mirror", .method = HTTP_GET, .handler = old_mirror_get },
     };
     for (size_t i = 0; i < sizeof(u) / sizeof(u[0]); i++) httpd_register_uri_handler(server, &u[i]);
     esp_netif_ip_info_t me;
