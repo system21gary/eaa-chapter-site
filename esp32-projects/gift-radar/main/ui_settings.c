@@ -146,7 +146,7 @@ bool night_now;
 bool big_clock;                            /* the big clock by day (it covers the screen) */
 static bool covered;                       /* the clock layer shows (night, or big_clock) */
 static time_t night_shown;                 /* clock_timer_cb: the second last handled */
-static lv_obj_t *night_layer, *night_face, *night_day, *night_date, *night_part;
+static lv_obj_t *night_layer, *night_face, *night_day, *night_date, *night_year, *night_part;
 static bool night_woken;                   /* tapped: the windows show for a while */
 static bool night_recheck;
 
@@ -205,9 +205,10 @@ void night_build(void)
     lv_obj_add_flag(night_layer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
     lv_obj_add_event_cb(night_layer, night_tap_cb, LV_EVENT_ALL, NULL);
     night_face = clock_face_create(night_layer, 24, 24, 432, CLOCK_DARK);
-    night_day  = text_at(night_layer, 480, 120, 310, FONT_HUGE, lv_color_white());
-    night_date = text_at(night_layer, 480, 190, 310, FONT_40, lv_color_white());
-    night_part = text_at(night_layer, 480, 260, 310, FONT_40, C_SOFT);
+    night_day  = text_at(night_layer, 480, 110, 310, FONT_HUGE, lv_color_white());   /* "Wednesday" */
+    night_date = text_at(night_layer, 480, 180, 310, FONT_40, lv_color_white());     /* "16 December" */
+    night_year = text_at(night_layer, 480, 230, 310, FONT_40, lv_color_white());     /* "2026" */
+    night_part = text_at(night_layer, 480, 300, 310, FONT_40, C_SOFT);              /* "Afternoon" */
 }
 
 const char *const MONTHS[12] = { "January", "February", "March", "April", "May", "June", "July",
@@ -273,6 +274,8 @@ void clock_timer_cb(lv_timer_t *t)
         set_text(night_day, buf);
         snprintf(buf, sizeof(buf), "%d %s", lt.tm_mday, MONTHS[lt.tm_mon]);
         set_text(night_date, buf);
+        snprintf(buf, sizeof(buf), "%d", lt.tm_year + 1900);
+        set_text(night_year, buf);
         set_text(night_part, part_of_day(lt.tm_hour));
         clock_face_tick(night_face);
     }
