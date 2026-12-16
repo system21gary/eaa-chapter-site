@@ -9,7 +9,9 @@ The first version: a Christmas present, forked from Plane Radar 1.0
 - **Three windows, two big buttons:** the buttons name the other two windows
   (Weather, Planes, Where's Gary?), changing as she moves. The screen stays
   on the chosen window; every start opens on Weather.
-- **Weather:** analogue clock (with second hand), day and date, Solihull's
+- **Weather:** analogue clock (with a sweeping second hand), or digital ("3:42 pm",
+  12-hour) with a quick tap on it (kept in NVS, `digi`); day and date
+  ("Tuesday 15" over "December"), Solihull's
   weather in plain words and a 3-day outlook. Source: Open-Meteo, Met Office
   model, every 30 minutes (`forecast.c`, `forecast_parse.c`).
 - **Where's Gary?:** follows N40CQ (ADS-B) and N177RF (ADS-B and OGN). Shows

@@ -17,11 +17,12 @@ windows (no button for the one she's on). On Weather they say Planes and
 Where's Gary?; on Planes, Weather and Where's Gary?; on Where's Gary?,
 Weather and Planes. One press shows that window, and the screen stays there
 until another button is pressed. There are no other buttons, menus or
-settings on the screen, apart from **+** and **-** on Gary's map.
+settings on the screen, apart from **+** and **-** on Gary's map and a tap on
+the Weather clock (analogue to digital and back).
 
 | Window | Shows |
 |---|---|
-| **Weather** (blue) | An analogue clock with "New York 8:25 pm" under it (Gary's time), the day and date, Solihull's weather now in big type ("12° Cloudy", "Feels like 9°. Breezy") and three cards: Today, Tomorrow and the day after |
+| **Weather** (blue) | A clock (analogue with a sweeping second hand, or digital "3:42 pm": a quick tap swaps them, and the choice is kept) with "New York 8:25 pm" under it (Gary's time), the day and date ("Tuesday 15", "December" under it), Solihull's weather now in big type ("12° Cloudy", "Feels like 9°. Breezy") and three cards: Today, Tomorrow and the day after |
 | **Planes** (green) | The radar round Birmingham Airport (EGBB): runways, aircraft with their airline or callsign ("easyJet", "Police", "Air Ambulance"), how many are flying and the runway in use |
 | **Where's Gary?** (orange) | Gary on a map: where he is if he's flying, otherwise his last flight. Includes which state he's over, how high, how fast (mph), how long, the time in New York and how far away he is |
 
@@ -124,8 +125,8 @@ last 48 hours. The pages answer only on the home network.
 
 - **It restarts by itself** if it freezes (screen watchdog, and each data task
   has a patience). Then it carries on.
-- **Old weather:** the credit line at the bottom turns amber if the forecast is
-  more than 3 hours old.
+- **Old weather:** an amber line at the bottom says when the forecast is from
+  if it is more than 3 hours old (the line is empty otherwise).
 - **No planes:** after a minute without data the radar clears; without the
   internet the side panel says "Waiting for the internet".
 - Unplugging it and plugging it back in is always safe.
@@ -136,7 +137,7 @@ last 48 hours. The pages answer only on the home network.
 |---|---|---|
 | [adsb.fi](https://adsb.fi) | Aircraft round EGBB; N40CQ and N177RF | Personal, non-commercial use; not republished. Never more than one request a second |
 | [Open Glider Network](https://www.glidernet.org) | N177RF's trackers, found by registration in its Devices Database once a day | Devices marked not to be tracked, and beacons with the no-track or stealth bit, are ignored; nothing is used until the database has answered |
-| [Open-Meteo](https://open-meteo.com), Met Office model (`ukmo_seamless`) | Solihull's weather and 4-day forecast, every 30 minutes | Free for non-commercial use under 10,000 calls a day; CC BY 4.0, credited on screen |
+| [Open-Meteo](https://open-meteo.com), Met Office model (`ukmo_seamless`) | Solihull's weather and 4-day forecast, every 30 minutes | Free for non-commercial use under 10,000 calls a day; CC BY 4.0 (credited here; this is a private, non-commercial build) |
 | [Natural Earth](https://www.naturalearthdata.com) | The map: outlines, states and provinces, towns of 20,000 or more, North America only (`tools/make_map.py`) | Public domain |
 | [OurAirports](https://ourairports.com) | Airports and runways in Britain, the US and Canada (`tools/make_airports.py`) | Public domain |
 
@@ -173,7 +174,7 @@ the flight recorder, the OGN beacon reader and the state lookup.
 |---|---|
 | `main/main.c` | Start-up, Wi-Fi, the network name, the tasks |
 | `main/ui.c`, `ui.h` | The three windows and the buttons |
-| `main/ui_home.c`, `ui_clock.c` | Weather window and the analogue clock |
+| `main/ui_home.c`, `ui_clock.c`, `font_clock_56.c` | Weather window and the clock (analogue or digital) |
 | `main/ui_radar.c`, `ui_planes.c` | The radar and its side panel; the airline-name table is in `ui_planes.c` |
 | `main/ui_gary.c` | Where's Gary?: the map, the words and the popup |
 | `main/ui_settings.c` | Settings, the night clock |

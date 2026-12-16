@@ -2,8 +2,8 @@
  * Mom's Radar · the Weather window (Solihull), the one that shows first:
  *
  *   +-------------+----------------------------+
- *   |  analogue   | Tuesday                    |
- *   |   clock     | 15 December                |
+ *   |  analogue   | Tuesday 15                 |
+ *   |   clock     |  December                  |
  *   |             | Afternoon, 3:42 pm         |
  *   |             | [sun]  11°  Cloudy         |
  *   |             | Feels like 8°. Breezy      |
@@ -16,6 +16,9 @@
  *
  * Words, not numbers, wherever words will do. The forecast comes from
  * forecast.c (Open-Meteo, the Met Office's model), every 30 minutes.
+ *
+ * A quick tap on the clock swaps it between analogue and digital ("3:42 pm",
+ * always 12-hour); the choice is kept over a power cut.
  *
  * Hidden: a finger held on the clock for 10 seconds starts the phone
  * Wi-Fi setup (the QR code), for a new router or a new house. Nothing
@@ -38,7 +41,7 @@
 #define C_CARD lv_color_hex(0x14213a)
 
 static forecast_t *fc;                       /* in PSRAM: the latest copy */
-static lv_obj_t *face, *ny_l, *day_l, *date_l, *part_l, *now_icon, *temp_l, *words_l, *feels_l, *credit_l;
+static lv_obj_t *face, *ny_l, *day_l, *date_l, *part_l, *now_icon, *temp_l, *words_l, *feels_l, *old_l;
 static lv_obj_t *hold_l;                     /* the countdown over the clock */
 static const char *TAG = "home";
 #define HOLD_S      10                       /* hold the clock this long: Wi-Fi setup */
@@ -157,13 +160,17 @@ static void icon_set(lv_obj_t *o, int kind)
     lv_obj_invalidate(o);
 }
 
-/* --- Hold the clock for Wi-Fi setup --------------------------------------------------- */
+/* --- Tap the clock: analogue or digital; hold it for Wi-Fi setup ------------------------ */
 static void clock_hold_cb(lv_event_t *e)
 {
     static int64_t press_us;
     static int shown = -1;                                   /* seconds left on the countdown */
     lv_event_code_t c = lv_event_get_code(e);
-    if (c == LV_EVENT_PRESSED) {
+    if (c == LV_EVENT_SHORT_CLICKED) {                       /* a quick tap (not after a hold) */
+        bool digital = !clock_face_is_digital(face);
+        clock_face_digital(face, digital);
+        home_digital_save(digital);
+    } else if (c == LV_EVENT_PRESSED) {
         press_us = esp_timer_get_time();
         shown = -1;
     } else if (c == LV_EVENT_PRESSING && press_us) {
@@ -192,7 +199,8 @@ void home_build(lv_obj_t *win)
 {
     fc = heap_caps_calloc(1, sizeof(forecast_t), MALLOC_CAP_SPIRAM);
     face = clock_face_create(win, 22, 4, 208, CLOCK_SECONDS);
-    lv_obj_add_flag(face, LV_OBJ_FLAG_CLICKABLE);            /* for the 10-second hold only */
+    clock_face_digital(face, home_digital);
+    lv_obj_add_flag(face, LV_OBJ_FLAG_CLICKABLE);            /* a tap swaps it; a 10-second hold: Wi-Fi */
     lv_obj_add_event_cb(face, clock_hold_cb, LV_EVENT_ALL, NULL);
     hold_l = text_at(win, 22, 54, 208, FONT_28, lv_color_white());
     lv_obj_set_style_text_align(hold_l, LV_TEXT_ALIGN_CENTER, 0);
@@ -203,8 +211,9 @@ void home_build(lv_obj_t *win)
     lv_obj_add_flag(hold_l, LV_OBJ_FLAG_HIDDEN);
     ny_l = text_at(win, 0, 218, 252, FONT_BIG, C_SOFT);      /* Gary's time, under hers */
     lv_obj_set_style_text_align(ny_l, LV_TEXT_ALIGN_CENTER, 0);
-    day_l   = text_at(win, 260, 4, WIN_W - 260, FONT_40, C_TEXT);
-    date_l  = text_at(win, 260, 52, WIN_W - 260, FONT_32, C_TEXT);
+    day_l   = text_at(win, 260, 4, WIN_W - 260, FONT_40, C_TEXT);     /* "Tuesday 15" */
+    date_l  = text_at(win, 260, 52, WIN_W - 260, FONT_32, C_TEXT);    /* "December", centred under it */
+    lv_obj_set_width(date_l, LV_SIZE_CONTENT);
     part_l  = text_at(win, 260, 94, WIN_W - 260, FONT_28, C_SOFT);
     now_icon = icon_create(win, 252, 130, 84);
     temp_l  = text_at(win, 342, 134, 120, FONT_HUGE, C_TEXT);
@@ -225,8 +234,7 @@ void home_build(lv_obj_t *win)
         for (int k = 0; k < 4; k++) lv_obj_set_style_text_align(ls[k], LV_TEXT_ALIGN_CENTER, 0);
         lv_label_set_long_mode(card_words[i], LV_LABEL_LONG_DOT);
     }
-    credit_l = text_at(win, 0, 462, WIN_W, &lv_font_montserrat_12, lv_palette_main(LV_PALETTE_GREY));
-    lv_label_set_text(credit_l, "Weather: Open-Meteo.com, Met Office model (CC BY 4.0)");
+    old_l = text_at(win, 0, 462, WIN_W, &lv_font_montserrat_12, lv_palette_main(LV_PALETTE_AMBER));
 }
 
 static void forecast_show(void)
@@ -277,19 +285,32 @@ static void forecast_show(void)
                          : d->wind_mph >= 16 ? fc_wind_words(d->wind_mph, -1) : "";
         set_text(card_more[k], more);
     }
-    /* Old news says so: the credit line turns amber with the time it's from. */
+    /* Old news says so: an amber line at the bottom with the time it's from
+     * (nothing there otherwise). */
     if (fc->fetched && now - fc->fetched > 3 * 3600) {
         struct tm ft;
         localtime_r(&fc->fetched, &ft);
         char t[16];
         fmt_time(t, sizeof(t), &ft);
         snprintf(buf, sizeof(buf), "Weather from %s %s (no newer yet)", DAYS[ft.tm_wday], t);
-        set_text(credit_l, buf);
-        lv_obj_set_style_text_color(credit_l, lv_palette_main(LV_PALETTE_AMBER), 0);
+        set_text(old_l, buf);
     } else {
-        set_text(credit_l, "Weather: Open-Meteo.com, Met Office model (CC BY 4.0)");
-        lv_obj_set_style_text_color(credit_l, lv_palette_main(LV_PALETTE_GREY), 0);
+        set_text(old_l, "");
     }
+}
+
+/* The month, centred under "Tuesday 15" (which starts at x 260). */
+static void month_place(void)
+{
+    static lv_coord_t placed = -1;
+    lv_point_t d, m;
+    lv_txt_get_size(&d, lv_label_get_text(day_l), FONT_40, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_txt_get_size(&m, lv_label_get_text(date_l), FONT_32, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_coord_t x = 260 + (d.x - m.x) / 2;
+    if (x < 252) x = 252;                                     /* a long month under a short day */
+    if (x == placed) return;
+    placed = x;
+    lv_obj_set_x(date_l, x);
 }
 
 void home_timer_cb(lv_timer_t *t)
@@ -310,9 +331,10 @@ void home_timer_cb(lv_timer_t *t)
         struct tm lt;
         localtime_r(&now, &lt);
         char buf[48], tm[16];
-        set_text(day_l, DAYS[lt.tm_wday]);
-        snprintf(buf, sizeof(buf), "%d %s", lt.tm_mday, MONTHS[lt.tm_mon]);
-        set_text(date_l, buf);
+        snprintf(buf, sizeof(buf), "%s %d", DAYS[lt.tm_wday], lt.tm_mday);
+        set_text(day_l, buf);
+        set_text(date_l, MONTHS[lt.tm_mon]);
+        month_place();
         fmt_time(tm, sizeof(tm), &lt);
         snprintf(buf, sizeof(buf), "%s, %s", part_of_day(lt.tm_hour), tm);
         set_text(part_l, buf);

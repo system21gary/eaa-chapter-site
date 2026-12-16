@@ -115,11 +115,11 @@ static esp_err_t page_get(httpd_req_t *req)
     if (msg[0]) OUT("<p class=m>%s</p>", msg);
     OUT("<p><a href=/health style='color:#9ad'>How the board is doing</a> <span class=n>(memory, Wi-Fi, data sources, last 48 hours)</span></p>");
     OUT("<form method=post action=/save><h2>Screen</h2>");
-    select_u8(req, "bright", "Brightness", c.brightness, 20, 100, " %%");
+    select_u8(req, "bright", "Brightness", c.brightness, 20, 100, " %");
     select_u8(req, "nfrom", "Night clock from (hour)", c.night_from, 0, 23, ":00");
     select_u8(req, "nto", "...until (hour)", c.night_to, 0, 23, ":00");
     OUT("<p class=n>From = until: no night clock.</p>");
-    select_u8(req, "npct", "Brightness at night", c.night_pct, 20, 100, " %%");
+    select_u8(req, "npct", "Brightness at night", c.night_pct, 20, 100, " %");
     checkbox(req, "h12", "12-hour clock (7:15 pm)", c.h12);
     OUT("<h2>Planes</h2><label>How far the radar reaches from Birmingham Airport</label><select name=range>");
     for (size_t i = 0; i < W.nranges; i++)

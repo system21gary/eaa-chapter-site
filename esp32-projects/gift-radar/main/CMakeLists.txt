@@ -4,6 +4,7 @@ idf_component_register(
         "ui.c"
         "ui_widgets.c"
         "ui_clock.c"
+        "font_clock_56.c"
         "ui_settings.c"
         "ui_home.c"
         "ui_planes.c"

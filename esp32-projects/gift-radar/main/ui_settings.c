@@ -23,6 +23,7 @@ static const char *TAG = "moms";
 lv_obj_t *dim_sheet;
 uint8_t brightness = 100;                  /* 20..100 %, "bright"               */
 uint8_t clock_12h = 1;                     /* "h12": 12-hour, as she's used to   */
+uint8_t home_digital = 0;                  /* "digi": the Weather clock, a tap swaps it */
 uint8_t range_idx = 1;                     /* "rng": 25 nm                       */
 uint8_t sweep_on = 1;                      /* "sweep"                            */
 uint8_t night_from = 22, night_to = 7, night_pct = 30;   /* "nfr", "nto", "npc" */
@@ -63,6 +64,7 @@ void settings_load(void)
     ESP_ERROR_CHECK(nvs_open(NVS_NS, NVS_READWRITE, &h));
     nvs_get_u8(h, "bright", &brightness);
     nvs_get_u8(h, "h12", &clock_12h);
+    nvs_get_u8(h, "digi", &home_digital);
     nvs_get_u8(h, "rng", &range_idx);
     nvs_get_u8(h, "sweep", &sweep_on);
     nvs_get_u8(h, "nfr", &night_from);
@@ -88,6 +90,12 @@ static void settings_save_u8(const char *key, uint8_t value)
     esp_err_t err = nvs_commit(h);
     nvs_close(h);
     ESP_LOGI(TAG, "Saved %s = %u (%s)", key, value, esp_err_to_name(err));
+}
+
+void home_digital_save(uint8_t on)            /* kept over a power cut */
+{
+    home_digital = on;
+    settings_save_u8("digi", on);
 }
 
 /* --- The clock -----------------------------------------------------------------------

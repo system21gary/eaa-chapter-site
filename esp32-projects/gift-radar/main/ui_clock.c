@@ -3,13 +3,22 @@
  *
  * A plain object that paints itself (a draw event, like 1.0's sweep): the
  * face, the minute marks, 1 to 12 in big figures, and the hands. It is only
- * repainted when a hand moves: every second with a second hand, otherwise
+ * repainted when a hand moves: once a minute, or, with a second hand, 10
+ * times a second so the second hand sweeps round smoothly instead of
+ * ticking (only while it can be seen: not on a hidden window or at night).
+ *
+ * It can also be digital (CLOCK_DIGITAL, clock_face_digital()): the same
+ * face and rim, but rounded square, with "3:42" in big figures and a small
+ * "pm" beside them, on the same line. Always 12-hour, whatever the settings say; repainted
  * once a minute.
  */
 #include <math.h>
 #include <stdio.h>
+#include <sys/time.h>
 #include <time.h>
 #include "ui.h"
+
+#define SWEEP_MS 100                                           /* the second hand: 10 steps a second */
 
 typedef struct { uint8_t flags; time_t shown; } face_t;
 
@@ -32,6 +41,44 @@ static void hand(lv_draw_ctx_t *ctx, lv_coord_t cx, lv_coord_t cy, float deg, fl
     lv_draw_line(ctx, &d, &a, &b);
 }
 
+/* The digital face: "3:42" (no leading zero) with "pm" small after it, on
+ * the same baseline, the two together centred in the box; "--:--" until the time is known. */
+static void digits_draw(lv_draw_ctx_t *ctx, const lv_area_t *box, lv_color_t ink)
+{
+    char hm[8];
+    const char *ampm = "";
+    if (clock_set()) {
+        time_t now = time(NULL);
+        struct tm t;
+        localtime_r(&now, &t);
+        int h = t.tm_hour % 12;
+        snprintf(hm, sizeof(hm), "%d:%02d", h ? h : 12, t.tm_min);
+        ampm = t.tm_hour < 12 ? "am" : "pm";
+    } else {
+        snprintf(hm, sizeof(hm), "--:--");
+    }
+    const lv_font_t *big = &font_clock_56, *small = FONT_BIG;
+    lv_point_t bs, ss = { 0, 0 };
+    lv_txt_get_size(&bs, hm, big, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    if (*ampm) lv_txt_get_size(&ss, ampm, small, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    lv_coord_t gap = *ampm ? 6 : 0;
+    lv_coord_t x = (box->x1 + box->x2 + 1 - (bs.x + gap + ss.x)) / 2;
+    lv_coord_t top = (box->y1 + box->y2 + 1 - bs.y) / 2;      /* the figures, centred */
+    lv_coord_t base = top + bs.y - big->base_line;            /* their baseline */
+
+    lv_draw_label_dsc_t d;
+    lv_draw_label_dsc_init(&d);
+    d.color = ink;
+    d.font = big;
+    lv_area_t a = { x, top, x + bs.x, top + bs.y };
+    lv_draw_label(ctx, &d, &a, hm, NULL);
+    if (!*ampm) return;
+    d.font = small;                                            /* "pm": on the figures' baseline */
+    lv_coord_t stop = base - (ss.y - small->base_line);
+    lv_area_t b = { a.x2 + gap, stop, a.x2 + gap + ss.x, stop + ss.y };
+    lv_draw_label(ctx, &d, &b, ampm, NULL);
+}
+
 static void face_draw_cb(lv_event_t *e)
 {
     lv_obj_t *o = lv_event_get_target(e);
@@ -47,11 +94,15 @@ static void face_draw_cb(lv_event_t *e)
 
     lv_draw_rect_dsc_t face;                                   /* the face and its rim */
     lv_draw_rect_dsc_init(&face);
-    face.radius = LV_RADIUS_CIRCLE;
+    face.radius = (f->flags & CLOCK_DIGITAL) ? size / 8 : LV_RADIUS_CIRCLE;
     face.bg_color = dark ? lv_color_hex(0x0d1420) : lv_color_hex(0xfdfaf2);
     face.border_color = dark ? lv_color_hex(0x546e7a) : C_WEATHER;
     face.border_width = size >= 300 ? 8 : 6;
     lv_draw_rect(ctx, &face, &box);
+    if (f->flags & CLOCK_DIGITAL) {
+        digits_draw(ctx, &box, ink);
+        return;
+    }
 
     lv_draw_line_dsc_t tick;                                   /* minute marks, longer for the hours */
     lv_draw_line_dsc_init(&tick);
@@ -78,15 +129,17 @@ static void face_draw_cb(lv_event_t *e)
         lv_draw_label(ctx, &num, &a, t, NULL);
     }
 
-    time_t now = time(NULL);
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
     if (!clock_set()) return;                                  /* no hands until the real time is known */
     struct tm t;
-    localtime_r(&now, &t);
-    float mins = t.tm_min + t.tm_sec / 60.0f;
+    localtime_r(&tv.tv_sec, &t);
+    float secs = t.tm_sec + tv.tv_usec / 1e6f;                 /* a sweep, not a tick */
+    float mins = t.tm_min + secs / 60.0f;
     hand(ctx, cx, cy, (t.tm_hour % 12 + mins / 60.0f) * 30.0f, r * 0.50f, r * 0.10f, size >= 300 ? 14 : 9, ink);
     hand(ctx, cx, cy, mins * 6.0f, r * 0.78f, r * 0.10f, size >= 300 ? 9 : 6, ink);
     if (f->flags & CLOCK_SECONDS)
-        hand(ctx, cx, cy, t.tm_sec * 6.0f, r * 0.82f, r * 0.18f, 3, lv_palette_main(LV_PALETTE_RED));
+        hand(ctx, cx, cy, secs * 6.0f, r * 0.82f, r * 0.18f, 3, lv_palette_main(LV_PALETTE_RED));
     lv_draw_rect_dsc_t cap;                                    /* the middle */
     lv_draw_rect_dsc_init(&cap);
     cap.radius = LV_RADIUS_CIRCLE;
@@ -94,6 +147,15 @@ static void face_draw_cb(lv_event_t *e)
     lv_coord_t c = size >= 300 ? 12 : 8;
     lv_area_t ca = { cx - c, cy - c, cx + c, cy + c };
     lv_draw_rect(ctx, &cap, &ca);
+}
+
+/* The sweep: repaint the analogue face with a second hand while it shows. */
+static void sweep_cb(lv_timer_t *tm)
+{
+    lv_obj_t *o = tm->user_data;
+    const face_t *f = lv_obj_get_user_data(o);
+    if ((f->flags & CLOCK_DIGITAL) || night_now || !clock_set() || !lv_obj_is_visible(o)) return;
+    lv_obj_invalidate(o);
 }
 
 lv_obj_t *clock_face_create(lv_obj_t *parent, int x, int y, int size, uint8_t flags)
@@ -104,6 +166,7 @@ lv_obj_t *clock_face_create(lv_obj_t *parent, int x, int y, int size, uint8_t fl
     f->shown = 0;
     lv_obj_set_user_data(o, f);
     lv_obj_add_event_cb(o, face_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+    if (flags & CLOCK_SECONDS) lv_timer_create(sweep_cb, SWEEP_MS, o);
     return o;
 }
 
@@ -111,8 +174,24 @@ void clock_face_tick(lv_obj_t *o)
 {
     face_t *f = lv_obj_get_user_data(o);
     time_t now = time(NULL);
-    time_t step = (f->flags & CLOCK_SECONDS) ? now : now / 60;
+    time_t step = (f->flags & CLOCK_SECONDS) && !(f->flags & CLOCK_DIGITAL) ? now : now / 60;
     if (step == f->shown) return;
     f->shown = step;
     lv_obj_invalidate(o);
+}
+
+void clock_face_digital(lv_obj_t *o, bool on)
+{
+    face_t *f = lv_obj_get_user_data(o);
+    uint8_t flags = on ? f->flags | CLOCK_DIGITAL : f->flags & ~CLOCK_DIGITAL;
+    if (flags == f->flags) return;
+    f->flags = flags;
+    f->shown = 0;
+    lv_obj_invalidate(o);
+}
+
+bool clock_face_is_digital(lv_obj_t *o)
+{
+    const face_t *f = lv_obj_get_user_data(o);
+    return f->flags & CLOCK_DIGITAL;
 }

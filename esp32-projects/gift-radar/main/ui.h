@@ -9,7 +9,8 @@
  *   Where's Gary?    ui_gary.c    N40CQ or N177RF: flying now, or the last flight
  *
  * The buttons are the only things that react to a touch (and + / - on
- * Gary's map, the popup's two buttons, and a tap at night). She stays on the window she chose.
+ * Gary's map, the popup's two buttons, a tap at night, and a tap on the
+ * Weather clock: analogue to digital and back). She stays on the window she chose.
  *
  * Only the LVGL task may touch these (the golden rule from lesson 04):
  * other tasks post to ui_queue or adsb_queue, or keep their own data
@@ -88,15 +89,21 @@ void button_paint(lv_obj_t *b, lv_color_t c);    /* raised look, in colour c (ag
 lv_obj_t *big_button(lv_obj_t *parent, const char *t, const lv_font_t *font, lv_color_t color,
                      int w, int h, lv_event_cb_t cb, void *user);
 
-/* ---- ui_clock.c: an analogue clock (she likes them) --------------------------------- */
+/* ---- ui_clock.c: an analogue clock (she likes them), or a digital one -------------- */
 #define CLOCK_SECONDS 1                         /* a red second hand */
 #define CLOCK_DARK    2                         /* a dark face (at night)  */
+#define CLOCK_DIGITAL 4                         /* "3:42 pm" in big figures instead */
 lv_obj_t *clock_face_create(lv_obj_t *parent, int x, int y, int size, uint8_t flags);
 void clock_face_tick(lv_obj_t *face);           /* call when the second changes */
+void clock_face_digital(lv_obj_t *face, bool on);
+bool clock_face_is_digital(lv_obj_t *face);
+LV_FONT_DECLARE(font_clock_56);                 /* font_clock_56.c: the digital figures */
 
 /* ---- ui_settings.c: saved settings, brightness, the clock, night ------------------- */
 extern uint8_t brightness;                      /* 20..100 % */
 extern uint8_t clock_12h;
+extern uint8_t home_digital;                    /* the Weather clock is digital (a tap swaps it) */
+void home_digital_save(uint8_t on);
 extern uint8_t range_idx;
 extern uint8_t sweep_on;
 extern uint8_t night_from, night_to, night_pct;
