@@ -17,11 +17,15 @@
  * Words, not numbers, wherever words will do. The forecast comes from
  * forecast.c (Open-Meteo, the Met Office's model), every 30 minutes.
  *
- * A quick tap on the clock swaps it between analogue and digital ("3:42 pm",
- * always 12-hour); the choice is kept over a power cut.
+ * Holding the clock for a second changes it (a quick tap does nothing, so
+ * no accidents): analogue, then digital ("3:42 pm", always 12-hour), then
+ * the big clock over the whole screen (the night clock, not dimmed by day;
+ * a 1-second hold on it comes back here, analogue). Analogue or digital is
+ * kept over a power cut; every start opens on Weather.
  *
- * Hidden: a finger held on the clock for 10 seconds starts the phone
- * Wi-Fi setup (the QR code), for a new router or a new house. Nothing
+ * Hidden: a finger held on the clock for 10 seconds (from the analogue
+ * clock: it turns digital after 1 s and the hold goes on; the digital one
+ * goes big and the hold stops) starts the phone Wi-Fi setup (the QR code), for a new router or a new house. Nothing
  * shows for the first 4 seconds, then a countdown; letting go stops it.
  * The old Wi-Fi is kept: setup not finished in 15 minutes, back to it.
  */
@@ -46,6 +50,7 @@ static lv_obj_t *hold_l;                     /* the countdown over the clock */
 static const char *TAG = "home";
 #define HOLD_S      10                       /* hold the clock this long: Wi-Fi setup */
 #define HOLD_QUIET  4                        /* ... silent for the first seconds */
+#define CHANGE_MS   1000                     /* hold this long: the next clock */
 static lv_obj_t *card_name[CARDS], *card_icon[CARDS], *card_temp[CARDS], *card_words[CARDS], *card_more[CARDS];
 
 /* --- Little weather pictures, drawn (no image files) -------------------------------- */
@@ -160,21 +165,33 @@ static void icon_set(lv_obj_t *o, int kind)
     lv_obj_invalidate(o);
 }
 
-/* --- Tap the clock: analogue or digital; hold it for Wi-Fi setup ------------------------ */
+/* --- Hold the clock: the next clock after 1 s; Wi-Fi setup after 10 s -------------------- */
 static void clock_hold_cb(lv_event_t *e)
 {
     static int64_t press_us;
+    static bool changed;                                     /* this press has changed the clock */
     static int shown = -1;                                   /* seconds left on the countdown */
     lv_event_code_t c = lv_event_get_code(e);
-    if (c == LV_EVENT_SHORT_CLICKED) {                       /* a quick tap (not after a hold) */
-        bool digital = !clock_face_is_digital(face);
-        clock_face_digital(face, digital);
-        home_digital_save(digital);
-    } else if (c == LV_EVENT_PRESSED) {
+    if (c == LV_EVENT_PRESSED) {
         press_us = esp_timer_get_time();
+        changed = false;
         shown = -1;
     } else if (c == LV_EVENT_PRESSING && press_us) {
-        int held = (int)((esp_timer_get_time() - press_us) / 1000000);
+        int64_t held_us = esp_timer_get_time() - press_us;
+        if (!changed && held_us >= CHANGE_MS * 1000LL) {     /* once a press */
+            changed = true;
+            if (!clock_face_is_digital(face)) {              /* analogue -> digital */
+                clock_face_digital(face, true);
+                home_digital_save(1);
+            } else {                                         /* digital -> the big clock */
+                clock_face_digital(face, false);             /* (analogue when she comes back) */
+                home_digital_save(0);
+                press_us = 0;                                /* no Wi-Fi countdown under it */
+                big_clock_show();
+                return;
+            }
+        }
+        int held = (int)(held_us / 1000000);
         if (held < HOLD_QUIET) return;
         int left = HOLD_S - held;
         if (left == shown) return;

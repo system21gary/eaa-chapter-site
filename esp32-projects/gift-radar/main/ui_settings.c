@@ -11,6 +11,7 @@
 #include <sys/time.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "nvs.h"
 #include "nvs_flash.h"
 #include "ui.h"
@@ -23,7 +24,7 @@ static const char *TAG = "moms";
 lv_obj_t *dim_sheet;
 uint8_t brightness = 100;                  /* 20..100 %, "bright"               */
 uint8_t clock_12h = 1;                     /* "h12": 12-hour, as she's used to   */
-uint8_t home_digital = 0;                  /* "digi": the Weather clock, a tap swaps it */
+uint8_t home_digital = 0;                  /* "digi": the Weather clock is digital     */
 uint8_t range_idx = 1;                     /* "rng": 25 nm                       */
 uint8_t sweep_on = 1;                      /* "sweep"                            */
 uint8_t night_from = 22, night_to = 7, night_pct = 30;   /* "nfr", "nto", "npc" */
@@ -133,10 +134,18 @@ void fmt_time(char *out, size_t len, const struct tm *t)
  * From 22:00 to 07:00 (the settings page can change it) a big clock covers
  * the screen, dimmed: never dark, so it never looks broken. A tap anywhere
  * shows the windows again, at full brightness, until 5 minutes after the
- * last touch.                                                               */
+ * last touch.
+ *
+ * The big clock: the same picture by day, at the usual brightness, chosen
+ * from the Weather clock (ui_home.c, the third of its looks). A 1-second
+ * hold anywhere on it goes back to Weather; a quick tap does nothing.     */
 #define NIGHT_WAKE_MS (5 * 60 * 1000)
 #define NIGHT_TEST    0                    /* 1: night on odd minutes, to try it by day */
+#define BIG_EXIT_MS   1000                 /* hold the big clock this long: back to Weather */
 bool night_now;
+bool big_clock;                            /* the big clock by day (it covers the screen) */
+static bool covered;                       /* the clock layer shows (night, or big_clock) */
+static time_t night_shown;                 /* clock_timer_cb: the second last handled */
 static lv_obj_t *night_layer, *night_face, *night_day, *night_date, *night_part;
 static bool night_woken;                   /* tapped: the windows show for a while */
 static bool night_recheck;
@@ -151,24 +160,50 @@ static bool is_night(const struct tm *t)
     return t->tm_hour >= night_from || t->tm_hour < night_to;
 }
 
+/* The windows again: from the night clock (a tap), or the big clock (a
+ * hold, or "Yes, show me"). */
 void night_wake(void)
 {
-    if (!night_now) return;
-    night_woken = true;
+    bool was_big = big_clock;
+    big_clock = false;
+    if (!night_now && !was_big) return;
+    if (night_now) night_woken = true;
     lv_obj_add_flag(night_layer, LV_OBJ_FLAG_HIDDEN);
     set_sheet(brightness);
     night_now = false;
-    ESP_LOGI(TAG, "Night: woken by a tap");
+    covered = false;
+    ESP_LOGI(TAG, "%s", was_big ? "Big clock: back to Weather" : "Night: woken by a tap");
 }
 
-static void night_tap_cb(lv_event_t *e) { night_wake(); }
+void big_clock_show(void)
+{
+    big_clock = true;
+    night_shown = 0;                                   /* now, not at the next second */
+    clock_timer_cb(NULL);
+}
+
+static void night_tap_cb(lv_event_t *e)
+{
+    static int64_t press_us;
+    lv_event_code_t c = lv_event_get_code(e);
+    if (c == LV_EVENT_CLICKED) {                       /* a tap: wakes the night clock only */
+        if (night_now) night_wake();
+    } else if (c == LV_EVENT_PRESSED) {
+        press_us = esp_timer_get_time();
+    } else if (c == LV_EVENT_PRESSING && press_us && esp_timer_get_time() - press_us >= BIG_EXIT_MS * 1000LL) {
+        press_us = 0;                                  /* a 1-second hold: back to Weather */
+        night_wake();
+    } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
+        press_us = 0;
+    }
+}
 
 void night_build(void)
 {
     night_layer = full_screen_layer(lv_layer_top());
     lv_obj_set_style_bg_opa(night_layer, LV_OPA_COVER, 0);
     lv_obj_add_flag(night_layer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_HIDDEN);
-    lv_obj_add_event_cb(night_layer, night_tap_cb, LV_EVENT_CLICKED, NULL);
+    lv_obj_add_event_cb(night_layer, night_tap_cb, LV_EVENT_ALL, NULL);
     night_face = clock_face_create(night_layer, 24, 24, 432, CLOCK_DARK);
     night_day  = text_at(night_layer, 480, 120, 310, FONT_HUGE, lv_color_white());
     night_date = text_at(night_layer, 480, 190, 310, FONT_40, lv_color_white());
@@ -210,27 +245,29 @@ const char *part_of_day(int hour)
 
 void clock_timer_cb(lv_timer_t *t)
 {
-    static time_t shown;
     time_t now = time(NULL);
-    if (now == shown) return;
-    shown = now;
+    if (now == night_shown) return;
+    night_shown = now;
     if (!clock_set()) return;
     struct tm lt;
     localtime_r(&now, &lt);
     bool night = is_night(&lt);
     if (!night) night_woken = false;                       /* morning: the next night starts afresh */
     if (night && night_woken && lv_disp_get_inactive_time(NULL) > NIGHT_WAKE_MS) night_woken = false;
-    bool show = night && !night_woken;
-    if (show != night_now || night_recheck) {
+    bool show = night && !night_woken;                     /* the night clock, dimmed */
+    bool cover = show || big_clock;                        /* ... or the big clock, by day */
+    if (show != night_now || cover != covered || night_recheck) {
         night_now = show;
+        covered = cover;
         night_recheck = false;
-        if (show) lv_obj_clear_flag(night_layer, LV_OBJ_FLAG_HIDDEN);
+        if (cover) lv_obj_clear_flag(night_layer, LV_OBJ_FLAG_HIDDEN);
         else lv_obj_add_flag(night_layer, LV_OBJ_FLAG_HIDDEN);
-        set_sheet(show && night_pct < brightness ? night_pct : brightness);
+        set_sheet(show && night_pct < brightness ? night_pct : brightness);   /* dimmed only at night */
         sweep_update_running();                            /* nobody sees the radar under it */
-        ESP_LOGI(TAG, "Night clock %s at %02d:%02d", show ? "on" : "off", lt.tm_hour, lt.tm_min);
+        ESP_LOGI(TAG, "%s %s at %02d:%02d", show || !cover ? "Night clock" : "Big clock",
+                 cover ? "on" : "off", lt.tm_hour, lt.tm_min);
     }
-    if (night_now) {
+    if (covered) {
         char buf[32];
         strftime(buf, sizeof(buf), "%A", &lt);
         set_text(night_day, buf);

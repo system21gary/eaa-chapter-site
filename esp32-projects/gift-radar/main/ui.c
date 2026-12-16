@@ -27,7 +27,7 @@ bool radar_visible;
 #define NAV_H 236
 static lv_obj_t *wins[WIN_COUNT], *navs[NAV_N];
 static win_t nav_to[NAV_N];                      /* where each button goes now */
-static const char *const NAV_TEXT[WIN_COUNT] = { "Weather", "Planes", "Where's\nGary?" };
+static const char *const NAV_TEXT[WIN_COUNT] = { "Time\nand\nWeather", "Planes", "Where's\nGary?" };
 static lv_color_t nav_color(win_t w) { return w == WIN_WEATHER ? C_WEATHER : w == WIN_PLANES ? C_PLANES : C_GARY; }
 static const char *nav_text(win_t w) { return w == WIN_GARY ? gary_nav_text() : NAV_TEXT[w]; }
 

@@ -154,7 +154,7 @@ static void sweep_cb(lv_timer_t *tm)
 {
     lv_obj_t *o = tm->user_data;
     const face_t *f = lv_obj_get_user_data(o);
-    if ((f->flags & CLOCK_DIGITAL) || night_now || !clock_set() || !lv_obj_is_visible(o)) return;
+    if ((f->flags & CLOCK_DIGITAL) || night_now || big_clock || !clock_set() || !lv_obj_is_visible(o)) return;
     lv_obj_invalidate(o);
 }
 

@@ -15,17 +15,17 @@ the Plane Radar. Network name: **mumsradar**.
 Two big buttons down the right-hand side, always naming the **other two**
 windows (no button for the one she's on). On Weather they say Planes and
 Where's Gary?; on Planes, Weather and Where's Gary?; on Where's Gary?,
-Weather and Planes. The Where's Gary? button says how Gary is: "Gary's in
+Weather and Planes. The Weather button reads "Time and Weather". The Where's Gary? button says how Gary is: "Gary's in
 the air" while he flies, otherwise "Gary flew today" or "Gary isn't flying
 today" (still opening his last flight). One press shows that window, and the screen stays there
 until another button is pressed. There are no other buttons, menus or
 settings on the screen, apart from **+** and **-** on Gary's map, **Zoom** on
-the radar (15, 25, 50 nm and round again; kept after a restart) and a tap on
-the Weather clock (analogue to digital and back).
+the radar (15, 25, 50 nm and round again; kept after a restart) and a
+1-second hold on the Weather clock (see below).
 
 | Window | Shows |
 |---|---|
-| **Weather** (blue) | A clock (analogue with a sweeping second hand, or digital "3:42 pm": a quick tap swaps them, and the choice is kept) with "New York 8:25 pm" under it (Gary's time), the day and date ("Tuesday 15", with "December" under it, both lined up on the left), Solihull's weather now in big type ("12° Cloudy", "Feels like 9°. Breezy") and three cards: Today, Tomorrow and the day after |
+| **Weather** (blue) | A clock (analogue with a sweeping second hand, or digital "3:42 pm"; see "The clocks" below) with "New York 8:25 pm" under it (Gary's time), the day and date ("Tuesday 15", with "December" under it, both lined up on the left), Solihull's weather now in big type ("12° Cloudy", "Feels like 9°. Breezy") and three cards: Today, Tomorrow and the day after |
 | **Planes** (green) | The radar round Birmingham Airport: its runways, and only the aircraft within range, each with its airline ("easyJet", "Police", "Air Ambulance"), or the maker for a light aircraft ("Piper"), and under that, smaller, its height in thousands of feet with a solid triangle for climbing, descending or level ("32k ▼", "1.5k ▶"), taking turns every 2.5 seconds with its speed ("345 mph") and its type ("A380", "737 MAX 8"); how many are flying; a **Zoom** button at the bottom of the side, under the words |
 | **Where's Gary?** (orange) | Gary on a map: where he is if he's flying, otherwise his last flight. Includes which state he's over, how high, how fast (mph), how long, the time in New York and how far away he is |
 
@@ -80,6 +80,21 @@ The radar keeps each aircraft's last flight in its own memory (up to 240
 points, saved every 10 minutes while flying and on landing), so the map
 survives a power cut.
 
+### The clocks
+
+Holding a finger on the Weather clock for **1 second** changes it; a quick
+tap does nothing, so it never changes by accident:
+
+1. Analogue (with a second hand), the usual one.
+2. Digital: "3:42 pm", always 12-hour.
+3. The big clock: the night clock's picture over the whole screen (no
+   buttons), at the normal brightness by day. A 1-second hold anywhere on
+   it goes back to Weather, with the analogue clock.
+
+Analogue or digital is kept after a restart; the big clock isn't (every
+start opens on Weather). If night comes while the big clock shows, it
+becomes the night clock, dimmed as usual.
+
 ### Night
 
 From 22:00 to 07:00 the whole screen becomes a big analogue clock, dimmed to
@@ -98,7 +113,9 @@ hours and brightness can be changed on the settings page.
   finishes setup within 15 minutes, the radar restarts and tries the old one
   again.
 - **Any time, by hand (the hidden way):** hold a finger on the Weather
-  window's clock for **10 seconds**. Nothing shows for 4 seconds, then a
+  window's clock for **10 seconds**, starting from the analogue clock (it
+  turns digital after a second: keep holding; held on the digital clock it
+  becomes the big clock instead). Nothing shows for 4 seconds, then a
   countdown ("Keep holding, Wi-Fi setup in 5"); letting go cancels it. At 10
   the radar restarts into the QR code screen. The old Wi-Fi is kept, with
   the same 15-minute fallback.
