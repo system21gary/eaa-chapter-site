@@ -54,6 +54,8 @@ static const char *TAG = "garyui";
 #define ZOOM_BACK_MS  (2 * 60 * 1000)        /* untouched this long: back to the whole flight */
 #define ZB_SIZE  64                          /* the + and - buttons, at the map's right edge */
 #define ZB_X     (MAP_W - ZB_SIZE - 8)
+#define ZB_GAP   32                          /* between + and -: room for a finger */
+#define ZB_BOTTOM (8 + 2 * ZB_SIZE + ZB_GAP)  /* the - button's bottom, from the map's top */
 
 static gary_t *g;                            /* in PSRAM: the latest copy */
 static lv_obj_t *title_l, *line_l, *info1_l, *info2_l, *map_canvas, *zoom_in_b, *zoom_out_b;
@@ -162,7 +164,7 @@ static int nu;
 static bool label_free(const lv_area_t *b)
 {
     if (b->x1 < 0 || b->y1 < 0 || b->x2 > MAP_W || b->y2 > MAP_H) return false;
-    if (b->x2 > ZB_X - 4 && b->y1 < 2 * ZB_SIZE + 24) return false;          /* the zoom buttons */
+    if (b->x2 > ZB_X - 4 && b->y1 < ZB_BOTTOM + 8) return false;            /* the zoom buttons */
     for (int k = 0; k < nu; k++)
         if (b->x1 <= used[k].x2 && used[k].x1 <= b->x2 && b->y1 <= used[k].y2 && used[k].y1 <= b->y2) return false;
     return true;
@@ -697,7 +699,7 @@ void gary_build(lv_obj_t *win)
         zoom_in_b = big_button(win, LV_SYMBOL_PLUS, FONT_32, lv_color_hex(0x37474f), ZB_SIZE, ZB_SIZE, zoom_cb, (void *)1);
         lv_obj_set_pos(zoom_in_b, ZB_X, MAP_Y + 8);
         zoom_out_b = big_button(win, LV_SYMBOL_MINUS, FONT_32, lv_color_hex(0x37474f), ZB_SIZE, ZB_SIZE, zoom_cb, (void *)-1);
-        lv_obj_set_pos(zoom_out_b, ZB_X, MAP_Y + 16 + ZB_SIZE);
+        lv_obj_set_pos(zoom_out_b, ZB_X, MAP_Y + 8 + ZB_SIZE + ZB_GAP);
         zoom_buttons_show();
     }
     info1_l = text_at(win, 0, MAP_Y + MAP_H + 4, WIN_W, FONT_PANE, C_TEXT);

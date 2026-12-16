@@ -98,6 +98,13 @@ void home_digital_save(uint8_t on)            /* kept over a power cut */
     settings_save_u8("digi", on);
 }
 
+void range_next(void)                          /* the Zoom button on the radar */
+{
+    range_idx = (range_idx + 1) % RANGE_COUNT;
+    show_range();
+    settings_save_u8("rng", range_idx);
+}
+
 /* --- The clock -----------------------------------------------------------------------
  * Always UK time, summer time by itself (main.c sets TZ). SNTP sets the
  * clock from the internet; until then there are no hands on the clocks.   */

@@ -325,8 +325,6 @@ void app_main(void)
     crash_report_check();                            /* any crash since last time? */
     ota_boot_check();                                /* ticket 20: new version on trial? one rolled back? */
     healthweb_init();
-    use = heap_caps_calloc(1, sizeof(ru_result_t), MALLOC_CAP_SPIRAM);   /* ticket 24 */
-    if (use) use->rwy = -1;
     const char *why = health_last_restart();         /* ticket 20: a watchdog? say so */
     if (why[0]) snprintf(last_crash, sizeof(last_crash), "Last restart: %s", why);
     ui_queue = xQueueCreate(16, sizeof(ui_msg_t));     /* room for 16 messages */

@@ -9,8 +9,8 @@
  *   Where's Gary?    ui_gary.c    N40CQ or N177RF: flying now, or the last flight
  *
  * The buttons are the only things that react to a touch (and + / - on
- * Gary's map, the popup's two buttons, a tap at night, and a tap on the
- * Weather clock: analogue to digital and back). She stays on the window she chose.
+ * Gary's map, the popup's two buttons, a tap at night, a tap on the
+ * Weather clock: analogue to digital and back, and Zoom on the radar). She stays on the window she chose.
  *
  * Only the LVGL task may touch these (the golden rule from lesson 04):
  * other tasks post to ui_queue or adsb_queue, or keep their own data
@@ -104,6 +104,7 @@ extern uint8_t brightness;                      /* 20..100 % */
 extern uint8_t clock_12h;
 extern uint8_t home_digital;                    /* the Weather clock is digital (a tap swaps it) */
 void home_digital_save(uint8_t on);
+void range_next(void);                          /* the next radar range (15, 25, 50 nm), saved */
 extern uint8_t range_idx;
 extern uint8_t sweep_on;
 extern uint8_t night_from, night_to, night_pct;
@@ -131,6 +132,11 @@ void night_wake(void);                          /* as a tap on the night clock: 
 void config_get(moms_config_t *c);
 void config_set(const moms_config_t *c);
 void config_apply(void);
+
+LV_FONT_DECLARE(font_height_16);                /* font_height_16.c: the heights, with solid arrows */
+#define ARROW_UP    "\xE2\x96\xB2"             /* U+25B2, in font_height_16 only */
+#define ARROW_DOWN  "\xE2\x96\xBC"             /* U+25BC */
+#define ARROW_LEVEL "\xE2\x96\xB6"             /* U+25B6 */
 
 /* ---- ui_radar.c: the radar --------------------------------------------------------- */
 #define RADAR_SIZE 480                          /* the canvas, 480 x 480 */
@@ -165,10 +171,6 @@ void motion_timer_cb(lv_timer_t *t);
 void declutter_timer_cb(lv_timer_t *t);
 
 extern lv_obj_t *rwy_obj;
-extern ru_result_t *use;
-extern int use_rwy;
-extern uint8_t use_end;
-extern char use_names[16];
 void runways_create(void);
 
 /* ---- ui_planes.c: the Planes window: live data in, the side ------------------------- */
@@ -177,6 +179,7 @@ void planes_build(lv_obj_t *win);
 void adsb_where(double *lat, double *lon, unsigned *range_nm);
 void adsb_timer_cb(lv_timer_t *t);
 void plane_label(const aircraft_t *a, char *out, size_t len);   /* "Ryanair", or the callsign */
+void plane_type(const aircraft_t *a, char *out, size_t len);    /* "A380", "737 MAX 8"; "" if unknown */
 void status_vitals(vitals_t *v);                /* each feed: when it last delivered */
 
 /* ---- ui_home.c: the Weather window ---------------------------------------------------- */

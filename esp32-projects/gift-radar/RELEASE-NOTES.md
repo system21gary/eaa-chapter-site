@@ -14,6 +14,17 @@ The first version: a Christmas present, forked from Plane Radar 1.0
   ("Tuesday 15" over "December"), Solihull's
   weather in plain words and a 3-day outlook. Source: Open-Meteo, Met Office
   model, every 30 minutes (`forecast.c`, `forecast_parse.c`).
+- **Planes:** only aircraft within range (no red dots on the ring), each
+  with its airline (128 airline codes) or, for a light aircraft calling by
+  its registration, the maker ("Piper"); under it, smaller, the height in
+  thousands of feet (nearest 500 ft below 10,000, then 1,000: "1.5k",
+  "32k") and a solid triangle for climbing, descending or level
+  (`font_height_16.c`), taking turns every 2.5 s with the speed over the
+  ground in mph, to the nearest 5 ("345 mph"), and the type by the name
+  people know ("A380", "737 MAX 8", "PA-28"; 150 ICAO codes, else the code). No airport code
+  or runway-in-use marker (the runway is still worked out, for the log).
+  A **Zoom** button in the radar's bottom-right corner steps through
+  15, 25 and 50 nm, saved like the settings page's range.
 - **Where's Gary?:** follows N40CQ (ADS-B) and N177RF (ADS-B and OGN). Shows
   the live track, or the last flight saved in NVS, on a map built from
   Natural Earth (`gary.c`, `gary_track.c`, `ui_gary.c`, `tools/make_map.py`),
@@ -28,8 +39,7 @@ The first version: a Christmas present, forked from Plane Radar 1.0
   flying" button for testing.
 
 **Kept from 1.0:** watchdogs and restarts, updates over Wi-Fi with rollback,
-`/health`, crash notes, the radar drawing, runways and the runway in use
-(from the traffic).
+`/health`, crash notes, the radar drawing and runways.
 
 **Dropped:** gliders from OGN on the radar, Movements, the airport picker,
 the Debug panel, the mirror, routes and airline lookups, METAR/AWOS panels.

@@ -1,9 +1,12 @@
 /*
  * Mom's Radar · the radar, from Plane Radar 1.0: range rings, the sweep, the
- * airport's runways and the one in use, aircraft with dead reckoning,
- * trails, decluttering. For the gift: always Birmingham, a fixed range,
- * airline names on the labels ("Ryanair", not "RYR4TK"), and nothing on it
- * reacts to a touch. It all lives in radar_win, the Planes window, whose
+ * airport's runways, aircraft with dead reckoning, trails, decluttering.
+ * For the gift: always Birmingham, a fixed range, airline names on the
+ * labels ("Ryanair", not "RYR4TK") with the height under them ("32k" and an
+ * arrow) taking turns with the speed ("345 mph") and type ("A380"), only
+ * what is in range; only the Zoom button (ui_planes.c) reacts to a touch.
+ * Not shown (she only ever sees one airport): its code, and the runway in
+ * use (adsb.c still works it out, for the log). It all lives in radar_win, the Planes window, whose
  * top-left corner is the screen's: radar pixels are still screen pixels.
  */
 #include <inttypes.h>
@@ -85,12 +88,6 @@ void radar_draw_background(void)
     /* Gift: no ring distances (the side of the window says how far it reaches). */
     lbl.font = FONT_PANE;
     lbl.color = lv_palette_main(LV_PALETTE_GREEN);
-
-    /* The centre: the airport's code under its runway diagram (stage 4: the
-     * runways themselves are drawn by their own object, above the aircraft). */
-    lbl.align = LV_TEXT_ALIGN_CENTER;
-    lv_canvas_draw_text(radar_canvas, RADAR_CX - 40, RADAR_CY + 30, 80, &lbl, centre->code);
-    lbl.align = LV_TEXT_ALIGN_LEFT;
 
     lbl.color = lv_palette_main(LV_PALETTE_GREY);           /* adsb.fi's terms: credit them */
     lv_canvas_draw_text(radar_canvas, 6, RADAR_SIZE - 26, 160, &lbl, "Data: adsb.fi");
@@ -243,14 +240,6 @@ void sweep_timer_cb(lv_timer_t *t)
 #define RWY_SCALE 0.9f                       /* diagram units -> pixels: at most 25 px each way */
 lv_obj_t *rwy_obj;
 
-/* Ticket 24: the runway in use (from the traffic: runway_use.c), as the
- * radar shows it: a bar across the end they start from (landing or taking
- * off), and its name beside the airport's code.                         */
-ru_result_t *use;                     /* the latest answer, in PSRAM */
-int  use_rwy = -1;                    /* what the radar shows: runway index, or -1 */
-uint8_t use_end;
-char use_names[16];
-
 static void rwy_draw_cb(lv_event_t *e)
 {
     lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
@@ -277,42 +266,13 @@ static void rwy_draw_cb(lv_event_t *e)
             lv_draw_line(ctx, &d, &p1, &p2);
         }
     }
-    if (use_rwy < 0 || use_rwy >= centre->rwy_count) return;
-    /* Ticket 24: the runway in use. A bar across the end they start from:
-     * (x1, y1) is the 'le' end (runway_info_t), where "15" starts; "33"
-     * starts from the other end.                                          */
-    const runway_t *r = &RUNWAYS[centre->rwy_first + use_rwy];
-    float x1 = r->x1 * RWY_SCALE, y1 = r->y1 * RWY_SCALE, x2 = r->x2 * RWY_SCALE, y2 = r->y2 * RWY_SCALE;
-    if (use_end) { float t = x1; x1 = x2; x2 = t; t = y1; y1 = y2; y2 = t; }
-    float len = hypotf(x2 - x1, y2 - y1);
-    lv_color_t c = lv_color_white();
-    if (len > 1) {
-        float ux = (x2 - x1) / len, uy = (y2 - y1) / len;  /* along the runway, their way */
-        lv_point_t b1 = { RADAR_CX + (lv_coord_t)lroundf(x1 - 6 * uy), RADAR_CY + (lv_coord_t)lroundf(y1 + 6 * ux) };
-        lv_point_t b2 = { RADAR_CX + (lv_coord_t)lroundf(x1 + 6 * uy), RADAR_CY + (lv_coord_t)lroundf(y1 - 6 * ux) };
-        for (int pass = 0; pass < 2; pass++) {
-            d.color = pass ? c : lv_color_black();
-            d.width = pass ? 3 : 6;
-            d.opa = pass ? LV_OPA_COVER : LV_OPA_70;
-            lv_draw_line(ctx, &d, &b1, &b2);
-        }
-    }
-    lv_point_t sz;                                          /* the name, just after the code */
-    lv_txt_get_size(&sz, centre->code, FONT_PANE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_coord_t y = RADAR_CY + 30;                           /* where the code is: under the runways */
-    lv_area_t box = { RADAR_CX + sz.x / 2 + 6, y + 3, RADAR_CX + 111, y + 23 };
-    lv_draw_label_dsc_t l;
-    lv_draw_label_dsc_init(&l);
-    l.font = &lv_font_montserrat_16;
-    l.color = c;
-    lv_draw_label(ctx, &l, &box, use_names, NULL);
 }
 
 void runways_create(void)
 {
     rwy_obj = lv_obj_create(radar_win);
     lv_obj_remove_style_all(rwy_obj);
-    lv_obj_set_size(rwy_obj, 224, 224);                     /* the runways, and the name beside the code */
+    lv_obj_set_size(rwy_obj, 224, 224);                     /* the runways: at most 25 px each way, with room */
     lv_obj_set_pos(rwy_obj, RADAR_CX - 112, RADAR_CY - 112);
     lv_obj_clear_flag(rwy_obj, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     lv_obj_add_event_cb(rwy_obj, rwy_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
@@ -324,7 +284,9 @@ size_t traffic_n;
 
 /* --- Aircraft on the radar ----------------------------------------------------------
  * Each aircraft is a small box holding a triangle (pointing along its track),
- * a callsign label, and a red dot used instead when it is beyond the range.
+ * its name, and under that, smaller, its height ("32k" and an arrow: up,
+ * down, level), its speed ("345 mph") or its type ("A380"), in turn: all of
+ * them change together every 2.5 s (ALTERNATE_MS). Aircraft beyond the range aren't shown at all.
  * The boxes live in a transparent 480 x 480 layer over the canvas and sweep,
  * which also clips anything that would spill into the list pane.
  *
@@ -339,9 +301,12 @@ size_t traffic_n;
  *  - The sweep lights each aircraft up as it passes; it dims over 2 seconds. */
 #define BLIP_C 15                                 /* icon centre inside its box */
 #define BLIP_W 190                                /* box width: icon + name (gift: airline names) */
+#define BLIP_H 46                                 /* box height: the name, and the height under it */
+#define SUB_Y  25                                 /* where the height line starts */
+#define ALTERNATE_MS 2500                         /* height, then speed, then type, then height... */
 #define DR_MAX_S 15                               /* never guess further ahead than STALE */
 typedef struct {
-    lv_obj_t  *box, *icon, *label, *dot;
+    lv_obj_t  *box, *icon, *label, *sub;          /* sub: the height line */
     lv_point_t pts[5];                            /* the icon's outline: lv_line keeps a pointer */
     char       hex[7];                            /* which aircraft it shows; "" = free */
     int        ac;                                /* where that aircraft is in traffic[]; -1 = none */
@@ -352,13 +317,15 @@ typedef struct {
     int        track, cat;                        /* track and category drawn (ticket 17) */
     uint32_t   col;
     char       text[20];                          /* gift: an airline's name, or the callsign */
+    char       subtext[20];                       /* "32k" and an arrow, "345 mph" or "A380"; "" on the ground */
     uint8_t    glow;                              /* 0 bright, 1 fading, 2 dim */
     int64_t    lit_us;                            /* when the sweep last passed over it */
-    lv_coord_t tw;                                /* callsign width in pixels */
+    lv_coord_t tw, sw;                            /* name width, and the widest of height/speed/type */
     bool       crowded, label_on;                 /* label hidden to avoid an overlap? */
     uint8_t    waits;                             /* turns its label has waited */
 } blip_t;
 static blip_t blips[TRAFFIC_MAX];
+static uint8_t sub_phase;                         /* the line under the names: 0 height, 1 speed, 2 type */
 static lv_obj_t *radar_layer;
 int64_t fix_us;              /* when the current positions arrived; 0 = demo (no gliding) */
 
@@ -373,6 +340,60 @@ static lv_color_t altitude_color(const aircraft_t *a)
     if (a->alt_ft < 20000)       return lv_palette_main(LV_PALETTE_GREEN);
     if (a->alt_ft < 30000)       return lv_palette_main(LV_PALETTE_BLUE);
     return lv_palette_main(LV_PALETTE_PURPLE);
+}
+
+/* The height, in thousands of feet, for the line under the name: to the
+ * nearest 500 ft below 10,000 ("1.5k", "2k", at least "0.5k" in the air),
+ * the nearest 1,000 from there ("10k", "32k" for FL320). Then a solid
+ * triangle (font_height_16): up (climbing over 300 ft a minute), down, or
+ * pointing right for level. "" on the ground. */
+static void height_text(const aircraft_t *a, char *out, size_t len)
+{
+    if (a->on_ground) { out[0] = '\0'; return; }
+    int ft = a->alt_ft < 0 ? 0 : a->alt_ft;
+    char h[12];
+    if (ft < 9750) {
+        int halves = (ft + 250) / 500;
+        if (halves < 1) halves = 1;
+        if (halves % 2) snprintf(h, sizeof(h), "%d.5k", halves / 2);
+        else snprintf(h, sizeof(h), "%dk", halves / 2);
+    } else {
+        snprintf(h, sizeof(h), "%dk", (ft + 500) / 1000);
+    }
+    const char *arrow = a->vrate_fpm > 300 ? ARROW_UP : a->vrate_fpm < -300 ? ARROW_DOWN : ARROW_LEVEL;
+    snprintf(out, len, "%s %s", h, arrow);
+}
+
+/* The speed over the ground in miles an hour, to the nearest 5: "345 mph". */
+static void speed_text(const aircraft_t *a, char *out, size_t len)
+{
+    if (a->on_ground) { out[0] = '\0'; return; }
+    int mph = (int)lroundf(a->gs_kt * 1.15078f / 5.0f) * 5;
+    snprintf(out, len, "%d mph", mph);
+}
+
+/* The line under blip b's name: height, speed or type, whichever shows now
+ * (the height again if the type isn't known; nothing on the ground). Its
+ * width is the widest of the three, so the decluttering doesn't change its
+ * mind each time they swap. */
+static void blip_sub_update(blip_t *b, const aircraft_t *a)
+{
+    char txt[3][sizeof(b->subtext)];
+    height_text(a, txt[0], sizeof(txt[0]));
+    speed_text(a, txt[1], sizeof(txt[1]));
+    if (a->on_ground) txt[2][0] = '\0';
+    else plane_type(a, txt[2], sizeof(txt[2]));
+    const char *t = txt[sub_phase][0] ? txt[sub_phase] : txt[0];
+    if (!b->fresh && strcmp(t, b->subtext) == 0) return;
+    lv_label_set_text(b->sub, t);
+    strlcpy(b->subtext, t, sizeof(b->subtext));
+    lv_coord_t w = 0;
+    for (int i = 0; i < 3; i++) {
+        lv_point_t sz;
+        lv_txt_get_size(&sz, txt[i], &font_height_16, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        w = LV_MAX(w, sz.x);
+    }
+    b->sw = t[0] ? w : 0;
 }
 
 /* The icon's outline; returns how many points. Powered: a triangle, nose
@@ -548,7 +569,7 @@ static void trail_piece_set(trail_piece_t *tp, const lv_point_t *p, int n, lv_co
 }
 
 /* Draw blip s's trail up to 'now_pt' (where the aircraft is drawn now).
- * Only the part inside the range ring is drawn; none for edge dots.      */
+ * Only the part inside the range ring is drawn.                          */
 static void trail_show(int s, const lv_point_t *now_pt, bool inside, lv_color_t col)
 {
     if (trail_lines == NULL) return;
@@ -596,14 +617,30 @@ static void trails_create(void)
     }
 }
 
-/* The label is shown when the aircraft is inside the ring and not crowded out. */
+/* The name and height are shown when the aircraft is inside the ring and
+ * not crowded out. */
 static void blip_label_state(blip_t *b)
 {
     bool on = b->inside && !b->crowded;
     if (!b->fresh && on == b->label_on) return;
-    if (on) lv_obj_clear_flag(b->label, LV_OBJ_FLAG_HIDDEN);
-    else    lv_obj_add_flag(b->label, LV_OBJ_FLAG_HIDDEN);
+    if (on) {
+        lv_obj_clear_flag(b->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_clear_flag(b->sub, LV_OBJ_FLAG_HIDDEN);
+    } else {
+        lv_obj_add_flag(b->label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_add_flag(b->sub, LV_OBJ_FLAG_HIDDEN);
+    }
     b->label_on = on;
+}
+
+static void blip_hide(int s)
+{
+    blip_t *b = &blips[s];
+    if (b->shown) {
+        lv_obj_add_flag(b->box, LV_OBJ_FLAG_HIDDEN);
+        b->shown = false;
+    }
+    trail_show(s, NULL, false, lv_color_black());   /* and its trail */
 }
 
 /* Show blip 's' where its aircraft is now (or hide it if it is free),
@@ -613,11 +650,7 @@ static void blip_show(int s, int64_t now)
     blip_t *b = &blips[s];
     if (radar_layer == NULL) return;
     if (b->ac < 0) {
-        if (b->shown) {
-            lv_obj_add_flag(b->box, LV_OBJ_FLAG_HIDDEN);
-            b->shown = false;
-        }
-        trail_show(s, NULL, false, lv_color_black());   /* and its trail */
+        blip_hide(s);
         return;
     }
     const aircraft_t *a = &traffic[b->ac];
@@ -626,18 +659,23 @@ static void blip_show(int s, int64_t now)
     dr_position(a, now, &lat, &lon);
     geo_flat(centre->lat, centre->lon, lat, lon, &dist, &brg);
     float range = RANGES_NM[range_idx];
-    bool inside = dist <= range;
-    lv_point_t p;
-    radar_point(inside ? dist / range * RADAR_R : RADAR_R, brg, &p);   /* nm -> pixels */
     b->brg = brg;
+    if (dist > range) {                          /* beyond the ring: not shown (it may come in) */
+        b->inside = false;
+        blip_hide(s);
+        return;
+    }
+    lv_point_t p;
+    radar_point(dist / range * RADAR_R, brg, &p);   /* nm -> pixels */
 
     bool flip = p.x > RADAR_SIZE - BLIP_W;       /* near the right edge: label on the left */
     int icon_x = flip ? BLIP_W - 2 * BLIP_C : 0; /* icon's place inside the box */
     if (b->fresh || flip != b->flip) {
         lv_obj_set_pos(b->icon, icon_x, 0);
-        lv_obj_set_pos(b->dot, icon_x + BLIP_C - 5, BLIP_C - 5);
         lv_obj_set_pos(b->label, flip ? 0 : 2 * BLIP_C + 2, 3);
+        lv_obj_set_pos(b->sub, flip ? 0 : 2 * BLIP_C + 2, SUB_Y);
         lv_obj_set_style_text_align(b->label, flip ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
+        lv_obj_set_style_text_align(b->sub, flip ? LV_TEXT_ALIGN_RIGHT : LV_TEXT_ALIGN_LEFT, 0);
         b->flip = flip;
     }
     lv_coord_t x = p.x - icon_x - BLIP_C, y = p.y - BLIP_C;
@@ -646,41 +684,32 @@ static void blip_show(int s, int64_t now)
         b->x = x;
         b->y = y;
     }
-    if (b->fresh || inside != b->inside) {
-        if (inside) {
-            lv_obj_clear_flag(b->icon, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_add_flag(b->dot, LV_OBJ_FLAG_HIDDEN);
-        } else {                                   /* beyond range: red dot on the edge */
-            lv_obj_add_flag(b->icon, LV_OBJ_FLAG_HIDDEN);
-            lv_obj_clear_flag(b->dot, LV_OBJ_FLAG_HIDDEN);
-        }
-        b->inside = inside;
-    }
+    b->inside = true;
     blip_label_state(b);
-    if (inside) {
-        lv_color_t col = altitude_color(a);
-        if (b->fresh || a->track_deg != b->track || a->category != b->cat) {
-            int np = icon_points(b->pts, a->track_deg, a->category);
-            lv_line_set_points(b->icon, b->pts, np);
-            b->track = a->track_deg;
-            b->cat = a->category;
-        }
-        if (b->fresh || lv_color_to32(col) != b->col) {
-            lv_obj_set_style_line_color(b->icon, col, 0);
-            lv_obj_set_style_text_color(b->label, col, 0);
-            b->col = lv_color_to32(col);
-        }
-        char name[sizeof(b->text)];
-        plane_label(a, name, sizeof(name));        /* gift: "Ryanair", "easyJet"... */
-        if (b->fresh || strcmp(name, b->text) != 0) {
-            lv_label_set_text(b->label, name);
-            strlcpy(b->text, name, sizeof(b->text));
-            lv_point_t size;                       /* its width, for the overlap check */
-            lv_txt_get_size(&size, name, FONT_PANE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-            b->tw = size.x;
-        }
+    lv_color_t col = altitude_color(a);
+    if (b->fresh || a->track_deg != b->track || a->category != b->cat) {
+        int np = icon_points(b->pts, a->track_deg, a->category);
+        lv_line_set_points(b->icon, b->pts, np);
+        b->track = a->track_deg;
+        b->cat = a->category;
     }
-    trail_show(s, &p, inside, altitude_color(a));
+    if (b->fresh || lv_color_to32(col) != b->col) {
+        lv_obj_set_style_line_color(b->icon, col, 0);
+        lv_obj_set_style_text_color(b->label, col, 0);
+        lv_obj_set_style_text_color(b->sub, col, 0);
+        b->col = lv_color_to32(col);
+    }
+    char name[sizeof(b->text)];
+    plane_label(a, name, sizeof(name));        /* gift: "Ryanair", "easyJet"... */
+    if (b->fresh || strcmp(name, b->text) != 0) {
+        lv_label_set_text(b->label, name);
+        strlcpy(b->text, name, sizeof(b->text));
+        lv_point_t size;                       /* its width, for the overlap check */
+        lv_txt_get_size(&size, name, FONT_PANE, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+        b->tw = size.x;
+    }
+    blip_sub_update(b, a);                     /* "32k" and an arrow, or "345 mph" */
+    trail_show(s, &p, true, col);
     if (!b->shown) {
         lv_obj_clear_flag(b->box, LV_OBJ_FLAG_HIDDEN);
         b->shown = true;
@@ -742,8 +771,18 @@ static void blips_glow(int64_t now, bool sweep_running)
         if (g == b->glow) continue;
         lv_obj_set_style_line_opa(b->icon, GLOW_OPA[g], 0);
         lv_obj_set_style_text_opa(b->label, GLOW_OPA[g], 0);
-        lv_obj_set_style_bg_opa(b->dot, GLOW_OPA[g], 0);
+        lv_obj_set_style_text_opa(b->sub, GLOW_OPA[g], 0);
         b->glow = g;
+    }
+}
+
+/* Every 2.5 s: height, speed, type, height... on every aircraft at once. */
+static void alternate_cb(lv_timer_t *t)
+{
+    sub_phase = (sub_phase + 1) % 3;
+    for (int s = 0; s < TRAFFIC_MAX; s++) {
+        blip_t *b = &blips[s];
+        if (b->shown && b->ac >= 0) blip_sub_update(b, &traffic[b->ac]);
     }
 }
 
@@ -755,6 +794,7 @@ void blips_create(void)
     lv_obj_set_size(radar_layer, RADAR_SIZE, RADAR_SIZE);
     lv_obj_clear_flag(radar_layer, LV_OBJ_FLAG_CLICKABLE | LV_OBJ_FLAG_SCROLLABLE);
     trails_create();                                  /* first, so trails sit under the aircraft */
+    lv_timer_create(alternate_cb, ALTERNATE_MS, NULL);
     for (int i = 0; i < TRAFFIC_MAX; i++) {          /* all 30, so live data can fill them */
         blip_t *b = &blips[i];
         b->ac = -1;
@@ -762,7 +802,7 @@ void blips_create(void)
         b->glow = UINT8_MAX;
         b->box = lv_obj_create(radar_layer);
         lv_obj_remove_style_all(b->box);
-        lv_obj_set_size(b->box, BLIP_W, 2 * BLIP_C);
+        lv_obj_set_size(b->box, BLIP_W, BLIP_H);
         lv_obj_clear_flag(b->box, LV_OBJ_FLAG_SCROLLABLE);
         lv_obj_clear_flag(b->box, LV_OBJ_FLAG_CLICKABLE);       /* gift: nothing here reacts to a touch */
         lv_obj_add_flag(b->box, LV_OBJ_FLAG_HIDDEN);            /* hidden until used */
@@ -773,12 +813,11 @@ void blips_create(void)
         lv_obj_set_style_text_font(b->label, FONT_PANE, 0);
         lv_obj_set_width(b->label, BLIP_W - 2 * BLIP_C - 4);
         lv_label_set_long_mode(b->label, LV_LABEL_LONG_CLIP);
-        b->dot = lv_obj_create(b->box);
-        lv_obj_remove_style_all(b->dot);
-        lv_obj_set_size(b->dot, 10, 10);
-        lv_obj_set_style_radius(b->dot, LV_RADIUS_CIRCLE, 0);
-        lv_obj_set_style_bg_color(b->dot, lv_palette_main(LV_PALETTE_RED), 0);
-        lv_obj_set_style_bg_opa(b->dot, LV_OPA_COVER, 0);
+        b->sub = lv_label_create(b->box);
+        lv_obj_set_style_text_font(b->sub, &font_height_16, 0);
+        lv_obj_set_width(b->sub, BLIP_W - 2 * BLIP_C - 4);
+        lv_label_set_long_mode(b->sub, LV_LABEL_LONG_CLIP);
+        lv_label_set_text(b->sub, "");
     }
 }
 
@@ -837,11 +876,12 @@ void declutter_timer_cb(lv_timer_t *t)
     int np = 0;
     for (int k = 0; k < n; k++) {
         blip_t *b = &blips[order[k]];
-        lv_area_t r;                               /* where its text is on the screen */
-        r.x1 = b->x + (b->flip ? (BLIP_W - 2 * BLIP_C - 4) - b->tw : 2 * BLIP_C + 2);
+        lv_area_t r;                               /* where its text is on the screen: */
+        lv_coord_t w = LV_MAX(b->tw, b->sw);       /* the name and the height under it */
+        r.x1 = b->x + (b->flip ? (BLIP_W - 2 * BLIP_C - 4) - w : 2 * BLIP_C + 2);
         r.y1 = b->y + 3;
-        r.x2 = r.x1 + b->tw + 2;                   /* + a 2 px gap */
-        r.y2 = r.y1 + 24;
+        r.x2 = r.x1 + w + 2;                       /* + a 2 px gap */
+        r.y2 = b->y + (b->sw ? SUB_Y + 18 : 3 + 24);
         bool clash = false;
         for (int j = 0; j < np && !clash; j++) clash = areas_overlap(&r, &placed[j]);
         b->crowded = clash;
