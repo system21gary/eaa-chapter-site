@@ -11,7 +11,7 @@ The first version: a Christmas present, forked from Plane Radar 1.0
   on the chosen window; every start opens on Weather.
 - **Weather:** analogue clock (with a sweeping second hand), or digital ("3:42 pm",
   12-hour) with a quick tap on it (kept in NVS, `digi`); day and date
-  ("Tuesday 15" over "December"), Solihull's
+  ("Tuesday 15" over "December", left-aligned), Solihull's
   weather in plain words and a 3-day outlook. Source: Open-Meteo, Met Office
   model, every 30 minutes (`forecast.c`, `forecast_parse.c`).
 - **Planes:** only aircraft within range (no red dots on the ring), each

@@ -23,7 +23,7 @@ the Weather clock (analogue to digital and back).
 
 | Window | Shows |
 |---|---|
-| **Weather** (blue) | A clock (analogue with a sweeping second hand, or digital "3:42 pm": a quick tap swaps them, and the choice is kept) with "New York 8:25 pm" under it (Gary's time), the day and date ("Tuesday 15", "December" under it), Solihull's weather now in big type ("12° Cloudy", "Feels like 9°. Breezy") and three cards: Today, Tomorrow and the day after |
+| **Weather** (blue) | A clock (analogue with a sweeping second hand, or digital "3:42 pm": a quick tap swaps them, and the choice is kept) with "New York 8:25 pm" under it (Gary's time), the day and date ("Tuesday 15", with "December" under it, both lined up on the left), Solihull's weather now in big type ("12° Cloudy", "Feels like 9°. Breezy") and three cards: Today, Tomorrow and the day after |
 | **Planes** (green) | The radar round Birmingham Airport: its runways, and only the aircraft within range, each with its airline ("easyJet", "Police", "Air Ambulance"), or the maker for a light aircraft ("Piper"), and under that, smaller, its height in thousands of feet with a solid triangle for climbing, descending or level ("32k ▼", "1.5k ▶"), taking turns every 2.5 seconds with its speed ("345 mph") and its type ("A380", "737 MAX 8"); how many are flying; a **Zoom** button at the bottom of the side, under the words |
 | **Where's Gary?** (orange) | Gary on a map: where he is if he's flying, otherwise his last flight. Includes which state he's over, how high, how fast (mph), how long, the time in New York and how far away he is |
 

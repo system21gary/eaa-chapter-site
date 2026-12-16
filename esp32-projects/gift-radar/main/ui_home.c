@@ -3,7 +3,7 @@
  *
  *   +-------------+----------------------------+
  *   |  analogue   | Tuesday 15                 |
- *   |   clock     |  December                  |
+ *   |   clock     | December                   |
  *   |             | Afternoon, 3:42 pm         |
  *   |             | [sun]  11°  Cloudy         |
  *   |             | Feels like 8°. Breezy      |
@@ -212,8 +212,7 @@ void home_build(lv_obj_t *win)
     ny_l = text_at(win, 0, 218, 252, FONT_BIG, C_SOFT);      /* Gary's time, under hers */
     lv_obj_set_style_text_align(ny_l, LV_TEXT_ALIGN_CENTER, 0);
     day_l   = text_at(win, 260, 4, WIN_W - 260, FONT_40, C_TEXT);     /* "Tuesday 15" */
-    date_l  = text_at(win, 260, 52, WIN_W - 260, FONT_32, C_TEXT);    /* "December", centred under it */
-    lv_obj_set_width(date_l, LV_SIZE_CONTENT);
+    date_l  = text_at(win, 260, 52, WIN_W - 260, FONT_32, C_TEXT);    /* "December", in line with it */
     part_l  = text_at(win, 260, 94, WIN_W - 260, FONT_28, C_SOFT);
     now_icon = icon_create(win, 252, 130, 84);
     temp_l  = text_at(win, 342, 134, 120, FONT_HUGE, C_TEXT);
@@ -299,20 +298,6 @@ static void forecast_show(void)
     }
 }
 
-/* The month, centred under "Tuesday 15" (which starts at x 260). */
-static void month_place(void)
-{
-    static lv_coord_t placed = -1;
-    lv_point_t d, m;
-    lv_txt_get_size(&d, lv_label_get_text(day_l), FONT_40, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_txt_get_size(&m, lv_label_get_text(date_l), FONT_32, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
-    lv_coord_t x = 260 + (d.x - m.x) / 2;
-    if (x < 252) x = 252;                                     /* a long month under a short day */
-    if (x == placed) return;
-    placed = x;
-    lv_obj_set_x(date_l, x);
-}
-
 void home_timer_cb(lv_timer_t *t)
 {
     static time_t shown;
@@ -334,7 +319,6 @@ void home_timer_cb(lv_timer_t *t)
         snprintf(buf, sizeof(buf), "%s %d", DAYS[lt.tm_wday], lt.tm_mday);
         set_text(day_l, buf);
         set_text(date_l, MONTHS[lt.tm_mon]);
-        month_place();
         fmt_time(tm, sizeof(tm), &lt);
         snprintf(buf, sizeof(buf), "%s, %s", part_of_day(lt.tm_hour), tm);
         set_text(part_l, buf);
