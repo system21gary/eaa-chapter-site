@@ -64,6 +64,7 @@ extern lv_obj_t *radar_win;                     /* the Planes window (the radar'
 extern bool radar_visible;
 void build_ui(void);
 void win_show(win_t w);
+void nav_refresh(void);                         /* the buttons' words again */
 
 /* ---- ui_widgets.c: the look -------------------------------------------------------- */
 #define FONT_SMALL (&lv_font_montserrat_16)
@@ -191,6 +192,7 @@ void gary_build(lv_obj_t *win);
 void gary_timer_cb(lv_timer_t *t);              /* once a second */
 void gary_shown(void);                          /* the window opened: the whole flight again */
 void gary_popup_build(void);
+const char *gary_nav_text(void);                /* "Gary's in the air", "Gary flew today"... */
 
 /* ---- ui_system.c: updates on trial, crash reports, Wi-Fi help, vitals ----------------- */
 #define OTA_TEST_BAD 0                          /* 1: a deliberately broken build (see ui_system.c) */

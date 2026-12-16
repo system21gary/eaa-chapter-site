@@ -667,6 +667,24 @@ static void zoom_cb(lv_event_t *e)
     gary_timer_cb(NULL);                                         /* draw it now, not in a second */
 }
 
+/* The button's words: "Gary's in the air" while he's flying; otherwise
+ * whether he flew today (her day, UK time) or not. "Where's Gary?" only
+ * for the first seconds, before the clock is set. */
+const char *gary_nav_text(void)
+{
+    if (!g || !clock_set()) return "Where's\nGary?";
+    int i = gary_pick(g);
+    if (i >= 0 && g->ac[i].live) return "Gary's\nin the\nair";
+    if (i >= 0 && g->ac[i].flight.end) {
+        time_t now = time(NULL), end = g->ac[i].flight.end;
+        struct tm a, b;
+        localtime_r(&now, &a);
+        localtime_r(&end, &b);
+        if (a.tm_year == b.tm_year && a.tm_yday == b.tm_yday) return "Gary\nflew\ntoday";
+    }
+    return "Gary\nisn't\nflying\ntoday";
+}
+
 void gary_shown(void)
 {
     zoom_set(0);                                                 /* always opens on the whole flight */
@@ -919,4 +937,5 @@ void gary_timer_cb(lv_timer_t *t)
         map_dirty = false;
     }
     popup_check();
+    nav_refresh();                                           /* the button: flying or not */
 }

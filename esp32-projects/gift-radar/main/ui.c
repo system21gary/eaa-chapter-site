@@ -5,7 +5,10 @@
  * No button for the window she's already on: the two buttons always name
  * the OTHER two windows, in the usual order (Weather, Planes, Where's
  * Gary?), each in its window's colour. On Weather they say Planes and
- * Where's Gary?; on Planes, Weather and Where's Gary?; and so on. She
+ * Where's Gary?; on Planes, Weather and Where's Gary?; and so on. The
+ * Where's Gary? button's words say how he is: "Gary's in the air", "Gary
+ * flew today" or "Gary isn't flying today" (gary_nav_text); it always
+ * opens the window, live or with his last flight. She
  * stays on the window she chose until she presses a button (or answers
  * yes to "Gary is flying!"). Every start, it opens on Weather.
  */
@@ -26,6 +29,15 @@ static lv_obj_t *wins[WIN_COUNT], *navs[NAV_N];
 static win_t nav_to[NAV_N];                      /* where each button goes now */
 static const char *const NAV_TEXT[WIN_COUNT] = { "Weather", "Planes", "Where's\nGary?" };
 static lv_color_t nav_color(win_t w) { return w == WIN_WEATHER ? C_WEATHER : w == WIN_PLANES ? C_PLANES : C_GARY; }
+static const char *nav_text(win_t w) { return w == WIN_GARY ? gary_nav_text() : NAV_TEXT[w]; }
+
+/* The buttons' words again (Gary's change as he takes off and lands);
+ * only what changed is redrawn. */
+void nav_refresh(void)
+{
+    for (int k = 0; k < NAV_N; k++)
+        if (navs[k]) set_text(lv_obj_get_child(navs[k], -1), nav_text(nav_to[k]));
+}
 
 void win_show(win_t w)
 {
@@ -36,9 +48,9 @@ void win_show(win_t w)
         lv_obj_add_flag(wins[i], LV_OBJ_FLAG_HIDDEN);
         nav_to[k] = (win_t)i;                        /* the other two, in order */
         button_paint(navs[k], nav_color(i));
-        lv_label_set_text(lv_obj_get_child(navs[k], -1), NAV_TEXT[i]);
         k++;
     }
+    nav_refresh();
     if (w != win_now) ESP_LOGI(TAG, "Window: %s", NAV_TEXT[w]);
     if (w == WIN_GARY && w != win_now) gary_shown();
     win_now = w;

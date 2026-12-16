@@ -15,7 +15,9 @@ the Plane Radar. Network name: **mumsradar**.
 Two big buttons down the right-hand side, always naming the **other two**
 windows (no button for the one she's on). On Weather they say Planes and
 Where's Gary?; on Planes, Weather and Where's Gary?; on Where's Gary?,
-Weather and Planes. One press shows that window, and the screen stays there
+Weather and Planes. The Where's Gary? button says how Gary is: "Gary's in
+the air" while he flies, otherwise "Gary flew today" or "Gary isn't flying
+today" (still opening his last flight). One press shows that window, and the screen stays there
 until another button is pressed. There are no other buttons, menus or
 settings on the screen, apart from **+** and **-** on Gary's map, **Zoom** on
 the radar (15, 25, 50 nm and round again; kept after a restart) and a tap on

@@ -8,7 +8,9 @@ The first version: a Christmas present, forked from Plane Radar 1.0
 **New**
 - **Three windows, two big buttons:** the buttons name the other two windows
   (Weather, Planes, Where's Gary?), changing as she moves. The screen stays
-  on the chosen window; every start opens on Weather.
+  on the chosen window; every start opens on Weather. The Where's Gary?
+  button reads "Gary's in the air" while he flies, otherwise "Gary flew
+  today" or "Gary isn't flying today" (her day, UK time).
 - **Weather:** analogue clock (with a sweeping second hand), or digital ("3:42 pm",
   12-hour) with a quick tap on it (kept in NVS, `digi`); day and date
   ("Tuesday 15" over "December", left-aligned), Solihull's
