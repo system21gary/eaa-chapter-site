@@ -702,10 +702,19 @@ void gary_build(lv_obj_t *win)
         lv_obj_set_pos(zoom_out_b, ZB_X, MAP_Y + 8 + ZB_SIZE + ZB_GAP);
         zoom_buttons_show();
     }
-    info1_l = text_at(win, 0, MAP_Y + MAP_H + 4, WIN_W, FONT_PANE, C_TEXT);
-    info2_l = text_at(win, 0, MAP_Y + MAP_H + 30, WIN_W, FONT_PANE, C_SOFT);
-    lv_obj_t *credit = text_at(win, 0, 464, WIN_W, &lv_font_montserrat_12, lv_palette_main(LV_PALETTE_GREY));
-    lv_label_set_text(credit, "Positions: adsb.fi and the Open Glider Network. Map: Natural Earth.");
+    info1_l = text_at(win, 0, MAP_Y + MAP_H + 7, WIN_W, FONT_BIG, C_TEXT);     /* two lines under the map, */
+    info2_l = text_at(win, 0, MAP_Y + MAP_H + 45, WIN_W, FONT_BIG, C_SOFT);    /* 24 px, well apart       */
+}
+
+/* A line under the map: 24 px, or 20 px if it wouldn't fit on one line at
+ * 24 (long airport names), so it never wraps into the line below. */
+static void info_set(lv_obj_t *l, const char *t)
+{
+    lv_point_t sz;
+    lv_txt_get_size(&sz, t, FONT_BIG, 0, 0, LV_COORD_MAX, LV_TEXT_FLAG_NONE);
+    const lv_font_t *f = sz.x <= WIN_W ? FONT_BIG : FONT_PANE;
+    if (lv_obj_get_style_text_font(l, 0) != f) lv_obj_set_style_text_font(l, f, 0);
+    set_text(l, t);
 }
 
 static void words_show(void)
@@ -721,16 +730,16 @@ static void words_show(void)
         gary_test_words(g, a1, sizeof(a1));
         set_text(line_l, a1);
         snprintf(l1, sizeof(l1), "It's %s in New York.", tmp);
-        set_text(info1_l, l1);
-        set_text(info2_l, "The test ends by itself after an hour, or from the settings page.");
+        info_set(info1_l, l1);
+        info_set(info2_l, "The test ends by itself after an hour, or from the settings page.");
         return;
     }
     if (i < 0) {
         set_text(title_l, "Where's Gary?");
         set_text(line_l, "No flights seen yet. When Gary flies the Pipistrel N40CQ or the glider N177RF, it shows here.");
         snprintf(l1, sizeof(l1), "It's %s in New York.", tmp);
-        set_text(info1_l, l1);
-        set_text(info2_l, "");
+        info_set(info1_l, l1);
+        info_set(info2_l, "");
         return;
     }
     const gary_ac_t *a = &g->ac[i];
@@ -784,8 +793,8 @@ static void words_show(void)
         else l1[0] = '\0';
         snprintf(l2, sizeof(l2), "It's %s in New York, %s miles from you.", tmp, away);
     }
-    set_text(info1_l, l1);
-    set_text(info2_l, l2);
+    info_set(info1_l, l1);
+    info_set(info2_l, l2);
 }
 
 /* --- The question: "Gary is flying!" --------------------------------------------------- */

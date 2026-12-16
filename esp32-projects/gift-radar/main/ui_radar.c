@@ -4,7 +4,8 @@
  * For the gift: always Birmingham, a fixed range, airline names on the
  * labels ("Ryanair", not "RYR4TK") with the height under them ("32k" and an
  * arrow) taking turns with the speed ("345 mph") and type ("A380"), only
- * what is in range; only the Zoom button (ui_planes.c) reacts to a touch.
+ * what is in range; nothing on it reacts to a touch (the Zoom
+ * button is beside it, in ui_planes.c).
  * Not shown (she only ever sees one airport): its code, and the runway in
  * use (adsb.c still works it out, for the log). It all lives in radar_win, the Planes window, whose
  * top-left corner is the screen's: radar pixels are still screen pixels.

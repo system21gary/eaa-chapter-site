@@ -23,7 +23,7 @@ The first version: a Christmas present, forked from Plane Radar 1.0
   ground in mph, to the nearest 5 ("345 mph"), and the type by the name
   people know ("A380", "737 MAX 8", "PA-28"; 150 ICAO codes, else the code). No airport code
   or runway-in-use marker (the runway is still worked out, for the log).
-  A **Zoom** button in the radar's bottom-right corner steps through
+  A **Zoom** button at the bottom of the side, in line with its words, steps through
   15, 25 and 50 nm, saved like the settings page's range.
 - **Where's Gary?:** follows N40CQ (ADS-B) and N177RF (ADS-B and OGN). Shows
   the live track, or the last flight saved in NVS, on a map built from

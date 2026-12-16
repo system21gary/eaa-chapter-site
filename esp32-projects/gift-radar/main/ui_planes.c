@@ -25,8 +25,9 @@ static int64_t last_data_us;
 static uint32_t batches;
 static lv_obj_t *count_label, *count_word, *reach_label, *note_label;
 
-/* The Zoom button, in the radar's empty bottom-right corner (outside the
- * ring): 15, 25, 50 nm and round again, saved like the settings page's. */
+/* The Zoom button, at the bottom of the side, in line with "Planes near"
+ * above it: 15, 25, 50 nm and round again, saved like the settings page's. */
+#define SIDE_X 484                         /* the side: right of the radar */
 #define ZOOM_W 88
 #define ZOOM_H 56
 static void side_show(void);
@@ -153,15 +154,15 @@ void plane_type(const aircraft_t *a, char *out, size_t len)
 /* --- The side of the window ------------------------------------------------------- */
 void planes_build(lv_obj_t *win)
 {
-    lv_obj_t *side = plain(win, 484, 0, WIN_W - 484, SCREEN_H);
-    lv_obj_t *where = text_at(side, 0, 8, WIN_W - 484, FONT_BIG, C_TEXT);
+    lv_obj_t *side = plain(win, SIDE_X, 0, WIN_W - SIDE_X, SCREEN_H);
+    lv_obj_t *where = text_at(side, 0, 8, WIN_W - SIDE_X, FONT_BIG, C_TEXT);
     lv_label_set_text(where, "Planes near\nBirmingham\nAirport");
-    count_label = text_at(side, 0, 160, WIN_W - 484, FONT_HUGE, lv_palette_lighten(LV_PALETTE_GREEN, 2));
-    count_word = text_at(side, 0, 214, WIN_W - 484, FONT_BIG, C_TEXT);
-    reach_label = text_at(side, 0, 270, WIN_W - 484, FONT_PANE, C_SOFT);
-    note_label = text_at(side, 0, 360, WIN_W - 484, FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
+    count_label = text_at(side, 0, 160, WIN_W - SIDE_X, FONT_HUGE, lv_palette_lighten(LV_PALETTE_GREEN, 2));
+    count_word = text_at(side, 0, 214, WIN_W - SIDE_X, FONT_BIG, C_TEXT);
+    reach_label = text_at(side, 0, 270, WIN_W - SIDE_X, FONT_PANE, C_SOFT);
+    note_label = text_at(side, 0, 330, WIN_W - SIDE_X, FONT_PANE, lv_palette_main(LV_PALETTE_AMBER));
     lv_obj_t *zoom = big_button(win, "Zoom", FONT_BIG, lv_color_hex(0x37474f), ZOOM_W, ZOOM_H, zoom_cb, NULL);
-    lv_obj_set_pos(zoom, RADAR_SIZE - ZOOM_W - 4, RADAR_SIZE - ZOOM_H - 8);   /* room to press down */
+    lv_obj_set_pos(zoom, SIDE_X, SCREEN_H - ZOOM_H - 8);   /* left edge as the side's text; room to press down */
 }
 
 static void side_show(void)
