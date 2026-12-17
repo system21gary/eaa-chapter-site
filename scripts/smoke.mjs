@@ -21,6 +21,11 @@ import { makeToken } from '../src/lib/unsubscribe.js';
 import { zonedToUtc } from '../src/lib/localtime.js';
 import config from '../src/config.js';
 import { parseLocal, toLocalInput, toLocalDateInput } from '../src/lib/localtime.js';
+import zlib from 'node:zlib';
+import * as Flyins from '../src/models/flyins.js';
+import * as Events from '../src/models/events.js';
+import { parseTime } from '../public/js/time-text.mjs';
+import * as FlyinFeeds from '../src/lib/flyin-feeds.js';
 
 /**
  * This suite submits the contact form, requests an account, and triggers a
@@ -703,6 +708,10 @@ console.log('\nOffices and email preferences');
   const heldBefore = Users.listBoard().find((u) => u.board_role === 'president');
   const page = await req('/members/admin/members');
   const token = csrfFrom(page.text);
+  // The People list can be filtered as you type (site.js, shared with the directory).
+  const oneRow = new RegExp(`<tr data-filter-item\\s+data-filter-role="member"\\s+data-filter-board="none"\\s+data-filter-text="[^"]*${one.email.replace(/[.]/g, '\\.')}[^"]*"`);
+  record(/id="member-filter"[^>]*data-filter-input/.test(page.text) && /<tbody data-filter-list>/.test(page.text) && oneRow.test(page.text), 'People has a find-as-you-type box that matches names and emails');
+  record(/data-filter-select="role"/.test(page.text) && /data-filter-select="board"[\s\S]*?<option value="board_member">/.test(page.text) && /data-filter-board="board president"/.test(page.text) === Boolean(Users.listBoard().find((u) => u.board_role === 'president')), 'and Role and Board dropdowns that filter by each row\'s role and seat');
   // Office is set on the member's edit form, along with their details.
   const setOffice = async (id, office) => {
     const m = Users.findById(id);
@@ -1536,6 +1545,28 @@ console.log('\nReminders for every kind of event, and updates');
   const edit = await req(`/members/admin/events/${made.id}/edit`);
   record(/<option value="week_and_day" selected>/.test(edit.text), 'and shown again when editing');
 
+  // Typed times: a date picker plus "7pm"-style text for start and end.
+  record(/id="starts_time"[^>]*data-time-field/.test(edit.text) && !/type="datetime-local"/.test(edit.text), 'the event form takes typed times, not a time picker');
+  record(/name="starts_date"[^>]*value="2031-12-11"/.test(edit.text) && /id="starts_time"[^>]*value="7:00 PM"/.test(edit.text), 'an event opens with its date and "7:00 PM"');
+  r = await multipart(`/members/admin/events/${made.id}/edit`, {
+    _csrf: csrfFrom(edit.text), title: `${title} Form`, starts_date: '2031-12-11', starts_time: '6:30pm', ends_date: '', ends_time: '2100', kind: 'workshop', status: 'published', reminders: 'week_and_day',
+  });
+  let timed = Events.getEventById(made.id);
+  record(r.status === 302 && toLocalInput(timed.starts_at) === '2031-12-11T18:30' && toLocalInput(timed.ends_at) === '2031-12-11T21:00', 'typed times are saved in chapter time; an end time alone ends the same day', `${toLocalInput(timed.starts_at)} / ${toLocalInput(timed.ends_at)}`);
+  r = await multipart(`/members/admin/events/${made.id}/edit`, {
+    _csrf: csrfFrom(edit.text), title: `${title} Form`, starts_date: '2031-12-11', starts_time: '13pm', ends_date: '', ends_time: '', kind: 'workshop', status: 'published',
+  });
+  record(r.status === 400 && /Start time: With am or pm/.test(r.text) && /id="starts_time"[^>]*value="13pm"/.test(r.text), 'a bad time is refused and the form keeps what was typed');
+  r = await multipart(`/members/admin/events/${made.id}/edit`, {
+    _csrf: csrfFrom(edit.text), title: `${title} Form`, starts_date: '2031-12-11', starts_time: '', ends_date: '', ends_time: '', kind: 'workshop', status: 'published',
+  });
+  record(r.status === 400 && /Add a start time, or tick All-day/.test(r.text), 'no start time is refused unless it is all day');
+  r = await multipart(`/members/admin/events/${made.id}/edit`, {
+    _csrf: csrfFrom(edit.text), title: `${title} Form`, starts_date: '2031-12-12', starts_time: '', all_day: '1', ends_date: '', ends_time: '', kind: 'workshop', status: 'published', reminders: 'week_and_day',
+  });
+  timed = Events.getEventById(made.id);
+  record(r.status === 302 && timed.all_day === 1 && toLocalInput(timed.starts_at) === '2031-12-12T00:00', 'an all-day event needs no time');
+
   // Telling members about a change.
   run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
   const ev = fly;
@@ -1889,6 +1920,579 @@ console.log('\nFailed mail can be opened, dismissed and is then no longer report
   record(Mail.outboxHealth().abandoned === baseline, 'failures that were already here are left as they were');
 }
 
+console.log('\nBoard members and board-only documents');
+{
+  const stamp = Date.now();
+  const pdf = (body) => Buffer.from(`%PDF-1.4\n% ${body}\n%%EOF\n`);
+  const upload = (name, buf) => ({ blob: new Blob([buf], { type: 'application/pdf' }), name });
+  const oldOffice = Users.findById(admin.id).board_role;
+  const heldPres = Users.listBoard().find((u) => u.board_role === 'president' && u.id !== admin.id);
+
+  // Any number of people can be a Board member; naming one releases nobody.
+  const b1 = Users.createUser({ email: `smoke.bm1.${stamp}@example.com`, firstName: 'Bea', lastName: 'One', role: 'member', status: 'active' });
+  const b2 = Users.createUser({ email: `smoke.bm2.${stamp}@example.com`, firstName: 'Bea', lastName: 'Two', role: 'member', status: 'active' });
+  let edit = await req(`/members/admin/members/${b1.id}/edit`);
+  record(edit.text.includes('value="board_member"'), 'the office list offers Board member');
+  let r = await req(`/members/admin/members/${b1.id}/edit`, { method: 'POST', body: { _csrf: csrfFrom(edit.text), first_name: 'Bea', last_name: 'One', email: b1.email, phone: '', eaa_number: '', office: 'board_member' } });
+  record(r.status === 302 && Users.findById(b1.id).board_role === 'board_member', 'an admin can make someone a Board member', `-> ${r.status}`);
+  const released = Users.setBoardRole(b2.id, 'board_member');
+  record(!released && Users.findById(b1.id).board_role === 'board_member' && Users.findById(b2.id).board_role === 'board_member', 'two people can be Board members at once');
+  record(Users.isBoard(Users.findById(b2.id)) && !Users.canApprove(Users.findById(b2.id)) && !Users.canPublish(Users.findById(b2.id)), 'a Board member is on the board but does not approve or publish');
+  const dir = await req('/members/directory');
+  record(dir.text.includes('Board member'), 'the directory shows the Board member seat');
+
+  // A Board member has the board workspace and can add and send documents.
+  Users.setBoardRole(admin.id, 'board_member');
+  r = await req('/members/documents/board');
+  record(r.status === 200, 'a Board member can open the board workspace', `-> ${r.status}`);
+  const form = await req('/members/documents/board/new');
+  record(form.text.includes('name="audience" value="board"'), 'the add form has the board-only switch');
+  const boardTitle = `Smoke board-only ${stamp}`;
+  r = await multipart('/members/documents/board', { _csrf: csrfFrom(form.text), kind: 'financial', title: boardTitle, audience: 'board', file: upload('fin.pdf', pdf(`fin ${stamp}`)) });
+  const bdoc = get('SELECT * FROM documents WHERE title = ?', [boardTitle]);
+  record(r.status === 302 && bdoc?.audience === 'board', 'a Board member can add a board-only document', `-> ${r.status}`);
+  let page = await req(`/members/documents/${bdoc.id}`);
+  r = await req(`/members/documents/${bdoc.id}/submit`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  record(r.status === 302 && get('SELECT status FROM documents WHERE id = ?', [bdoc.id]).status === 'in_review', 'and send it for review');
+  page = await req(`/members/documents/${bdoc.id}`);
+  r = await req(`/members/documents/${bdoc.id}/review`, { method: 'POST', body: { _csrf: csrfFrom(page.text), version: '1', decision: 'approved' } });
+  record(r.status === 403, 'but cannot approve it', `-> ${r.status}`);
+
+  // The President approves and publishes: it goes to the board library, not to members.
+  Users.setBoardRole(admin.id, 'president');
+  page = await req(`/members/documents/${bdoc.id}`);
+  await req(`/members/documents/${bdoc.id}/review`, { method: 'POST', body: { _csrf: csrfFrom(page.text), version: '1', decision: 'approved' } });
+  page = await req(`/members/documents/${bdoc.id}`);
+  record(page.text.includes('Publish to the board library'), 'publishing a board-only document says where it goes');
+  r = await req(`/members/documents/${bdoc.id}/publish`, { method: 'POST', body: { _csrf: csrfFrom(page.text), notify: '1' } });
+  const after = get('SELECT * FROM documents WHERE id = ?', [bdoc.id]);
+  record(r.status === 302 && after.published_version_id && after.visibility === 'board', 'published board-only documents stay board-only');
+  record(!get("SELECT id FROM document_events WHERE document_id = ? AND action = 'members_emailed'", [bdoc.id]), 'members are not emailed about a board-only document');
+  const boardMail = (to) => get("SELECT id FROM email_outbox WHERE to_addr = ? AND subject = ?", [to, `Board document published: ${boardTitle}`]);
+  record(boardMail(b1.email) && boardMail(b2.email), 'everyone on the board is emailed a link when it is published');
+  record(!boardMail(EMAIL), 'except whoever published it');
+  record(get("SELECT id FROM document_events WHERE document_id = ? AND action = 'board_emailed'", [bdoc.id]), 'the history records that the board was told');
+  let archive = await req('/members/documents');
+  record(archive.text.includes('Board library') && archive.text.includes(boardTitle), 'the board sees it in the board library');
+
+  // Members never see it.
+  Users.setBoardRole(admin.id, null);
+  archive = await req('/members/documents');
+  record(!archive.text.includes(boardTitle) && !archive.text.includes('Board library'), 'members do not see board-only documents in the archive');
+  r = await req(`/members/documents/${bdoc.id}`);
+  record(r.status === 404, 'nor open one', `-> ${r.status}`);
+  r = await req(`/members/documents/${bdoc.id}/download`);
+  record(r.status === 404, 'nor download one', `-> ${r.status}`);
+
+  // A members' document, published, then switched to board only.
+  Users.setBoardRole(admin.id, 'president');
+  const memTitle = `Smoke members doc ${stamp}`;
+  const f2 = await req('/members/documents/board/new');
+  await multipart('/members/documents/board', { _csrf: csrfFrom(f2.text), kind: 'newsletter', title: memTitle, audience: 'members', file: upload('n.pdf', pdf(`n ${stamp}`)) });
+  const mdoc = get('SELECT * FROM documents WHERE title = ?', [memTitle]);
+  page = await req(`/members/documents/${mdoc.id}`);
+  await req(`/members/documents/${mdoc.id}/submit`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  await req(`/members/documents/${mdoc.id}/review`, { method: 'POST', body: { _csrf: csrfFrom(page.text), version: '1', decision: 'approved' } });
+  await req(`/members/documents/${mdoc.id}/publish`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  record(get('SELECT visibility FROM documents WHERE id = ?', [mdoc.id]).visibility === 'members', 'a members document publishes to members');
+
+  Users.setBoardRole(admin.id, 'board_member');
+  page = await req(`/members/documents/${mdoc.id}`);
+  r = await req(`/members/documents/${mdoc.id}/audience`, { method: 'POST', body: { _csrf: csrfFrom(page.text), audience: 'board' } });
+  record(r.status === 403 && get('SELECT visibility FROM documents WHERE id = ?', [mdoc.id]).visibility === 'members', 'a Board member cannot take a published document away from members', `-> ${r.status}`);
+
+  Users.setBoardRole(admin.id, 'president');
+  page = await req(`/members/documents/${mdoc.id}`);
+  record(page.text.includes('Who it is for'), 'the President sees the switch');
+  r = await req(`/members/documents/${mdoc.id}/audience`, { method: 'POST', body: { _csrf: csrfFrom(page.text), audience: 'board' } });
+  let m2 = get('SELECT * FROM documents WHERE id = ?', [mdoc.id]);
+  record(r.status === 302 && m2.audience === 'board' && m2.visibility === 'board', 'switching to board only takes it away from members at once');
+  Users.setBoardRole(admin.id, null);
+  r = await req(`/members/documents/${mdoc.id}/download`);
+  record(r.status === 404, 'members can no longer download it', `-> ${r.status}`);
+
+  Users.setBoardRole(admin.id, 'president');
+  page = await req(`/members/documents/${mdoc.id}`);
+  await req(`/members/documents/${mdoc.id}/audience`, { method: 'POST', body: { _csrf: csrfFrom(page.text), audience: 'members' } });
+  m2 = get('SELECT * FROM documents WHERE id = ?', [mdoc.id]);
+  record(m2.audience === 'members' && m2.visibility === 'board' && m2.published_version_id === null, 'switching back to members does not show it until it is published again');
+  page = await req(`/members/documents/${mdoc.id}`);
+  record(page.text.includes('Publish to members'), 'and offers to publish it');
+  r = await req(`/members/documents/${mdoc.id}/audience`, { method: 'POST', body: { _csrf: csrfFrom(page.text), audience: 'everyone' } });
+  record(get('SELECT audience FROM documents WHERE id = ?', [mdoc.id]).audience === 'members', 'an unknown audience is refused');
+
+  // Tidy up.
+  for (const d of [bdoc, mdoc]) {
+    for (const v of all('SELECT stored_name FROM document_versions WHERE document_id = ?', [d.id])) {
+      const p = documentPath(v.stored_name);
+      if (p && fs.existsSync(p)) fs.unlinkSync(p);
+    }
+    run('DELETE FROM documents WHERE id = ?', [d.id]);
+  }
+  Users.setBoardRole(admin.id, oldOffice ?? null);
+  if (heldPres) Users.setBoardRole(heldPres.id, 'president');
+  run('DELETE FROM users WHERE id IN (?, ?)', [b1.id, b2.id]);
+}
+
+// member-import: one-off. Remove this section with src/member-import/.
+console.log('\nMember list import');
+{
+  const stamp = Date.now();
+  const em = (n) => `smoke.imp.${n}.${stamp}@example.net`;
+  const csvRows = [
+    ['Status', 'First Name', 'Last Name', 'E-mail 1 - Value', 'Phone 1 - Value', 'EAA #'],
+    ['Active - Dues Paid', 'Thom', 'Besch', em('thom'), '+15187286717', '315580'],
+    ['Active Dues Pending', 'DAVE', 'barnard', em('dave'), '(518) 428-9002', '829338'],
+    ['Active - Dues Paid', 'Andy', "O'Gelston", em('andy'), '802-735-4565', '105244'],
+    ['Interested but not Active', 'Bob', 'Benson', em('bob'), '(518) 414-1828', '1188609'],
+    ['Active - Dues Paid', 'Gus', 'Holland', '', '', ''],
+    ['Active - Dues Paid', 'Steve', 'Gavitt', `smoke.imp.typo.${stamp}@gmial.com`, '', ''],
+    ['Active - Dues Paid', 'Dave & Sue', 'Calvin', em('calvin'), '', ''],
+    ['Active - Dues Paid', 'Joe', 'Granito', em('thom').toUpperCase(), '', ''],
+    ['Active - Dues Paid', 'Smoke', 'Admin', EMAIL, '', ''],
+    ['Active - Dues Paid', 'Elihu', 'Jerabek', em('elihu'), '12345', 'abc'],
+    ['Active - Dues Paid', 'R2D2', 'Droid', em('droid'), '', ''],
+    ['Active - Dues Paid', 'Two', 'Addresses', `${em('a')}; ${em('b')}`, '', ''],
+    ['', '', '', '', '', ''],
+    ['Active - Dues Paid', 'After', 'Blank', 'not-an-email', '', ''],
+    ['Active - Dues Paid', 'Spacey', 'Address', 'spacey address@example.net', '', ''],
+    ['', '', '', '', '', ''],
+  ];
+  const csv = csvRows.map((r) => r.map((c) => (/[",\n]/.test(c) ? `"${c.replace(/"/g, '""')}"` : c)).join(',')).join('\r\n');
+  const file = (name, buf, type = 'text/csv') => ({ blob: new Blob([buf], { type }), name });
+
+  let page = await req('/members/admin/import-members');
+  record(page.status === 200 && page.text.includes('data-dropzone'), 'admins get the import page with a drop box', `-> ${page.status}`);
+  run("UPDATE users SET role = 'editor' WHERE id = ?", [admin.id]);
+  let r = await req('/members/admin/import-members');
+  record(r.status === 403, 'editors do not', `-> ${r.status}`);
+  run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+
+  r = await multipart('/members/admin/import-members/preview', { _csrf: csrfFrom(page.text), file: file('list.csv', Buffer.from(csv)) });
+  record(r.status === 302, 'a CSV is accepted for checking', `-> ${r.status}`);
+  page = await req('/members/admin/import-members');
+  const t = page.text;
+  record(/4 will be imported/.test(t), 'only the rows that pass are offered', (t.match(/\d+ will be imported/) || [''])[0]);
+  record(t.includes('No email address.'), 'a row with no email fails');
+  record(t.includes('looks like a typo for gmail.com'), 'a provider typo fails');
+  record(t.includes('looks like two people'), 'two people in one name fails');
+  record(t.includes('Same email as row 2'), 'a duplicate in the file fails, matching case-insensitively');
+  record(t.includes('Already has an account'), 'an existing account fails');
+  record(t.includes('contains a number'), 'a name with digits fails');
+  record(t.includes('More than one address'), 'two addresses in one cell fail');
+  record(t.includes('has a space in it'), 'an address with a space in it fails rather than being guessed at');
+  record(t.includes('Dave Barnard') && t.includes('written as'), 'ALL CAPS and lower-case names are tidied');
+  record(t.includes('Not included') && t.includes('Interested but not Active'), 'statuses that are not current members start unticked');
+  record(t.includes('left blank'), 'an unrecognised phone or EAA number is flagged, not fatal');
+  record(!Users.findByEmail(em('thom')), 'nothing is written before Import is pressed');
+  record(/<td class="small muted">15<\/td>[\s\S]{0,400}After/.test(t), 'row numbers match the spreadsheet, blank rows included');
+  record(t.includes('E-mail 1 - Value'), 'the sheet\'s own column headings are shown');
+
+  // Include "Interested" too, through the status switch.
+  page = await req(`/members/admin/import-members?filtered=1&status=${encodeURIComponent('Active - Dues Paid')}&status=${encodeURIComponent('Active Dues Pending')}&status=${encodeURIComponent('Interested but not Active')}`);
+  record(/5 will be imported/.test(page.text), 'ticking another status adds its rows', (page.text.match(/\d+ will be imported/) || [''])[0]);
+
+  const outboxBefore = get('SELECT COUNT(*) AS n FROM email_outbox').n;
+  r = await req('/members/admin/import-members/commit', {
+    method: 'POST',
+    body: [['_csrf', csrfFrom(page.text)], ['filtered', '1'], ['status', 'Active - Dues Paid'], ['status', 'Active Dues Pending']],
+  });
+  const thom = Users.findByEmail(em('thom'));
+  const dave = Users.findByEmail(em('dave'));
+  record(r.status === 302 && thom && dave && Users.findByEmail(em('andy')) && Users.findByEmail(em('elihu')), 'Import creates the passing rows', `-> ${r.status}`);
+  record(!Users.findByEmail(em('bob')) && !Users.findByEmail(em('calvin')) && !Users.findByEmail(em('droid')), 'and nothing else');
+  record(thom?.status === 'pending' && thom?.role === 'member' && thom?.password_set_at == null, 'imported accounts have no password and the member role');
+  record(dave?.first_name === 'Dave' && dave?.last_name === 'Barnard' && dave?.phone === '(518) 428-9002' && dave?.eaa_number === '829338', 'names, phone and EAA number are stored cleaned', JSON.stringify([dave?.first_name, dave?.last_name, dave?.phone, dave?.eaa_number]));
+  record(thom?.phone === '(518) 728-6717', 'a +1 number is written the US way', thom?.phone);
+  record(get('SELECT COUNT(*) AS n FROM email_outbox').n === outboxBefore, 'no invitations unless asked');
+  page = await req('/members/admin/import-members');
+  record(page.text.includes('Imported 4 members') && page.text.includes('Left out'), 'the result lists what was imported and what was left out');
+
+  // The same file again: everyone is now a duplicate.
+  r = await multipart('/members/admin/import-members/preview', { _csrf: csrfFrom(page.text), file: file('list.csv', Buffer.from(csv)) });
+  page = await req('/members/admin/import-members');
+  record(/0 will be imported/.test(page.text), 'uploading the same list again imports nobody twice');
+  await req('/members/admin/import-members/discard', { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+
+  // .xlsx, as Google Sheets downloads it, with invitations.
+  const zip = (files) => {
+    const locals = [];
+    const centrals = [];
+    let offset = 0;
+    for (const [name, text] of Object.entries(files)) {
+      const raw = Buffer.from(text);
+      const data = zlib.deflateRawSync(raw);
+      const nameBuf = Buffer.from(name);
+      const crc = zlib.crc32(raw);
+      const local = Buffer.alloc(30);
+      local.writeUInt32LE(0x04034b50, 0); local.writeUInt16LE(20, 4); local.writeUInt16LE(8, 8);
+      local.writeUInt32LE(crc, 14); local.writeUInt32LE(data.length, 18); local.writeUInt32LE(raw.length, 22); local.writeUInt16LE(nameBuf.length, 26);
+      const central = Buffer.alloc(46);
+      central.writeUInt32LE(0x02014b50, 0); central.writeUInt16LE(20, 4); central.writeUInt16LE(20, 6); central.writeUInt16LE(8, 10);
+      central.writeUInt32LE(crc, 16); central.writeUInt32LE(data.length, 20); central.writeUInt32LE(raw.length, 24); central.writeUInt16LE(nameBuf.length, 28);
+      central.writeUInt32LE(offset, 42);
+      locals.push(local, nameBuf, data);
+      centrals.push(central, nameBuf);
+      offset += local.length + nameBuf.length + data.length;
+    }
+    const cd = Buffer.concat(centrals);
+    const end = Buffer.alloc(22);
+    end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10);
+    end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+    return Buffer.concat([...locals, cd, end]);
+  };
+  const strings = ['Status', 'First Name', 'Last Name', 'E-mail 1 - Value', 'EAA #', 'Active - Dues Paid', 'Gerard', 'Calamari', em('gerard')];
+  const s = (i) => `<c t="s"><v>${i}</v></c>`;
+  const xlsx = zip({
+    'xl/workbook.xml': '<workbook><sheets><sheet name="contacts (4)" sheetId="1" r:id="rId1"/></sheets></workbook>',
+    'xl/_rels/workbook.xml.rels': '<Relationships><Relationship Id="rId1" Target="worksheets/sheet1.xml"/></Relationships>',
+    'xl/sharedStrings.xml': `<sst>${strings.map((x) => `<si><t>${x.replace(/&/g, '&amp;')}</t></si>`).join('')}</sst>`,
+    'xl/worksheets/sheet1.xml': `<worksheet><sheetData><row r="1">${s(0)}${s(1)}${s(2)}${s(3)}${s(4)}</row>`
+      + `<row r="2">${s(5)}${s(6)}${s(7)}${s(8)}<c r="E2"><v>1420544</v></c></row>`
+      + `<row r="3"><c r="A3" t="s"><v>5</v></c><c r="B3" t="inlineStr"><is><t>Andrew</t></is></c><c r="C3" t="inlineStr"><is><t>Jerabek</t></is></c><c r="D3" t="inlineStr"><is><t>${em('andrew')}</t></is></c></row>`
+      + '</sheetData></worksheet>',
+  });
+  page = await req('/members/admin/import-members');
+  r = await multipart('/members/admin/import-members/preview', { _csrf: csrfFrom(page.text), file: file('EAA 1699 contact list.xlsx', xlsx, 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet') });
+  page = await req('/members/admin/import-members');
+  record(r.status === 302 && /2 will be imported/.test(page.text), 'an .xlsx workbook is read (shared and inline strings)', (page.text.match(/\d+ will be imported/) || [r.status])[0]);
+  r = await req('/members/admin/import-members/commit', { method: 'POST', body: [['_csrf', csrfFrom(page.text)], ['filtered', '1'], ['status', 'Active - Dues Paid'], ['invite', '1']] });
+  const gerard = Users.findByEmail(em('gerard'));
+  record(gerard?.eaa_number === '1420544' && Users.findByEmail(em('andrew')), 'its rows are imported');
+  record(get("SELECT COUNT(*) AS n FROM email_outbox WHERE to_addr IN (?, ?)", [em('gerard'), em('andrew')]).n === 2, 'with an invitation each when asked');
+
+  r = await req('/members/admin/import-members/sample.xlsx');
+  record(r.status === 200 && r.res.headers.get('content-type').includes('spreadsheetml'), 'the sample workbook downloads');
+  page = await req('/members/admin/import-members');
+  r = await multipart('/members/admin/import-members/preview', { _csrf: csrfFrom(page.text), file: file('old.xls', Buffer.concat([Buffer.from([0xd0, 0xcf, 0x11, 0xe0]), Buffer.alloc(64)])) });
+  page = await req('/members/admin/import-members');
+  record(page.text.includes('old-style .xls'), 'an old .xls is refused with a way forward');
+  r = await multipart('/members/admin/import-members/preview', { _csrf: csrfFrom(page.text), file: file('x.csv', Buffer.from('Name,Phone\nBob,1\n')) });
+  page = await req('/members/admin/import-members');
+  record(page.text.includes('Could not find the heading row'), 'a sheet without the headings is refused');
+
+  for (const n of ['thom', 'dave', 'andy', 'elihu', 'gerard', 'andrew']) {
+    run('DELETE FROM email_outbox WHERE to_addr = ?', [em(n)]);
+    run('DELETE FROM invites WHERE email = ?', [em(n)]);
+    run('DELETE FROM users WHERE email = ?', [em(n)]);
+  }
+}
+
+console.log('\nFly-outs calendar');
+{
+  const stamp = Date.now();
+  const future = toLocalDateInput(new Date(Date.now() + 20 * 86_400_000));
+  let page = await req('/members/flyins');
+  record(page.status === 200, 'members can open the fly-outs calendar', `-> ${page.status}`);
+  const nav = await req('/members');
+  record(nav.text.includes('/members/flyins"'), 'it is on the members bar');
+
+  // The typed-time reader shared by the browser and the server.
+  const pt = (t) => parseTime(t);
+  record(pt('7pm').value === '19:00' && pt('7:30 p.m.').value === '19:30' && pt('0930').value === '09:30' && pt('19:30').value === '19:30' && pt('noon').value === '12:00' && pt('12am').value === '00:00', 'typed times read as people write them');
+  record(pt('7').ambiguous && !pt('13pm').ok && !pt('7:75').ok && !pt('24:00').ok && !pt('soon').ok && pt('').empty, 'ambiguous or impossible times are questioned');
+  const mjs = await req('/assets/js/time-text.mjs');
+  record(mjs.status === 200 && /javascript/.test(mjs.res.headers.get('content-type') || ''), 'the time helper is served as JavaScript', mjs.res.headers.get('content-type'));
+
+  page = await req('/members/flyins/new');
+  const title = `Smoke breakfast run ${stamp}`;
+  let r = await req('/members/flyins', { method: 'POST', body: { _csrf: csrfFrom(page.text), title, date: future, time: '8:30 am', airport: 'ksch', location: 'Meet at the club hangar', url: '', details: 'Two seats free' } });
+  const ev = get('SELECT * FROM flyin_events WHERE title = ?', [title]);
+  record(r.status === 302 && ev?.source === 'member' && ev.airport === 'KSCH', 'a member can post a trip', `-> ${r.status}`);
+  record(toLocalInput(ev.starts_at) === `${future}T08:30`, 'its time is chapter time', toLocalInput(ev.starts_at));
+  record(get('SELECT 1 AS x FROM flyin_interest WHERE event_id = ? AND user_id = ?', [ev.id, admin.id]), 'whoever posts it is down as going');
+  r = await req('/members/flyins', { method: 'POST', body: { _csrf: csrfFrom(page.text), title: 'x', date: 'nope', airport: 'TOOLONG' } });
+  record(r.status === 400, 'a bad trip is refused with the form', `-> ${r.status}`);
+
+  page = await req('/members/flyins');
+  record(page.text.includes(title) && page.text.includes("I&#39;m in"), 'it is on the calendar, showing you are in');
+  r = await req(`/members/flyins/${ev.id}/interest`, { method: 'POST', body: { _csrf: csrfFrom(page.text), from: 'list' } });
+  record(r.status === 302 && !get('SELECT 1 AS x FROM flyin_interest WHERE event_id = ? AND user_id = ?', [ev.id, admin.id]), '"I\'d go" toggles off');
+  await req(`/members/flyins/${ev.id}/interest`, { method: 'POST', body: { _csrf: csrfFrom(page.text), from: 'list' } });
+
+  r = await req(`/members/flyins/${ev.id}/comments`, { method: 'POST', body: { _csrf: csrfFrom(page.text), from: 'list', body: 'Who is in? <script>alert(1)</script>' } });
+  record(r.status === 302 && /chat=\d+/.test(r.res.headers.get('location') || ''), 'a chat message from the calendar returns to it with the chat open');
+  await req(`/members/flyins/${ev.id}/comments`, { method: 'POST', body: { _csrf: csrfFrom(page.text), body: 'Me too' } });
+  page = await req(`/members/flyins?chat=${ev.id}`);
+  const card = page.text.slice(page.text.indexOf(`id="flyin-${ev.id}"`));
+  record(/<summary>\s*Chat\s*<span class="nav-badge"[^>]*>2<\/span>/.test(card), 'the chat shows a badge with the number of messages');
+  record(/<details class="flyin-chat" open>/.test(card), 'and opens when you came from it');
+  record(!page.text.includes('<script>alert(1)</script>') && page.text.includes('&lt;script&gt;'), 'messages are plain text');
+  r = await req(`/members/flyins/${ev.id}/comments`, { method: 'POST', body: { _csrf: csrfFrom(page.text), body: '   ' } });
+  record(get('SELECT COUNT(*) AS n FROM flyin_comments WHERE event_id = ?', [ev.id]).n === 2, 'an empty message is refused');
+
+  const detail = await req(`/members/flyins/${ev.id}`);
+  record(detail.status === 200 && detail.text.includes('1 would go') && detail.text.includes('Two seats free'), 'the trip page shows who is going and the details');
+  const editForm = await req(`/members/flyins/${ev.id}/edit`);
+  record(editForm.status === 200 && editForm.text.includes(`value="${future}"`) && editForm.text.includes('value="8:30 AM"') && editForm.text.includes('data-time-field'), 'the edit form shows the trip in chapter time, as typed text');
+  r = await req(`/members/flyins/${ev.id}/edit`, { method: 'POST', body: { _csrf: csrfFrom(editForm.text), title, date: future, time: '7', airport: 'KSCH', details: 'Two seats free' } });
+  record(r.status === 400 && /Morning or evening/.test(r.text), 'a time with no am or pm is sent back with a question', `-> ${r.status}`);
+  r = await req(`/members/flyins/${ev.id}/edit`, { method: 'POST', body: { _csrf: csrfFrom(editForm.text), title, date: future, time: '', airport: 'KSCH', details: 'Two seats free' } });
+  record(r.status === 302 && Flyins.getEvent(ev.id).all_day === 1, 'and saving with no time makes it a whole-day plan');
+
+  // Somebody else's trip: a member cannot change it; an editor can.
+  const other = Users.createUser({ email: `smoke.fly.${stamp}@example.com`, firstName: 'Fly', lastName: 'Er', role: 'member', status: 'active' });
+  const otherId = Flyins.createEvent({ title: `Smoke other ${stamp}`, starts_at: new Date(Date.now() + 9 * 86_400_000).toISOString(), ends_at: null, all_day: true, airport: null, location: null, url: null, details: null }, other);
+  run("UPDATE users SET role = 'member' WHERE id = ?", [admin.id]);
+  r = await req(`/members/flyins/${otherId}/delete`, { method: 'POST', body: { _csrf: csrfFrom(detail.text) } });
+  record(r.status === 403 && Flyins.getEvent(otherId), "a member cannot delete someone else's trip", `-> ${r.status}`);
+  const theirComment = get('SELECT id FROM flyin_comments WHERE event_id = ? LIMIT 1', [ev.id]).id;
+  run('UPDATE flyin_comments SET user_id = ? WHERE id = ?', [other.id, theirComment]);
+  r = await req(`/members/flyins/${ev.id}/comments/${theirComment}/delete`, { method: 'POST', body: { _csrf: csrfFrom(detail.text) } });
+  record(r.status === 403, "nor someone else's message", `-> ${r.status}`);
+  r = await req('/members/flyins/feeds');
+  record(r.status === 403, 'nor manage feeds', `-> ${r.status}`);
+  run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+  r = await req(`/members/flyins/${otherId}/delete`, { method: 'POST', body: { _csrf: csrfFrom(detail.text) } });
+  record(r.status === 302 && !Flyins.getEvent(otherId), 'an editor or admin can');
+
+  // Feeds.
+  page = await req('/members/flyins/feeds');
+  record(page.status === 200, 'editors can open the feeds page', `-> ${page.status}`);
+  r = await req('/members/flyins/feeds', { method: 'POST', body: { _csrf: csrfFrom(page.text), name: 'Inside', url: 'http://127.0.0.1:3000/events/calendar.ics' } });
+  record(r.status === 400 && r.text.includes('private network'), 'a feed address inside the server network is refused');
+  r = await req('/members/flyins/feeds', { method: 'POST', body: { _csrf: csrfFrom(page.text), name: 'Bad', url: 'file:///etc/passwd' } });
+  record(r.status === 400, 'so is a non-web address');
+
+  const ics = [
+    'BEGIN:VCALENDAR', 'VERSION:2.0',
+    'BEGIN:VEVENT', 'UID:a@x', `DTSTART;VALUE=DATE:${future.replace(/-/g, '')}`, 'SUMMARY:Pancake breakfast fly-in (KSCH)', 'LOCATION:Schenectady', 'DESCRIPTION:Line one\\nLine two\\, with comma', 'URL:https://example.org/e', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:b@x', `DTSTART;TZID=America/Chicago:${future.replace(/-/g, '')}T090000`, 'SUMMARY:Open house and fly-in', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:c@x', `DTSTART:${future.replace(/-/g, '')}T140000Z`, 'SUMMARY:Board meeting', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:d@x', 'DTSTART:20200101T140000Z', 'SUMMARY:Old fly-in', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:e@x', `DTSTART:${future.replace(/-/g, '')}T140000Z`, 'STATUS:CANCELLED', 'SUMMARY:Cancelled fly-in', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:f@x', `DTSTART;VALUE=DATE:${future.replace(/-/g, '')}`, 'SUMMARY:A very long fly-in', '  name folded', 'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  const farIcs = [
+    'BEGIN:VCALENDAR',
+    'BEGIN:VEVENT', 'UID:g@x', `DTSTART;VALUE=DATE:${future.replace(/-/g, '')}`, 'SUMMARY:Breakfast fly-in (KAGC)', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:h@x', `DTSTART;VALUE=DATE:${future.replace(/-/g, '')}`, 'SUMMARY:AirVenture fly-in', 'LOCATION:Oshkosh\\, WI', 'END:VEVENT',
+    'BEGIN:VEVENT', 'UID:i@x', `DTSTART;VALUE=DATE:${future.replace(/-/g, '')}`, 'SUMMARY:Pancake fly-in', 'LOCATION:Saratoga Springs\\, New York', 'END:VEVENT',
+    'END:VCALENDAR',
+  ].join('\r\n');
+  const found = FlyinFeeds.eventsFromIcs(ics, { keywords: 'fly-in, pancake' });
+  record(found.length === 3 && found.map((e) => e.uid).join() === 'a@x,b@x,f@x', 'the feed reader keeps upcoming, matching, not-cancelled events', found.map((e) => e.uid).join());
+  record(found[0].all_day && toLocalDateInput(found[0].starts_at) === future && found[0].airport === 'KSCH' && found[0].details === 'Line one\nLine two, with comma', 'all-day dates, airport codes and escaped text are read');
+  record(toLocalInput(found[1].starts_at) === `${future}T10:00`, 'a time in another zone is converted (9:00 Central is 10:00 Eastern)', toLocalInput(found[1].starts_at));
+  record(found[2].title === 'A very long fly-in name folded', 'folded lines are joined', found[2].title);
+
+  // The distance limit (200 miles by default).
+  const placed = FlyinFeeds.placeEvents([...found, ...FlyinFeeds.eventsFromIcs(farIcs)]);
+  const byUid = Object.fromEntries(placed.kept.map((e) => [e.uid, e]));
+  record(byUid['a@x']?.airport === 'KSCH' && byUid['a@x'].distance_mi > 15 && byUid['a@x'].distance_mi < 30, 'an event at KSCH is placed about 21 miles from 4B0', JSON.stringify(byUid['a@x']?.distance_mi));
+  record(byUid['i@x']?.airport === '5B2' && !byUid['i@x'].unplaced, 'a town and state is placed at its airport (Saratoga Springs, New York -> 5B2)');
+  record(!byUid['g@x'] && !byUid['h@x'] && placed.far === 2, 'events over 200 miles away (KAGC, Oshkosh WI) are left out', `far=${placed.far}`);
+  record(byUid['b@x']?.unplaced === true && placed.unplaced >= 1, 'an event with no airport or town is kept but marked unplaced');
+  // Town and state written into the title, as many club calendars do.
+  const titled = FlyinFeeds.placeEvents([
+    { uid: 't1', title: 'SC Breakfast Club - Greenville, SC', location: 'KGMU airport', starts_at: new Date().toISOString() },
+    { uid: 't2', title: 'Fly-in breakfast | Saratoga Springs, NY', location: '', starts_at: new Date().toISOString() },
+    { uid: 't3', title: 'Pancakes - OK to bring the kids', location: '', starts_at: new Date().toISOString() },
+  ]);
+  const tUid = Object.fromEntries(titled.kept.map((e) => [e.uid, e]));
+  record(titled.far === 1 && !tUid.t1, 'a far town and state in the title is left out (Greenville, SC)');
+  record(tUid.t2?.airport === '5B2' && !tUid.t2.unplaced, 'a near town and state in the title is placed (Saratoga Springs, NY -> 5B2)');
+  record(tUid.t3?.unplaced === true, 'a capitalised word in a title is not taken for a state');
+
+  const feedId = Number(run("INSERT INTO flyin_feeds (name, url, created_at) VALUES ('Smoke feed', ?, ?)", [`https://example.org/smoke-${stamp}.ics`, new Date().toISOString()]).lastInsertRowid);
+  const toStore = placed.kept.filter((e) => ['a@x', 'b@x', 'f@x'].includes(e.uid)).map((e) => ({ ...e, unplaced: false }));
+  for (const e of toStore) Flyins.upsertFromFeed(feedId, e);
+  for (const e of toStore) Flyins.upsertFromFeed(feedId, e);
+  record(get('SELECT COUNT(*) AS n FROM flyin_events WHERE feed_id = ?', [feedId]).n === 3, 'reading a feed twice does not duplicate its events');
+  const fa = get("SELECT id FROM flyin_events WHERE feed_id = ? AND external_uid = 'a@x'", [feedId]).id;
+  Flyins.setHidden(fa, true);
+  Flyins.upsertFromFeed(feedId, toStore[0]);
+  record(Flyins.getEvent(fa).hidden === 1, 'a hidden event stays hidden after the next read');
+  const unplacedEv = { ...byUid['b@x'], uid: 'u@x' };
+  Flyins.upsertFromFeed(feedId, unplacedEv);
+  let u = get("SELECT * FROM flyin_events WHERE feed_id = ? AND external_uid = 'u@x'", [feedId]);
+  record(u.hidden === 1 && u.hide_reason === 'unplaced', 'an unplaced event arrives hidden for an editor to check');
+  page = await req('/members/flyins/feeds');
+  record(page.text.includes('Could not be placed'), 'the feeds page lists it');
+  Flyins.upsertFromFeed(feedId, { ...unplacedEv, unplaced: false, airport: 'KSCH', distance_mi: 21 });
+  u = get("SELECT * FROM flyin_events WHERE feed_id = ? AND external_uid = 'u@x'", [feedId]);
+  record(u.hidden === 0 && u.hide_reason === null && u.distance_mi === 21, 'and shows itself once a later read can place it');
+  run("DELETE FROM flyin_events WHERE id = ?", [u.id]);
+  Flyins.addComment(get("SELECT id FROM flyin_events WHERE feed_id = ? AND external_uid = 'b@x'", [feedId]).id, admin.id, 'keep me');
+  const removed = Flyins.pruneFeed(feedId, new Set(['a@x']));
+  record(removed === 1 && get("SELECT id FROM flyin_events WHERE feed_id = ? AND external_uid = 'b@x'", [feedId]), 'events gone from the feed are removed, unless members are talking about them');
+  page = await req('/members/flyins?show=feed');
+  record(page.text.includes('From Smoke feed') && !page.text.includes('Pancake breakfast fly-in'), 'feed events show their source; hidden ones do not show');
+  const tripDistance = get('SELECT distance_mi FROM flyin_events WHERE id = ?', [ev.id])?.distance_mi;
+  const all_ = await req('/members/flyins');
+  record(tripDistance > 15 && tripDistance < 30 && /\d+ mi \(\d+ nm\) from 4B0/.test(all_.text), 'a member trip to KSCH shows its distance from 4B0', String(tripDistance));
+
+  // The weekly gate.
+  run("INSERT INTO app_state (key, value, updated_at) VALUES ('flyin_feeds_last_run', ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value", [new Date().toISOString(), new Date().toISOString()]);
+  record((await FlyinFeeds.runFlyinFeeds()) === null, 'feeds are read at most once a week');
+  run("DELETE FROM app_state WHERE key = 'flyin_feeds_last_run'");
+
+  run('DELETE FROM flyin_feeds WHERE id = ?', [feedId]);
+  record(!get('SELECT id FROM flyin_events WHERE feed_id = ?', [feedId]), 'removing a feed removes its events');
+  Flyins.deleteEvent(ev.id);
+  run('DELETE FROM users WHERE id = ?', [other.id]);
+}
+
+console.log('\nFly-outs list import');
+{
+  run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+  const stamp = Date.now();
+  const day = (offset) => toLocalDateInput(new Date(Date.now() + offset * 86_400_000).toISOString());
+  const mine = () => all('SELECT * FROM flyin_events WHERE title LIKE ? ORDER BY id', [`%${stamp}%`]);
+
+  run("UPDATE users SET role = 'member' WHERE id = ?", [admin.id]);
+  let page = await req('/members/flyins/import');
+  record(page.status === 403, 'a member cannot import a list', `-> ${page.status}`);
+  run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+
+  page = await req('/members/flyins/import');
+  record(page.status === 200 && page.text.includes('200 statute miles') && page.text.includes('date,time,end_date,title,airport,town,state,link,details') && /data-copy="#assistant-prompt"/.test(page.text),
+    'the import page gives a ready-made prompt for an AI assistant, with the radius and columns');
+  record(page.text.includes(`between ${day(0)} and`), "the prompt's dates start today");
+
+  const reply = [
+    "Sure! Here's what I found:",
+    '```csv',
+    'date,time,end_date,title,airport,town,state,link,details',
+    `${day(40)},8:00 am,,Smoke pancakes ${stamp},KSCH,Schenectady,NY,https://example.org/p,"Pancakes, then planes"`,
+    `${day(40)},8am,,Smoke Pancakes ${stamp},KSCH,Schenectady,NY,https://example.org/p,again`,
+    `${day(50)},,,Smoke open house ${stamp},,Saratoga Springs,NY,https://example.org/o,`,
+    `${day(60)},,,Smoke far ${stamp},KGMU,Greenville,SC,https://example.org/f,`,
+    `${day(-40)},,,Smoke past ${stamp},KSCH,Schenectady,NY,https://example.org/x,`,
+    `${day(70)},9:30 am,,Smoke mystery ${stamp},KZZZ,,,javascript:alert(1),`,
+    '```',
+    'Want more?',
+  ].join('\n');
+  let r = await multipart('/members/flyins/import/preview', { _csrf: csrfFrom(page.text), list: reply });
+  record(r.status === 302, 'a pasted reply is checked', `-> ${r.status}`);
+  page = await req('/members/flyins/import');
+  record(/2 to add/.test(page.text) && /1 could not be placed/.test(page.text) && /3 left out/.test(page.text), 'the preview finds the list inside the reply and counts 2 to add, 1 to check, 3 left out');
+  record(page.text.includes('Same event as an earlier line') && page.text.includes('In SC, over 200 miles away.') && page.text.includes('Already happened.') && page.text.includes('Link ignored'),
+    'and says why each one is left out');
+  record(mine().length === 0, 'nothing is added by checking');
+
+  r = await req('/members/flyins/import/add', { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  let added = mine();
+  record(r.status === 302 && added.length === 2 && added.every((e) => e.source === 'list'), 'Add puts only the passing events on the calendar, marked as from a list', `-> ${r.status}, ${added.length}`);
+  const pancakes = added.find((e) => e.title.startsWith('Smoke pancakes'));
+  record(pancakes?.airport === 'KSCH' && pancakes.distance_mi === 21 && toLocalInput(pancakes.starts_at) === `${day(40)}T08:00` && pancakes.all_day === 0 && pancakes.details === 'Pancakes, then planes',
+    'times are chapter time, distances come from the site\'s own table');
+  record(added.find((e) => e.title.startsWith('Smoke open house'))?.airport === '5B2', 'a town and state is placed at its airport (Saratoga Springs -> 5B2)');
+  record(!get('SELECT 1 AS x FROM flyin_interest WHERE event_id IN (' + added.map((e) => e.id).join(',') + ')'), 'nobody is marked as going');
+
+  page = await req('/members/flyins/import');
+  r = await multipart('/members/flyins/import/preview', { _csrf: csrfFrom(page.text), list: reply });
+  page = await req('/members/flyins/import');
+  record(/0 to add/.test(page.text) && page.text.includes('Already on the calendar'), 'importing the same list again adds nothing: they are already on the calendar');
+  r = await req('/members/flyins/import/add', { method: 'POST', body: { _csrf: csrfFrom(page.text), include_unplaced: '1' } });
+  added = mine();
+  const mystery = added.find((e) => e.title.startsWith('Smoke mystery'));
+  record(added.length === 3 && mystery && mystery.distance_mi === null && mystery.url === null, 'ticking the box also adds one that could not be placed, without its unsafe link');
+
+  const cal = await req('/members/flyins?show=feed');
+  record(cal.text.includes(`Smoke pancakes ${stamp}`) && cal.text.includes('Found online'), 'imported events show under "Found online"');
+  const edit = await req(`/members/flyins/${pancakes.id}/edit`);
+  record(edit.status === 200 && edit.text.includes('Edit event'), 'an editor can edit an imported event');
+
+  // An .ics file works too, and a list with no heading line is refused.
+  page = await req('/members/flyins/import');
+  const ics = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'BEGIN:VEVENT', `UID:smoke-${stamp}@x`, `DTSTART;VALUE=DATE:${day(80).replace(/-/g, '')}`, `SUMMARY:Smoke ics fly-in ${stamp}`, 'LOCATION:Saratoga Springs\\, NY', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n');
+  r = await multipart('/members/flyins/import/preview', { _csrf: csrfFrom(page.text), list: '', file: { blob: new Blob([ics], { type: 'text/calendar' }), name: 'found.ics' } });
+  page = await req('/members/flyins/import');
+  record(page.text.includes('Checked: found.ics') && /1 to add/.test(page.text), 'an .ics file can be imported', `-> ${r.status}`);
+  r = await req('/members/flyins/import/discard', { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  page = await req('/members/flyins/import');
+  record(!page.text.includes('id="preview"') && mine().length === 3, 'Start again discards the checked list without adding it');
+  r = await multipart('/members/flyins/import/preview', { _csrf: csrfFrom(page.text), list: 'Sorry, I could not find any events.' });
+  page = await req('/members/flyins/import');
+  record(page.text.includes('No heading line found'), 'a reply with no list in it is refused with a reason');
+
+  run('DELETE FROM flyin_events WHERE title LIKE ?', [`%${stamp}%`]);
+  record(mine().length === 0, 'the imported test events are removed');
+}
+
+console.log('\nFly-outs: weather, add to calendar, dashboard, API');
+{
+  run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+  const stamp = Date.now();
+  const day = (offset) => toLocalDateInput(new Date(Date.now() + offset * 86_400_000).toISOString());
+  const mk = (title, extra = {}) => Flyins.createEvent({ title: `${title} ${stamp}`, starts_at: parseLocal(`${day(5)}T08:30`).toISOString(), ends_at: null, all_day: false, airport: 'KSCH', location: null, url: null, details: null, distance_mi: 21, ...extra }, admin);
+  const timed = mk('Smoke wx timed');
+  const allDay = mk('Smoke wx allday', { airport: '5B2', all_day: true, starts_at: parseLocal(day(6)).toISOString(), distance_mi: 34 });
+
+  let page = await req(`/members/flyins/${timed}`);
+  record(page.text.includes('https://aviationweather.gov/data/metar/?ids=KALB,KSCH&amp;taf=1') && /KSCH on the field/.test(page.text), 'a fly-out links to METARs and TAFs for departure (KALB) and the field');
+  page = await req(`/members/flyins/${allDay}`);
+  record(/ids=KSCH,KALB&amp;taf=1/.test(page.text) && /KSCH 14 mi away/.test(page.text), 'a field whose weather is not online links to the nearest stations that report (5B2 -> KSCH, KALB)');
+  record(/AWOS-3<\/strong> <strong>132\.025<\/strong>/.test(page.text) && page.text.includes('href="tel:+15188849289"') && page.text.includes('Radio and phone only'),
+    "and shows the field's own AWOS (5B2: AWOS-3 132.025, phone) as radio and phone only");
+  const schPage = await req(`/members/flyins/${timed}`);
+  record(/AWOS-3<\/strong> <strong>119\.275<\/strong>/.test(schPage.text) && !schPage.text.includes('Radio and phone only'), 'a field whose AWOS is online (KSCH) shows it without that note');
+  record(page.text.includes(`/members/flyins/${allDay}/calendar.ics`) && page.text.includes('https://calendar.google.com/calendar/render?action=TEMPLATE'), 'a fly-out has Add to calendar and Google Calendar');
+  const cal = await req('/members/flyins');
+  record(/aviationweather\.gov[^"]*"[^>]*>Weather<\/a>/.test(cal.text), 'the calendar shows a Weather link on each card');
+
+  let ics = await req(`/members/flyins/${allDay}/calendar.ics`);
+  record(ics.text.replace(/\r\n /g, '').includes('On-field AWOS-3 132.025\\, phone 518-884-9289'), 'the calendar entry carries the AWOS frequency and phone');
+  record(ics.status === 200 && /text\/calendar/.test(ics.res.headers.get('content-type') || '') && ics.text.includes(`DTSTART;VALUE=DATE:${day(6).replace(/-/g, '')}`) && ics.text.includes('aviationweather.gov'),
+    'an all-day fly-out downloads as a date in chapter time, with the weather link');
+  ics = await req(`/members/flyins/${timed}/calendar.ics`);
+  const start = parseLocal(`${day(5)}T08:30`).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  record(ics.text.includes(`DTSTART:${start}`) && /DTEND:\d{8}T\d{6}Z/.test(ics.text), 'a timed one downloads at its time (UTC), with an end');
+
+  const dash = await req('/members');
+  const box = dash.text.slice(dash.text.indexOf('<h3>Coming up</h3>'), dash.text.indexOf('<h3>Coming up</h3>') + 6000);
+  record(box.includes(`Smoke wx timed ${stamp}`) && /Fly-out<\/span>/.test(box) && /You&#39;re in|You're in/.test(box), 'the dashboard\'s Coming up box lists fly-outs, marked Fly-out (and You\'re in)');
+
+  const editForm = await req(`/members/flyins/${timed}/edit`);
+  record(/class="when-row"[\s\S]*?id="date"[\s\S]*?class="field field-time"[\s\S]*?data-time-field/.test(editForm.text), 'the trip form puts the date and a narrow typed time side by side');
+
+  // API keys and the API.
+  page = await req('/members/admin/api-keys');
+  record(page.status === 200 && page.text.includes('/api/fly-ins'), 'admins have an API keys page with the endpoint docs');
+  let r = await req('/members/admin/api-keys', { method: 'POST', body: { _csrf: csrfFrom(page.text), name: `Smoke assistant ${stamp}` } });
+  const key = r.text.match(/id="new-key"[^>]*value="(eaa1699_[A-Za-z0-9_-]+)"/)?.[1];
+  record(r.status === 200 && key && !get('SELECT 1 AS x FROM api_keys WHERE key_hash = ?', [key]), 'a new key is shown once and only its hash is stored');
+  const API = `${BASE}/api/fly-ins`;
+  const call = async (method, path = '', body, headers = {}) => {
+    const res = await fetch(`${API}${path}`, { method, headers: { ...(body ? { 'content-type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined });
+    return { status: res.status, json: res.status === 204 ? null : await res.json().catch(() => null) };
+  };
+  const auth = { authorization: `Bearer ${key}` };
+  r = await call('GET');
+  record(r.status === 401, 'the API refuses a request with no key', `-> ${r.status}`);
+  r = await call('POST', '', { title: `Smoke API breakfast ${stamp}`, date: day(30), time: '8:00 am', airport: 'KSCH', link: 'https://example.org/api', distance: 999 }, auth);
+  const apiId = r.json?.id;
+  const stored = apiId && Flyins.getEvent(apiId);
+  record(r.status === 201 && r.json.status === 'added' && r.json.distance_mi === 21 && stored?.source === 'list' && stored.created_by === null && stored.api_key_name === `Smoke assistant ${stamp}`,
+    'POST adds a fly-in as found online, not as any member, with the site\'s own distance', `-> ${r.status}`);
+  r = await call('POST', '', { title: `Smoke API breakfast ${stamp}`, date: day(30), airport: 'KSCH', link: 'https://example.org/api' }, { 'x-api-key': key });
+  record(r.status === 200 && r.json.status === 'duplicate' && r.json.id === apiId, 'posting it again is reported as a duplicate, with its id (X-API-Key works too)');
+  r = await call('POST', '', { title: `Smoke API mystery ${stamp}`, date: day(31), airport: 'KZZZ', link: 'https://example.org/m' }, auth);
+  record(r.status === 202 && r.json.status === 'held' && Flyins.getEvent(r.json.id)?.hide_reason === 'unplaced', 'one the site cannot place is held, hidden, for an editor');
+  r = await call('POST', '', { title: 'Smoke far', date: day(32), airport: 'KOSH', town: 'Oshkosh', state: 'WI', link: 'https://example.org/f' }, auth);
+  record(r.status === 422 && r.json.status === 'rejected' && /over 200 miles/.test(r.json.error), 'one too far away is refused with the reason');
+  r = await call('POST', '', { title: 'Smoke' }, auth);
+  record(r.status === 422 && r.json.errors?.date && r.json.errors?.link, 'missing fields are named');
+  r = await call('GET', `?from=${day(29)}&to=${day(31)}`, null, auth);
+  record(r.status === 200 && r.json.events.some((e) => e.id === apiId && e.added_by_this_key && e.source === 'found_online'), 'GET lists what is on the calendar, to skip duplicates');
+  const detail = await req(`/members/flyins/${apiId}`);
+  record(detail.text.includes(`posted through the API by &quot;Smoke assistant ${stamp}&quot;`) || detail.text.includes(`posted through the API by "Smoke assistant ${stamp}"`), 'editors see which key added it');
+  r = await call('DELETE', `/${timed}`, null, auth);
+  record(r.status === 403, 'a key cannot delete what it did not add');
+  r = await call('DELETE', `/${apiId}`, null, auth);
+  record(r.status === 204 && !Flyins.getEvent(apiId), 'a key can take back what it added');
+  page = await req('/members/admin/api-keys');
+  const keyId = get('SELECT id FROM api_keys WHERE name = ?', [`Smoke assistant ${stamp}`]).id;
+  await req(`/members/admin/api-keys/${keyId}/revoke`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  r = await call('GET', '', null, auth);
+  record(r.status === 401, 'a revoked key stops working at once');
+
+  run('DELETE FROM flyin_events WHERE title LIKE ?', [`%${stamp}%`]);
+  run('DELETE FROM api_keys WHERE name = ?', [`Smoke assistant ${stamp}`]);
+}
+
 console.log('\nCleanup');
 {
   const { text } = await req('/members/builds');
@@ -1926,6 +2530,47 @@ console.log('\nSign out');
   record(out.status === 302, 'sign out', `→ ${out.status}`);
   const after = await req('/members');
   record(after.status === 302, 'members area gated again after sign out', `→ ${after.status}`);
+}
+
+
+console.log('\nTest mode');
+{
+  let login = await req('/login');
+  if (!config.testMode) {
+    record(!login.text.includes('test-mode/sign-in') && !login.text.includes('test-mode-strip'), 'test mode is off: no sample sign-ins on the login page');
+    let r = await req('/test-mode');
+    record(r.status === 404, 'and no switch page', `-> ${r.status}`);
+    r = await req('/test-mode/sign-in', { method: 'POST', body: { _csrf: csrfFrom(login.text), key: 'admin' } });
+    record(r.status === 404, 'and the one-click sign-in does not exist', `-> ${r.status}`);
+    const t = Users.findByEmail('test.admin@example.com');
+    record(!t || !get('SELECT password_hash FROM users WHERE id = ?', [t.id]).password_hash, 'test accounts have no password while it is off');
+  } else {
+    record(login.text.includes('test-mode-strip') && login.text.includes('test-mode/sign-in'), 'test mode: the login page lists sample sign-ins');
+    for (const [key, check] of [
+      ['member', (u) => u.role === 'member' && !u.board_role],
+      ['editor', (u) => u.role === 'editor'],
+      ['admin', (u) => u.role === 'admin'],
+      ['president', (u) => u.board_role === 'president'],
+      ['board_member', (u) => u.board_role === 'board_member'],
+    ]) {
+      login = await req('/login');
+      const r = await req('/test-mode/sign-in', { method: 'POST', body: { _csrf: csrfFrom(login.text), key } });
+      const page = await req('/members/account');
+      const last = get("SELECT user_id FROM audit_log WHERE action = 'auth.login.test_mode' ORDER BY id DESC LIMIT 1");
+      const u = last && Users.findById(last.user_id);
+      const email = u?.email;
+      record(r.status === 302 && page.status === 200 && u && check(u), `one click signs in as the ${key.replace('_', ' ')}`, `-> ${r.status} ${email}`);
+      const out = await req('/logout', { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+      void out;
+    }
+    login = await req('/login');
+    const r = await req('/test-mode/sign-in', { method: 'POST', body: { _csrf: csrfFrom(login.text), key: 'someone-else' } });
+    record(r.status === 404, 'only the listed people can be signed in as', `-> ${r.status}`);
+    const res = await req('/login', { method: 'POST', body: { _csrf: csrfFrom(login.text), email: 'test.member@example.com', password: 'test-mode-hangar-1699' } });
+    record(res.status === 302, 'the shown password works on the normal form', `-> ${res.status}`);
+    const acct = await req('/members/account');
+    await req('/logout', { method: 'POST', body: { _csrf: csrfFrom(acct.text) } });
+  }
 }
 
 /*

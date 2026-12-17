@@ -1,5 +1,11 @@
 # EAA Chapter 1699 website
 
+**In a CoderFlow container, start with RUNBOOK.md → Working in CoderFlow →
+"Start here: a fresh container"**: the preview already runs on port 3000
+(restart it with `node scripts/restart-preview.mjs`), test mode gives sample
+sign-ins on `/login`, and `scripts/container-test.sh --all` runs the whole
+suite on port 3100 with a throwaway database.
+
 Read **[RUNBOOK.md](RUNBOOK.md)** first. It records where the site runs
 (Fly.io app `eaa-chapter-site-lfhcfw`), how data is kept and backed up, which
 secrets exist and where, what is still open, and the lessons behind the

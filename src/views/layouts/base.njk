@@ -36,6 +36,12 @@
 <body class="{% block bodyClass %}{% endblock %}">
   <a class="skip-link" href="#main">Skip to content</a>
 
+  {% if testMode %}
+    <div class="test-mode-strip" role="note">
+      <strong>Test mode</strong> · sample sign-ins are on (development container only)
+      · <a href="{{ '/test-mode' | url }}">Switch person</a>
+    </div>
+  {% endif %}
   {% include "partials/nav.njk" %}
 
   <main id="main">
@@ -48,6 +54,7 @@
   {# Trix must load before site.js, which upgrades textareas into editors. #}
   {% if editorAssets %}<script src="{{ 'vendor/trix/trix.umd.min.js' | asset }}" nonce="{{ cspNonce }}" defer></script>{% endif %}
   <script src="{{ 'js/site.js' | asset }}" nonce="{{ cspNonce }}" defer></script>
+  <script type="module" src="{{ 'js/time-text.mjs' | asset }}" nonce="{{ cspNonce }}"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

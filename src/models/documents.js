@@ -13,6 +13,12 @@ import { BOARD_ROLES, canApprove, displayName } from './users.js';
  * from review, so a correction never has to wait on the approvers. A replaced
  * version can no longer be decided on: recordReview only accepts the latest.
  *
+ * Audience: each document is for 'members' (publishing puts it in the chapter
+ * documents every member can read) or for the 'board' only (the same review,
+ * but publishing files it in the board library and members never see it).
+ * `visibility` stays the single test for "can members read it": it is
+ * 'members' only while a members' document has a published version.
+ *
  * An approval belongs to one version. Approved documents are not edited:
  * uploading again starts a revision (status back to draft) and the last
  * approved version stays visible to members until a newer one is published.
@@ -25,6 +31,11 @@ export const KINDS = {
   newsletter: 'Newsletter',
   bylaws: 'Bylaws and policies',
   other: 'Other',
+};
+
+export const AUDIENCES = {
+  members: 'All members',
+  board: 'Board only',
 };
 
 export const STATUS_LABELS = {
@@ -71,7 +82,19 @@ export function listPublished() {
             v.id AS version_id, v.number, v.original_name, v.size, v.mime
        FROM documents d
        JOIN document_versions v ON v.id = d.published_version_id
-      WHERE d.visibility = 'members'
+      WHERE d.visibility = 'members' AND d.audience = 'members'
+      ORDER BY COALESCE(d.meeting_date, substr(d.created_at, 1, 10)) DESC, d.id DESC`
+  );
+}
+
+/** Approved board-only documents, for the board library. */
+export function listBoardLibrary() {
+  return all(
+    `SELECT d.id, d.kind, d.title, d.meeting_date, d.created_at,
+            v.id AS version_id, v.number, v.original_name, v.size, v.mime
+       FROM documents d
+       JOIN document_versions v ON v.id = d.published_version_id
+      WHERE d.audience = 'board'
       ORDER BY COALESCE(d.meeting_date, substr(d.created_at, 1, 10)) DESC, d.id DESC`
   );
 }
@@ -81,7 +104,7 @@ export function getPublishedVersion(documentId) {
     get(
       `SELECT v.* FROM documents d
          JOIN document_versions v ON v.id = d.published_version_id
-        WHERE d.id = ? AND d.visibility = 'members'`,
+        WHERE d.id = ? AND d.visibility = 'members' AND d.audience = 'members'`,
       [Number(documentId)]
     ) ?? null
   );
@@ -139,17 +162,18 @@ export function listEvents(documentId) {
 }
 
 /** Creates a document and its first version in one step. */
-export function createDocument({ kind, title, meetingDate, eventId = null, note, file, user }) {
+export function createDocument({ kind, title, meetingDate, eventId = null, audience = 'members', note, file, user }) {
+  if (!AUDIENCES[audience]) throw new Error(`Unknown audience: ${audience}`);
   return transaction(() => {
     const ts = nowIso();
     const info = run(
-      `INSERT INTO documents (kind, title, meeting_date, event_id, next_version, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, 2, ?, ?, ?)`,
-      [kind, title, meetingDate, eventId, user.id, ts, ts]
+      `INSERT INTO documents (kind, title, meeting_date, event_id, audience, next_version, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, 2, ?, ?, ?)`,
+      [kind, title, meetingDate, eventId, audience, user.id, ts, ts]
     );
     const id = Number(info.lastInsertRowid);
     insertVersion(id, 1, { note, file, userId: user.id, ts });
-    logEvent(id, { version: 1, action: 'created', user, detail: file.originalName });
+    logEvent(id, { version: 1, action: 'created', user, detail: `${file.originalName} · for ${AUDIENCES[audience].toLowerCase()}` });
     return id;
   });
 }
@@ -251,20 +275,55 @@ export function recordReview(documentId, { versionNumber, decision, comment, rev
   });
 }
 
-/** Makes the approved version visible to every member. */
+/**
+ * Makes the approved version the published one: readable by every member for
+ * a members' document, filed in the board library for a board-only one.
+ */
 export function publish(documentId, user) {
   return transaction(() => {
     const doc = getDocument(documentId);
     if (!doc) throw new DocumentStateError('That document no longer exists.');
     if (doc.status !== 'approved') throw new DocumentStateError('Only an approved document can be published.');
     const version = getVersion(doc.id, doc.latest_number);
-    run("UPDATE documents SET published_version_id = ?, visibility = 'members', updated_at = ? WHERE id = ?", [
+    const visibility = doc.audience === 'members' ? 'members' : 'board';
+    run('UPDATE documents SET published_version_id = ?, visibility = ?, updated_at = ? WHERE id = ?', [
       version.id,
+      visibility,
       nowIso(),
       doc.id,
     ]);
-    logEvent(doc.id, { version: version.number, action: 'published', user });
+    logEvent(doc.id, { version: version.number, action: doc.audience === 'members' ? 'published' : 'published_board', user });
     return version;
+  });
+}
+
+/**
+ * Changes who a document is for. Narrowing a published members' document to
+ * the board takes it away from members at once. Widening a board-only one
+ * never shows it to members by itself: its board publication is cleared, so it
+ * reaches members only when somebody who can publish does so deliberately.
+ */
+export function setAudience(documentId, audience, user) {
+  if (!AUDIENCES[audience]) throw new DocumentStateError('Choose all members or board only.');
+  return transaction(() => {
+    const doc = getDocument(documentId);
+    if (!doc) throw new DocumentStateError('That document no longer exists.');
+    if (doc.audience === audience) return { doc, changed: false };
+    const ts = nowIso();
+    if (audience === 'board') {
+      run("UPDATE documents SET audience = 'board', visibility = 'board', updated_at = ? WHERE id = ?", [ts, doc.id]);
+    } else {
+      run("UPDATE documents SET audience = 'members', visibility = 'board', published_version_id = NULL, updated_at = ? WHERE id = ?", [ts, doc.id]);
+    }
+    logEvent(doc.id, {
+      version: doc.latest_number,
+      action: 'audience_changed',
+      user,
+      detail: audience === 'board'
+        ? `Now board only.${doc.visibility === 'members' ? ' Members can no longer read it.' : ''}`
+        : `Now for all members.${doc.published_version_id ? ' It needs publishing again before members can read it.' : ''}`,
+    });
+    return { doc: getDocument(doc.id), changed: true, wasVisibleToMembers: doc.visibility === 'members' };
   });
 }
 
@@ -277,7 +336,7 @@ export function unpublish(documentId, user) {
       nowIso(),
       doc.id,
     ]);
-    logEvent(doc.id, { version: was?.number ?? null, action: 'unpublished', user });
+    logEvent(doc.id, { version: was?.number ?? null, action: doc.audience === 'members' ? 'unpublished' : 'unpublished_board', user });
   });
 }
 
@@ -291,7 +350,9 @@ export function deletionBlocker(doc, versions, version, user) {
   if (!user?.board_role) return 'Only a chapter officer can delete a version.';
   if (versions.length <= 1) return 'This is the only version, so it cannot be deleted.';
   if (doc.published_version_id === version.id) {
-    return 'Members can read this version. Take the document down from members first.';
+    return doc.audience === 'members'
+      ? 'Members can read this version. Take the document down from members first.'
+      : 'This is the version in the board library. Take it out of the library first.';
   }
   if (doc.status === 'in_review' && version.number === doc.latest_number) {
     return 'This version is waiting for a decision. Upload a replacement or withdraw it from review first.';

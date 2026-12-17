@@ -1,0 +1,132 @@
+{% extends "layouts/base.njk" %}
+
+{% block content %}
+<section class="band">
+  <div class="wrap">
+    <p class="crumbs"><a href="{{ '/members/flyins' | url }}">Fly-outs</a> <span aria-hidden="true">›</span> {{ event.title }}</p>
+    <h1>{{ event.title }}</h1>
+    <div class="pill-row" style="margin:.6rem 0 0">
+      {% if event.source == 'member' %}
+        <span class="pill pill-blue">Posted by {{ event.creator_display or (event.creator_first ~ ' ' ~ event.creator_last) }}</span>
+      {% else %}
+        <span class="pill pill-grey">{{ ('From ' ~ event.feed_name) if event.feed_name else 'Found online' }}</span>
+      {% endif %}
+      {% if event.hidden %}<span class="pill pill-red">Hidden</span>{% endif %}
+    </div>
+
+    <div class="split" style="margin-top:1.5rem">
+      <div>
+        <div class="card">
+          <div class="card-body">
+            <p style="margin:0"><strong>{{ event.starts_at | date }}</strong>{% if not event.all_day %}, {{ event.starts_at | time }}{% endif %}
+              {% if event.ends_at %}<br><span class="small muted">until {{ event.ends_at | datetime }}</span>{% endif %}</p>
+            {% if event.airport %}<p style="margin:.5rem 0 0">Airport: <strong>{{ event.airport }}</strong>
+              {% if event.distance_mi is number %}· {{ event.distance_mi }} mi ({{ (event.distance_mi / 1.15078) | round | int }} nm) from 4B0, straight line{% endif %}
+              · <a href="https://www.airnav.com/airport/{{ event.airport }}" rel="noopener noreferrer" target="_blank">AirNav</a>
+              · <a href="https://skyvector.com/airport/{{ event.airport }}" rel="noopener noreferrer" target="_blank">SkyVector</a></p>{% endif %}
+            {% if weather %}
+              {% if weather.url %}
+                <p style="margin:.5rem 0 0">Weather:
+                  <a href="{{ weather.url }}" rel="noopener noreferrer" target="_blank">METARs and TAFs</a>
+                  <span class="small muted">
+                    ({% if weather.departure %}{{ weather.departure.id }} for departure, {% endif %}{% for d in weather.destination %}{{ d.id }}{% if d.onField %} on the field{% else %} {{ d.miles }} mi away{% endif %}{{ ', ' if not loop.last }}{% endfor %})
+                  </span>
+                </p>
+              {% endif %}
+              {% if weather.field %}
+                <p style="margin:.35rem 0 0">On the field: <strong>{{ weather.field.type }}</strong>{% if weather.field.freq %} <strong>{{ weather.field.freq }}</strong>{% endif %}{% if weather.field.phone %} · <a href="tel:+1{{ weather.field.phone | replace('-', '') }}">{{ weather.field.phone }}</a>{% endif %}
+                  {% if not weather.field.online %}<br><span class="small muted">Radio and phone only: its readings are not published online, so the link above shows the nearest stations that are.</span>{% endif %}</p>
+              {% endif %}
+            {% endif %}
+            {% if event.location %}<p style="margin:.5rem 0 0">{{ event.location }}</p>{% endif %}
+            {% if event.url %}<p style="margin:.5rem 0 0"><a href="{{ event.url }}" rel="noopener noreferrer nofollow" target="_blank">Event details</a></p>{% endif %}
+            {% if event.details %}<p class="small" style="margin:.9rem 0 0; white-space:pre-wrap; overflow-wrap:anywhere">{{ event.details }}</p>{% endif %}
+            {% if event.source == 'feed' %}<p class="tiny muted" style="margin:.9rem 0 0">Copied from a public calendar. Check with the organisers before you fly: dates and NOTAMs change.</p>
+            {% elif event.source == 'list' %}<p class="tiny muted" style="margin:.9rem 0 0">Found online and added to the calendar. Check with the organisers before you fly: dates and NOTAMs change.
+              {% if canManage %}<br>Editors only: {% if event.api_key_name %}posted through the API by "{{ event.api_key_name }}"{% else %}imported from a list by {{ event.creator_display or ((event.creator_first or 'a former member') ~ ' ' ~ (event.creator_last or '')) }}{% endif %}.{% endif %}</p>{% endif %}
+            <div class="row-actions flyin-addcal" style="max-width:none; margin-top:1rem">
+              <a class="btn btn-outline btn-sm" href="{{ ('/members/flyins/' ~ event.id ~ '/calendar.ics') | url }}" download>Add to calendar</a>
+              <a class="btn btn-outline btn-sm" href="{{ googleCalendar }}" rel="noopener noreferrer" target="_blank">Google Calendar</a>
+            </div>
+          </div>
+        </div>
+
+        <section id="chat" style="margin-top:2rem">
+          <h2>Chat {% if comments.length %}<span class="nav-badge">{{ comments.length }}</span>{% endif %}</h2>
+          <div style="margin:1rem 0">
+            {% for c in comments %}
+              <div class="comment">
+                {% if c.avatar_path %}
+                  <img src="{{ c.avatar_path | media }}" alt="" class="avatar">
+                {% else %}
+                  <span class="avatar avatar-initials" aria-hidden="true">{{ c | initials }}</span>
+                {% endif %}
+                <div class="comment-body">
+                  <p class="comment-meta"><strong>{{ c.display_name or ((c.first_name or 'A former member') ~ (' ' ~ c.last_name if c.last_name else '')) }}</strong> · {{ c.created_at | relative }}</p>
+                  <p>{{ c.body }}</p>
+                  {% if currentUser.id == c.user_id or canModerate %}
+                    <form method="post" action="{{ ('/members/flyins/' ~ event.id ~ '/comments/' ~ c.id ~ '/delete') | url }}" data-confirm="Delete this message?" style="margin-top:.3rem">
+                      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                      <button type="submit" class="link-button" style="color:var(--red)">Delete</button>
+                    </form>
+                  {% endif %}
+                </div>
+              </div>
+            {% else %}
+              <p class="muted">No messages yet. Who's in? Where's everyone departing from?</p>
+            {% endfor %}
+          </div>
+          <form method="post" action="{{ ('/members/flyins/' ~ event.id ~ '/comments') | url }}" class="form-card">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <div class="field">
+              <label for="body">Your message</label>
+              <textarea id="body" name="body" rows="3" maxlength="1000" required></textarea>
+              <span class="hint">Plain text. Everyone signed in to the Members Corner can read it.</span>
+            </div>
+            <button type="submit" class="btn btn-primary btn-sm">Send</button>
+          </form>
+        </section>
+      </div>
+
+      <aside class="sidebar">
+        <div class="card">
+          <div class="card-body">
+            <h3>{{ going.length }} would go</h3>
+            <form method="post" action="{{ ('/members/flyins/' ~ event.id ~ '/interest') | url }}" style="margin:.4rem 0 .8rem">
+              <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+              <button type="submit" class="btn btn-block btn-sm {{ 'btn-primary' if event.interested else 'btn-outline' }}" aria-pressed="{{ 'true' if event.interested else 'false' }}">
+                {{ "I'm in (tap to drop out)" if event.interested else "I'd go" }}
+              </button>
+            </form>
+            {% for u in going %}
+              <p class="small" style="margin:.3rem 0">{{ displayName(u) }}{% if u.aircraft or u.home_base %} <span class="muted">· {{ [u.aircraft, u.home_base] | select | join(', ') }}</span>{% endif %}</p>
+            {% else %}
+              <p class="small muted">Nobody yet.</p>
+            {% endfor %}
+          </div>
+        </div>
+
+        {% if canManage %}
+          <div class="card">
+            <div class="card-body">
+              {% if event.source == 'member' or event.source == 'list' %}
+                <a class="btn btn-outline btn-block btn-sm" href="{{ ('/members/flyins/' ~ event.id ~ '/edit') | url }}">Edit</a>
+                <form method="post" action="{{ ('/members/flyins/' ~ event.id ~ '/delete') | url }}" data-confirm="Delete this {{ 'trip' if event.source == 'member' else 'event' }} and its chat?" style="margin-top:.6rem">
+                  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                  <button type="submit" class="btn btn-danger btn-block btn-sm">Delete</button>
+                </form>
+              {% elif not event.hidden %}
+                <p class="small muted">Not a fly-in, or not worth the trip? Hide it from the calendar. The feed will not bring it back.</p>
+                <form method="post" action="{{ ('/members/flyins/' ~ event.id ~ '/delete') | url }}" data-confirm="Hide this from the calendar?">
+                  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                  <button type="submit" class="btn btn-outline btn-block btn-sm">Hide</button>
+                </form>
+              {% endif %}
+            </div>
+          </div>
+        {% endif %}
+      </aside>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -309,6 +309,7 @@ section.band-alt { background: rgba(255, 255, 255, .8); border-block: 1px solid 
 .pill-green { background: var(--green-bg); color: var(--green); }
 .pill-red { background: var(--red-bg); color: var(--red); }
 .pill-grey { background: #eef1f4; color: var(--ink-soft); }
+.pill-blue { background: var(--blue-100); color: var(--blue-600); }
 .pill-flush { margin-left: -.3rem; } /* hangs the pill a little, so it sits optically in line with the text above */
 .pill-button { border: 0; cursor: pointer; font-family: inherit; line-height: inherit; }
 .pill-row { display: flex; flex-wrap: wrap; gap: .4rem; }
@@ -1068,3 +1069,71 @@ hr.rule { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 .build-hero-placeholder .icon-svg { color: #fff; opacity: .35; }
 .flash-icon .icon-svg { color: #fff; }
 .tool-card .tiny .icon-svg { vertical-align: -0.1em; opacity: .65; }
+
+/* Fly-outs calendar (members/flyins.njk) */
+.flyin-filter { margin-bottom: .5rem; }
+.flyin-filter a { text-decoration: none; }
+.flyin-list { display: grid; gap: .9rem; margin-top: .8rem; }
+.flyin-card .card-body { padding: 1rem 1.2rem; }
+.flyin-row { display: flex; gap: 1rem; align-items: flex-start; }
+.flyin-date { flex: none; width: 3.2rem; text-align: center; border-radius: 10px; background: var(--blue-100); color: var(--navy-800); padding: .35rem 0; line-height: 1.1; }
+.flyin-month { display: block; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.flyin-day { display: block; font-size: 1.35rem; font-weight: 800; }
+.flyin-main { flex: 1; min-width: 0; }
+.flyin-go { flex: none; margin: 0; }
+.flyin-chat { margin-top: .8rem; border-top: 1px solid var(--line); padding-top: .6rem; }
+.flyin-chat summary { cursor: pointer; font-size: .88rem; font-weight: 700; color: var(--blue-600); display: inline-flex; gap: .4rem; align-items: center; }
+.flyin-chat-body { margin-top: .6rem; padding: .8rem; background: #f6f9fc; border-radius: var(--radius); }
+.flyin-msg { margin: 0 0 .55rem; font-size: .9rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.flyin-chat-form { display: flex; gap: .5rem; margin-top: .4rem; }
+.flyin-chat-form input[type="text"] { flex: 1; min-width: 0; }
+@media (max-width: 560px) { .flyin-row { flex-wrap: wrap; } .flyin-go { width: 100%; } .flyin-go .btn { width: 100%; } }
+
+/* Test mode (TEST_MODE=1, development only) */
+.test-mode-strip { background: repeating-linear-gradient(135deg, #fff3cd 0 14px, #ffe9a8 14px 28px); color: #5c4200; text-align: center; font-size: .85rem; padding: .35rem 1rem; border-bottom: 1px solid #e6c873; }
+.test-mode-strip a { color: #5c4200; font-weight: 700; }
+.test-logins code { font-size: .8rem; overflow-wrap: anywhere; }
+
+/* Typed time fields (public/js/time-text.mjs): live reading of what was typed. */
+.time-help { display: block; min-height: 1.25em; font-size: 0.875rem; color: var(--ink-soft); margin-top: 0.25rem; }
+.time-help.is-ok { color: var(--green); }
+.time-help.is-bad { color: var(--red); }
+
+/* Admin → People: status, last seen and the row's buttons share one cell. */
+table.data td.member-status { vertical-align: top; }
+.member-status-line { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem .6rem; }
+.member-status-line .muted { white-space: nowrap; }
+/* Side by side when the column has room, wrapping to a stack of equal-width
+   buttons when it has not. Wrapping (not a grid) keeps the cell's minimum width
+   to one button, so the table can still narrow on small screens. Never
+   positioned outside the cell, so nothing is cut off. */
+.row-actions.member-actions { max-width: 18rem; margin-top: .55rem; }
+.row-actions.member-actions > * { flex: 1 1 5.4rem; }
+.row-actions.member-actions form .btn { width: 100%; }
+/* Once a split is one column (phones), let it shrink below its content: a wide
+   table then scrolls inside its .table-wrap instead of pushing the page
+   sideways. Side by side, the main column still grows to fit the table. */
+@media (max-width: 900px) { .split-fit > * { min-width: 0; } }
+/* Admin → People: search plus Role and Board dropdowns, wrapping on narrow screens. */
+.member-filter-box { flex-wrap: wrap; max-width: none; gap: .5rem .6rem; }
+.member-filter-box input { flex: 1 1 14rem; }
+.member-filter-box select { flex: 0 1 auto; width: auto; min-width: 0; }
+.member-filter-box [data-filter-clear][hidden] { display: none; }
+
+/* Fly-outs → Import a list */
+.flyin-import-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); gap: 1.5rem; margin-top: 1.5rem; align-items: start; }
+.prompt-box { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .8rem; line-height: 1.45; background: #f6f8fa; }
+.flyin-import-steps textarea#list { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: .82rem; }
+.flyin-import-table td:first-child { width: 3rem; }
+
+/* A date with its typed time beside it (event editor, fly-out trips). The time
+   box is narrow: "12:30 PM" is the longest it needs; its live reading wraps
+   underneath within the column. */
+.when-row { display: flex; flex-wrap: wrap; gap: .25rem 1rem; align-items: flex-start; }
+.when-row > .field { flex: 0 0 auto; }
+.when-row input[type="date"] { width: 11.5rem; max-width: 100%; }
+input[data-time-field] { width: 8.5rem; max-width: 100%; }
+.when-row > .field-time { width: 12rem; max-width: 100%; }
+/* Admin → API keys: long URLs and the curl example scroll rather than spill. */
+.api-docs pre { overflow-x: auto; }
+.api-docs code { overflow-wrap: anywhere; }

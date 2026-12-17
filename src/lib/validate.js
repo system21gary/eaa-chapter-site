@@ -1,5 +1,6 @@
 import { parseLocal } from './localtime.js';
 import { formatPhone } from './phone.js';
+import { parseTime } from '../../public/js/time-text.mjs';
 
 /**
  * Small allow-list validator.
@@ -25,6 +26,19 @@ const URL_RE = /^https?:\/\/[^\s<>"']+$/i;
 const SLUG_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const f = {
+  /** A time of day typed as text ("7:30 pm", "19:30"); returns 'HH:MM' or null. See public/js/time-text.mjs. */
+  time({ optional = true, label = 'Time' } = {}) {
+    return (value) => {
+      const r = parseTime(value);
+      if (r.empty) {
+        if (optional) return null;
+        throw `${label} is needed.`;
+      }
+      if (!r.ok) throw `${label}: ${r.message}`;
+      return r.value;
+    };
+  },
+
   string({ min = 0, max = 500, trim = true, label } = {}) {
     return (value, name) => {
       let v = value == null ? '' : String(value);

@@ -17,17 +17,48 @@
       administrator — or an attacker with database access — to read.
     </div>
 
-    <div class="split">
+    <div class="split split-fit">
       <div>
         <h2>Members</h2>
+        {# Filters the rows as you type, and by Role and Board (public/js/site.js, shared with the directory).
+           Admins already see every address here, so email is matched too. The search
+           is kept for this tab, so a role change or suspension (which reloads the
+           page) does not lose it. #}
+        <div class="directory-tools member-filter" style="margin-top:1rem; margin-bottom:0">
+          <div class="directory-filter member-filter-box" data-filter data-filter-remember hidden>
+            <label for="member-filter" class="sr-only">Find a member</label>
+            <input type="search" id="member-filter" placeholder="Find by name, email or status" autocomplete="off" spellcheck="false" data-filter-input>
+            <label for="member-filter-role" class="sr-only">Show role</label>
+            <select id="member-filter-role" data-filter-select="role">
+              <option value="">Role: any</option>
+              <option value="member">Members</option>
+              <option value="editor">Editors</option>
+              <option value="admin">Admins</option>
+            </select>
+            <label for="member-filter-board" class="sr-only">Show board seat</label>
+            <select id="member-filter-board" data-filter-select="board">
+              <option value="">Board: any</option>
+              <option value="board">On the board</option>
+              {% for key, label in boardRoles %}
+                <option value="{{ key }}">{{ label }}{{ 's' if key == 'board_member' }}</option>
+              {% endfor %}
+              <option value="none">Not on the board</option>
+            </select>
+            <span class="small muted" data-filter-count aria-live="polite"></span>
+            <button type="button" class="btn btn-outline btn-sm" data-filter-clear hidden>Clear</button>
+          </div>
+        </div>
         <div class="table-wrap" style="margin-top:1rem">
           <table class="data">
             <thead>
-              <tr><th>Member</th><th>Role</th><th title="Members who are switched on are copied (Cc) on these emails, in addition to the chapter inbox">Copied on</th><th>Status</th><th>Last seen</th><th></th></tr>
+              <tr><th>Member</th><th>Role</th><th title="Members who are switched on are copied (Cc) on these emails, in addition to the chapter inbox">Copied on</th><th>Status</th></tr>
             </thead>
-            <tbody>
+            <tbody data-filter-list>
               {% for m in members %}
-                <tr>
+                <tr data-filter-item
+                    data-filter-role="{{ m.role }}"
+                    data-filter-board="{{ ('board ' ~ m.board_role) if m.board_role else 'none' }}"
+                    data-filter-text="{{ [displayName(m), m.first_name, m.last_name, m.email, m.role, ('board ' ~ boardRoles[m.board_role]) if m.board_role, m.status, 'no password' if not m.password_set_at] | join(' ') | lower }}">
                   <td>
                     <strong><a href="{{ ('/members/admin/members/' ~ m.id ~ '/edit') | url }}">{{ displayName(m) }}</a></strong><br>
                     <span class="small muted">{{ m.email }}</span>
@@ -68,10 +99,16 @@
                     {% endif %}
                     {% endif %}
                   </td>
-                  {# Edit, Re-invite and Suspend share the bottom line, starting under the status pill and running across Last seen. #}
-                  <td style="vertical-align:top; position:relative; height:5.75rem">
-                    <span class="pill pill-{{ 'green' if m.status == 'active' else ('red' if m.status == 'suspended' else 'grey') }}">{{ m.status }}</span>
-                    <div class="row-actions" style="position:absolute; left:.9rem; bottom:.7rem; max-width:none; flex-wrap:nowrap">
+                  {# Status and last sign-in on top, Edit / Re-invite / Suspend under them.
+                     Ordinary layout (no absolute positioning), so the column is as wide as
+                     the buttons need and they wrap rather than being cut off when the
+                     page is narrow. #}
+                  <td class="member-status">
+                    <div class="member-status-line">
+                      <span class="pill pill-{{ 'green' if m.status == 'active' else ('red' if m.status == 'suspended' else 'grey') }}">{{ m.status }}</span>
+                      <span class="small muted">Last seen {% if m.last_login_at %}{{ m.last_login_at | relative }}{% else %}never{% endif %}</span>
+                    </div>
+                    <div class="row-actions member-actions">
                       <a class="btn btn-outline btn-sm" href="{{ ('/members/admin/members/' ~ m.id ~ '/edit') | url }}"
                          aria-label="Edit or remove {{ displayName(m) }}">Edit</a>
                       <form method="post" action="{{ '' | url }}/members/admin/members/{{ m.id }}/resend" data-keep-scroll>
@@ -88,14 +125,11 @@
                       </form>
                     </div>
                   </td>
-                  <td class="small muted" style="vertical-align:top; white-space:nowrap">
-                    {% if m.last_login_at %}{{ m.last_login_at | relative }}{% else %}never{% endif %}
-                  </td>
-                  <td style="min-width:5rem"></td>
                 </tr>
               {% endfor %}
             </tbody>
           </table>
+          <p class="empty small muted" data-filter-empty hidden style="padding:1rem .9rem; margin:0">No members match that. Press Esc to clear the search.</p>
         </div>
 
         {% if invites.length %}

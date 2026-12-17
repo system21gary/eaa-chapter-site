@@ -13,14 +13,15 @@
     <div class="pill-row" style="margin:.6rem 0 0">
       <span class="pill pill-grey">{{ kinds[doc.kind] }}</span>
       {% if not memberView %}
+        <span class="pill pill-{{ 'amber' if doc.audience == 'board' else 'blue' }}">{{ audiences[doc.audience] }}</span>
         {% if doc.status == 'approved' and not approvedNotPublished %}
-          <span class="pill pill-green">Published</span>
+          <span class="pill pill-green">{{ 'In board library' if doc.audience == 'board' else 'Published' }}</span>
         {% elif approvedNotPublished %}
           <span class="pill pill-amber">Approved · not published</span>
         {% else %}
           <span class="pill pill-{{ 'amber' if doc.status == 'in_review' else ('red' if doc.status == 'changes_requested' else 'grey') }}">{{ statusLabels[doc.status] }}</span>
         {% endif %}
-        {% if doc.published_version_id and doc.published_version_id != doc.latest_version_id %}<span class="small muted">An earlier version is live to members</span>{% endif %}
+        {% if doc.published_version_id and doc.published_version_id != doc.latest_version_id %}<span class="small muted">An earlier version is {{ 'in the board library' if doc.audience == 'board' else 'live to members' }}</span>{% endif %}
       {% endif %}
     </div>
     <p class="muted small" style="margin-top:.6rem">
@@ -96,7 +97,11 @@
                         {% elif e.action == 'changes_requested' %}asked for changes to version {{ e.version_number }}
                         {% elif e.action == 'published' %}published version {{ e.version_number }} to members
                         {% elif e.action == 'unpublished' %}took version {{ e.version_number }} down from members
+                        {% elif e.action == 'published_board' %}filed version {{ e.version_number }} in the board library
+                        {% elif e.action == 'unpublished_board' %}took version {{ e.version_number }} out of the board library
+                        {% elif e.action == 'audience_changed' %}changed who it is for
                         {% elif e.action == 'members_emailed' %}emailed members a link
+                        {% elif e.action == 'board_emailed' %}emailed the board a link
                         {% elif e.action == 'version_deleted' %}deleted version {{ e.version_number }}
                         {% else %}{{ e.action }}{% endif %}
                         {% if e.detail %}<br><span class="small muted" style="white-space:pre-wrap">{{ e.detail }}</span>{% endif %}
@@ -150,18 +155,24 @@
               <div class="card-body">
                 <h3>Publish</h3>
                 <p class="small muted">
-                  Makes version {{ doc.latest_number }} readable by every member in the chapter documents.
-                  {% if published %}It replaces version {{ published.number }}, which members see now.{% endif %}
+                  {% if doc.audience == 'board' %}
+                    Files version {{ doc.latest_number }} in the board library. Only the board can read it,
+                    and everyone on the board is emailed a link.
+                    {% if published %}It replaces version {{ published.number }}.{% endif %}
+                  {% else %}
+                    Makes version {{ doc.latest_number }} readable by every member in the chapter documents.
+                    {% if published %}It replaces version {{ published.number }}, which members see now.{% endif %}
+                  {% endif %}
                 </p>
                 <form method="post" action="{{ ('/members/documents/' ~ doc.id ~ '/publish') | url }}">
                   <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-                  {% if doc.kind == 'minutes' %}
+                  {% if doc.kind == 'minutes' and doc.audience == 'members' %}
                     <div class="check" style="margin-bottom:.8rem">
                       <input type="checkbox" id="notify" name="notify" value="1" {{ 'checked' if not doc.published_version_id }}>
                       <label for="notify">Email members a link to read it <span class="muted">(a link only; they sign in to read the minutes)</span></label>
                     </div>
                   {% endif %}
-                  <button type="submit" class="btn btn-primary btn-block btn-sm">{{ 'Publish version ' ~ doc.latest_number if published else 'Publish to members' }}</button>
+                  <button type="submit" class="btn btn-primary btn-block btn-sm">{{ 'Publish version ' ~ doc.latest_number if published else ('Publish to the board library' if doc.audience == 'board' else 'Publish to members') }}</button>
                 </form>
               </div>
             </div>
@@ -171,13 +182,41 @@
             <div class="card">
               <div class="card-body">
                 <h3>Published</h3>
-                <p class="small muted">Members can read the published version. Take it down if it should not be there.</p>
-                <form method="post" action="{{ ('/members/documents/' ~ doc.id ~ '/unpublish') | url }}" data-confirm="Take this down from members?">
+                <p class="small muted">{% if doc.audience == 'board' %}The board can read the published version in the board library.{% else %}Members can read the published version.{% endif %} Take it down if it should not be there.</p>
+                <form method="post" action="{{ ('/members/documents/' ~ doc.id ~ '/unpublish') | url }}" data-confirm="{{ 'Take this out of the board library?' if doc.audience == 'board' else 'Take this down from members?' }}">
                   <input type="hidden" name="_csrf" value="{{ csrfToken }}">
                   <button type="submit" class="btn btn-outline btn-block btn-sm">Take down</button>
                 </form>
               </div>
             </div>
+          {% endif %}
+
+          {% if can.audience %}
+            <div class="card">
+              <div class="card-body">
+                <h3>Who it is for</h3>
+                <form method="post" action="{{ ('/members/documents/' ~ doc.id ~ '/audience') | url }}"
+                      {% if doc.visibility == 'members' %}data-confirm="Make this board only? Members will no longer be able to read it."{% endif %}>
+                  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                  <div class="check">
+                    <input type="radio" id="aud_members" name="audience" value="members" {{ 'checked' if doc.audience == 'members' }}>
+                    <label for="aud_members">All members</label>
+                  </div>
+                  <div class="check">
+                    <input type="radio" id="aud_board" name="audience" value="board" {{ 'checked' if doc.audience == 'board' }}>
+                    <label for="aud_board">Board only</label>
+                  </div>
+                  <p class="small muted">
+                    {% if doc.audience == 'board' %}Switching to all members does not show it to anyone yet: it still has to be published to members.
+                    {% elif doc.visibility == 'members' %}Members can read it now. Switching to board only takes it away from them straight away.
+                    {% else %}Board only keeps it out of the chapter documents for good, even once approved.{% endif %}
+                  </p>
+                  <button type="submit" class="btn btn-outline btn-block btn-sm">Save</button>
+                </form>
+              </div>
+            </div>
+          {% elif not memberView %}
+            <p class="small muted">{{ audiences[doc.audience] }}. Only the President, Vice President or Secretary can change that while members can read it.</p>
           {% endif %}
 
           {% if doc.status == 'in_review' and not can.review %}

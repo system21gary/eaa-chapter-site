@@ -89,3 +89,10 @@ export const statsLimiter = make({
   max: 120,
   message: 'Too many reports.',
 });
+
+/** The JSON API (src/routes/api.js): a program posting a week's finds, one request each. */
+export const apiLimiter = make({
+  windowMs: 60 * 1000,
+  max: 60,
+  message: 'Too many API requests. Wait a minute and try again.',
+});

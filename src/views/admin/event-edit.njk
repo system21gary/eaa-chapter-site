@@ -40,19 +40,40 @@
                  placeholder="Pancakes, airplanes, and the friendliest little airport in the Capital Region.">
         </div>
 
-        <div class="field-row">
+        {# Date pickers plus typed times ("7pm", "19:00"): public/js/time-text.mjs.
+           After a failed save the typed text comes back as it was. #}
+        {% set startDate = event.starts_date if event.starts_date is defined else (event.starts_at | localdate) %}
+        {% set startTime = event.starts_time if event.starts_time is defined else ('' if event.all_day else (event.starts_at | localtimetext)) %}
+        {% set endDate = event.ends_date if event.ends_date is defined else (event.ends_at | localdate) %}
+        {% set endTime = event.ends_time if event.ends_time is defined else ('' if event.all_day else (event.ends_at | localtimetext)) %}
+        <div class="when-row">
           <div class="field">
-            <label for="starts_at">Starts</label>
-            <input type="datetime-local" id="starts_at" name="starts_at" required
-                   value="{{ event.starts_at | localinput }}"
+            <label for="starts_date">Starts</label>
+            <input type="date" id="starts_date" name="starts_date" required value="{{ startDate }}"
                    aria-invalid="{{ 'true' if errors.starts_at }}">
             {{ err(errors, 'starts_at') }}
           </div>
-          <div class="field">
-            <label for="ends_at">Ends</label>
-            <input type="datetime-local" id="ends_at" name="ends_at"
-                   value="{{ event.ends_at | localinput }}">
+          <div class="field field-time">
+            <label for="starts_time">Time <span class="muted">(Eastern)</span></label>
+            <input type="text" id="starts_time" name="starts_time" data-time-field autocomplete="off" spellcheck="false"
+                   maxlength="20" placeholder="e.g. 7pm" value="{{ startTime }}">
           </div>
+        </div>
+        <div class="when-row">
+          <div class="field">
+            <label for="ends_date">Ends <span class="muted">(optional)</span></label>
+            <input type="date" id="ends_date" name="ends_date" value="{{ endDate }}"
+                   aria-invalid="{{ 'true' if errors.ends_at }}">
+            {{ err(errors, 'ends_at') }}
+          </div>
+          <div class="field field-time">
+            <label for="ends_time">Time <span class="muted">(Eastern)</span></label>
+            <input type="text" id="ends_time" name="ends_time" data-time-field autocomplete="off" spellcheck="false"
+                   maxlength="20" placeholder="e.g. 9:30 pm" value="{{ endTime }}">
+          </div>
+        </div>
+        <p class="small muted" style="margin:-.2rem 0 1rem">Type times as you would say them: 7pm, 6:30 pm, 19:00. An end time with no end date ends the same day.</p>
+        <div class="field-row">
           <div class="field">
             <label for="rain_date">Rain date</label>
             <input type="date" id="rain_date" name="rain_date"

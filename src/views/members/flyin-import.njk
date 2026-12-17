@@ -1,0 +1,109 @@
+{% extends "layouts/base.njk" %}
+
+{% block content %}
+<section class="band">
+  <div class="wrap">
+    <p class="crumbs"><a href="{{ '/members/flyins' | url }}">Fly-outs</a> <span aria-hidden="true">›</span> Import a list</p>
+    <span class="eyebrow">Editors</span>
+    <h1>Import fly-ins from a list</h1>
+    <p style="max-width:46rem">
+      The site cannot search the web by itself, but your own AI assistant can. Give it the prompt below,
+      then paste its reply here. The site checks every line before anything is added: real dates still to
+      come, within <strong>{{ radius }} miles</strong> of 4B0 by the site's own airport table, safe links,
+      and nothing already on the calendar. A list from anywhere else in the same columns works too, and so
+      does an <strong>.ics</strong> calendar file.
+    </p>
+
+    {% if not pending %}
+      <div class="flyin-import-steps">
+        <div class="form-card">
+          <h2 class="h3" style="margin-top:0">1. Ask your assistant</h2>
+          <p class="small muted">Copy this into ChatGPT, Claude, Copilot, Gemini or similar. One that can browse the web finds more and gives better links. The dates are filled in for today.</p>
+          <label for="assistant-prompt" class="sr-only">Prompt for your AI assistant</label>
+          <textarea id="assistant-prompt" class="prompt-box" rows="14" readonly>{{ prompt }}</textarea>
+          <div class="form-actions" style="margin-top:.6rem">
+            <button type="button" class="btn btn-outline btn-sm" data-copy="#assistant-prompt" hidden>Copy the prompt</button>
+            <span class="small muted" data-copy-status aria-live="polite"></span>
+          </div>
+        </div>
+
+        <form method="post" action="{{ '/members/flyins/import/preview' | url }}" enctype="multipart/form-data" class="form-card">
+          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+          <h2 class="h3" style="margin-top:0">2. Paste the reply</h2>
+          <div class="field">
+            <label for="list">The list</label>
+            <textarea id="list" name="list" rows="10" spellcheck="false" placeholder="{{ columns | join(',') }}&#10;2027-06-12,8:00 am,,Pancake breakfast fly-in,KSCH,Schenectady,NY,https://…,Breakfast and a static display"></textarea>
+            <span class="hint">Paste the whole reply: the site finds the list inside it. Up to {{ maxRows }} events at a time.</span>
+          </div>
+          <div class="field">
+            <label for="file">Or a file <span class="muted">(optional)</span></label>
+            <input type="file" id="file" name="file" accept=".csv,.txt,.ics,text/csv,text/calendar" data-dropzone data-max-bytes="1048576">
+            <span class="hint">CSV in the columns above, or an .ics calendar. A file is used instead of anything pasted.</span>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Check the list</button>
+          </div>
+        </form>
+      </div>
+    {% else %}
+      <h2 id="preview" style="margin-top:2rem">Checked: {{ pending.source }}</h2>
+      <div class="pill-row" style="margin:.6rem 0 1rem">
+        <span class="pill pill-green">{{ counts.add }} to add</span>
+        {% if counts.check %}<span class="pill pill-amber">{{ counts.check }} could not be placed</span>{% endif %}
+        <span class="pill pill-grey">{{ counts.skip }} left out</span>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data flyin-import-table">
+          <thead><tr><th>Line</th><th>Event</th><th>Result</th></tr></thead>
+          <tbody>
+            {% for r in results %}
+              <tr>
+                <td class="small muted">{{ r.line }}</td>
+                <td>
+                  <strong>{{ r.fields.title or '(no title)' }}</strong><br>
+                  <span class="small muted">
+                    {% if r.fields.starts_at %}{{ r.fields.starts_at | dayline }}{% if not r.fields.all_day %}, {{ r.fields.starts_at | time }}{% endif %}{% if r.fields.ends_at %} to {{ r.fields.ends_at | dayline }}{% endif %}{% else %}no date{% endif %}
+                    {% if r.fields.airport %} · {{ r.fields.airport }}{% endif %}{% if r.fields.location %} · {{ r.fields.location }}{% endif %}
+                  </span>
+                  {% if r.fields.url %}<br><a class="tiny" href="{{ r.fields.url }}" rel="noopener noreferrer nofollow" target="_blank" style="overflow-wrap:anywhere">{{ r.fields.url }}</a>{% endif %}
+                </td>
+                <td class="small">
+                  {% if r.status == 'add' %}
+                    <span class="pill pill-green">Add</span>
+                    {% if r.place %}<br><span class="tiny muted">{{ r.place }} from 4B0</span>{% endif %}
+                  {% elif r.status == 'check' %}
+                    <span class="pill pill-amber">Could not be placed</span><br><span class="tiny">{{ r.reason }}</span>
+                  {% else %}
+                    <span class="pill pill-grey">Left out</span><br><span class="tiny">{{ r.reason }}</span>
+                    {% if r.existingId %} <a class="tiny" href="{{ ('/members/flyins/' ~ r.existingId) | url }}">See it</a>{% endif %}
+                  {% endif %}
+                  {% if r.status != 'skip' %}{% for w in r.warnings %}<br><span class="tiny" style="color:#8a5a10">{{ w }}</span>{% endfor %}{% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+
+      <form method="post" action="{{ '/members/flyins/import/add' | url }}" class="form-card" style="margin-top:1.5rem; max-width:40rem">
+        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+        {% if counts.check %}
+          <div class="check">
+            <input type="checkbox" id="include_unplaced" name="include_unplaced" value="1">
+            <label for="include_unplaced">Also add the {{ counts.check }} that could not be placed. I have checked {{ 'it is' if counts.check == 1 else 'they are' }} within {{ radius }} miles.</label>
+          </div>
+        {% endif %}
+        <p class="small muted">Events are added to the Fly-outs calendar marked "Found online". Members can say they'd go and chat about each one. You can edit or delete any of them afterwards.</p>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary" {{ 'disabled' if not (counts.add or counts.check) }}>Add to the calendar</button>
+        </div>
+      </form>
+      <form method="post" action="{{ '/members/flyins/import/discard' | url }}" style="margin-top:1rem">
+        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+        <button type="submit" class="btn btn-outline btn-sm">Start again with another list</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

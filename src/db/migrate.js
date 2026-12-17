@@ -1036,6 +1036,131 @@ const migrations = [
     ALTER TABLE email_outbox ADD COLUMN dismissed_by INTEGER REFERENCES users(id) ON DELETE SET NULL;
     `,
   },
+  {
+    version: 26,
+    name: 'board members alongside the four named offices',
+    sql: `
+    -- "Board member" is a seat on the board without a named office. Unlike the
+    -- four offices it can be held by any number of people, so the one-holder
+    -- index is narrowed to leave it out. SQLite cannot change a CHECK in place,
+    -- so the column is swapped for a new one with the wider list. Nothing
+    -- references users(board_role), so no other table is touched.
+    DROP INDEX idx_users_board_role;
+    ALTER TABLE users RENAME COLUMN board_role TO board_role_v15;
+    ALTER TABLE users ADD COLUMN board_role TEXT
+      CHECK (board_role IN ('president', 'vice_president', 'secretary', 'treasurer', 'board_member'));
+    UPDATE users SET board_role = board_role_v15;
+    ALTER TABLE users DROP COLUMN board_role_v15;
+    CREATE UNIQUE INDEX idx_users_board_role ON users(board_role)
+      WHERE board_role IS NOT NULL AND board_role <> 'board_member';
+    `,
+  },
+  {
+    version: 27,
+    name: 'documents: board-only or all members',
+    sql: `
+    -- Who a document is for, chosen when it is added and changeable later.
+    -- 'members': once approved and published, every member can read it (as
+    -- before). 'board': it goes through the same review, but publishing files
+    -- it in the board's library and members never see it. Every existing
+    -- document was written for members, so that is the default.
+    ALTER TABLE documents ADD COLUMN audience TEXT NOT NULL DEFAULT 'members'
+      CHECK (audience IN ('board', 'members'));
+    `,
+  },
+  {
+    version: 28,
+    name: 'fly-in calendar',
+    sql: `
+    -- Fly-outs and fly-ins: other people's events found in public calendar
+    -- feeds each week ('feed'), trips members post to see who wants to come
+    -- ('member'), and events an editor imports from a list ('list'), such as
+    -- one their own AI assistant found.
+    -- Separate from the chapter's own events table, which drives reminders,
+    -- the public calendar and the .ics feed.
+    CREATE TABLE flyin_feeds (
+      id              INTEGER PRIMARY KEY,
+      name            TEXT NOT NULL,
+      url             TEXT NOT NULL UNIQUE,
+      -- Optional words (comma separated); when set, only events mentioning one are kept.
+      keywords        TEXT,
+      active          INTEGER NOT NULL DEFAULT 1,
+      last_fetched_at TEXT,
+      last_status     TEXT,
+      last_count      INTEGER,
+      created_by      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at      TEXT NOT NULL
+    );
+
+    CREATE TABLE flyin_events (
+      id           INTEGER PRIMARY KEY,
+      source       TEXT NOT NULL CHECK (source IN ('member', 'feed', 'list')),
+      feed_id      INTEGER REFERENCES flyin_feeds(id) ON DELETE CASCADE,
+      external_uid TEXT,
+      title        TEXT NOT NULL,
+      starts_at    TEXT NOT NULL,
+      ends_at      TEXT,
+      all_day      INTEGER NOT NULL DEFAULT 0,
+      airport      TEXT,
+      location     TEXT,
+      url          TEXT,
+      details      TEXT,
+      created_by   INTEGER REFERENCES users(id) ON DELETE CASCADE,
+      -- Straight-line statute miles from 4B0, when the place is known.
+      distance_mi  INTEGER,
+      hidden       INTEGER NOT NULL DEFAULT 0,
+      -- Why it is hidden: 'manual' (someone hid it) or 'unplaced' (a feed event
+      -- the site could not place, held for an editor to look at).
+      hide_reason  TEXT,
+      created_at   TEXT NOT NULL,
+      updated_at   TEXT NOT NULL
+    );
+    CREATE INDEX idx_flyin_events_starts ON flyin_events(starts_at);
+    CREATE UNIQUE INDEX idx_flyin_events_feed_uid ON flyin_events(feed_id, external_uid) WHERE feed_id IS NOT NULL;
+
+    -- "I'd go": one row per member per event.
+    CREATE TABLE flyin_interest (
+      event_id   INTEGER NOT NULL REFERENCES flyin_events(id) ON DELETE CASCADE,
+      user_id    INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+      created_at TEXT NOT NULL,
+      PRIMARY KEY (event_id, user_id)
+    );
+
+    -- The chat behind each event. Plain text, never parsed as markup.
+    CREATE TABLE flyin_comments (
+      id         INTEGER PRIMARY KEY,
+      event_id   INTEGER NOT NULL REFERENCES flyin_events(id) ON DELETE CASCADE,
+      user_id    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      body       TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_flyin_comments_event ON flyin_comments(event_id, id);
+    `,
+  },
+  {
+    version: 29,
+    name: 'API keys; fly-outs added through the API',
+    sql: `
+    -- Keys for programs that post to the site's API (today only the fly-outs
+    -- API, src/routes/api.js), e.g. an editor's own AI assistant. Only a
+    -- SHA-256 hash of each key is kept; the key is shown once, when made.
+    CREATE TABLE api_keys (
+      id           INTEGER PRIMARY KEY,
+      name         TEXT NOT NULL,
+      key_hash     TEXT NOT NULL UNIQUE,
+      -- The first characters, so a key can be recognised in the list.
+      key_prefix   TEXT NOT NULL,
+      created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at   TEXT NOT NULL,
+      last_used_at TEXT,
+      use_count    INTEGER NOT NULL DEFAULT 0,
+      revoked_at   TEXT
+    );
+
+    -- Which key added a fly-out (source 'list', no member as its creator).
+    ALTER TABLE flyin_events ADD COLUMN api_key_id INTEGER REFERENCES api_keys(id) ON DELETE SET NULL;
+    `,
+  },
 ];
 
 export function migrate({ quiet = false } = {}) {

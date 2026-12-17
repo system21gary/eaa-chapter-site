@@ -43,6 +43,7 @@
         <a href="{{ '/members/documents' | url }}" {% if currentPath.startsWith('/members/documents') %}aria-current="page"{% endif %}>
           Documents{% if documentsToReview %} <span class="nav-badge" title="{{ documentsToReview }} document{{ 's' if documentsToReview != 1 }} waiting for your review">{{ documentsToReview }}</span>{% endif %}
         </a>
+        <a href="{{ '/members/flyins' | url }}" {% if currentPath.startsWith('/members/flyins') %}aria-current="page"{% endif %}>Fly-outs</a>
         <a href="{{ '/members/directory' | url }}" {% if currentPath == '/members/directory' %}aria-current="page"{% endif %}>Directory</a>
         {% if currentUser.role == 'editor' %}
           {# An editor has only two officer pages, so they sit on the bar itself rather than behind a menu. #}
@@ -68,8 +69,11 @@
                 Requests{% if pendingApplications %} <span class="nav-badge">{{ pendingApplications }}</span>{% endif %}
               </a>
               <a href="{{ '/members/admin/members' | url }}" {% if currentPath.startsWith('/members/admin/members') %}aria-current="page"{% endif %}>People</a>
+              {# member-import: one-off link, remove after the take-on #}
+              <a href="{{ '/members/admin/import-members' | url }}" {% if currentPath.startsWith('/members/admin/import-members') %}aria-current="page"{% endif %}>Import members</a>
               <a href="{{ '/members/admin/schedule' | url }}" {% if currentPath.startsWith('/members/admin/schedule') %}aria-current="page"{% endif %}>Automation</a>
               <a href="{{ '/members/admin/stats' | url }}" {% if currentPath.startsWith('/members/admin/stats') %}aria-current="page"{% endif %}>Stats</a>
+              <a href="{{ '/members/admin/api-keys' | url }}" {% if currentPath.startsWith('/members/admin/api-keys') %}aria-current="page"{% endif %}>API keys</a>
               <a href="{{ '/members/admin/log' | url }}" {% if currentPath.startsWith('/members/admin/log') %}aria-current="page"{% endif %}>Log</a>
             </div>
           </details>

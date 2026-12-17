@@ -6,6 +6,7 @@ import { renderMarkdown, renderMarkdownForEditor, excerpt } from '../lib/markdow
 
 import { TZ, toLocalInput, toLocalDateInput } from '../lib/localtime.js';
 import { formatPhone } from '../lib/phone.js';
+import { labelFor } from '../../public/js/time-text.mjs';
 
 function fmt(value, options) {
   if (!value) return '';
@@ -62,6 +63,11 @@ export function registerFilters(env) {
   // shows what was typed into it rather than the stored UTC.
   env.addFilter('localinput', (v) => toLocalInput(v));
   env.addFilter('localdate', (v) => toLocalDateInput(v));
+  // "7:00 PM" in chapter time, for the typed time fields (public/js/time-text.mjs).
+  env.addFilter('localtimetext', (v) => {
+    const t = toLocalInput(v).split('T')[1];
+    return t ? labelFor(t) : '';
+  });
 
   /** "9:00 AM – 12:00 PM" or "All day" */
   env.addFilter('timerange', (start, end, allDay) => {

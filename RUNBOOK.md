@@ -99,6 +99,10 @@ log). The last active admin cannot be demoted, suspended or removed.
 - **Passwords are never chosen by an admin and never stored.** Accounts are
   created without one; the invitation or reset link lets the person set it.
   Only a scrypt hash is kept.
+- **Board seats**: the four named offices (one holder each) and **Board
+  member** (any number), set on Members → Edit. Every seat has the board's
+  document rights (workspace, board-only documents, add and submit); approval
+  stays with the President and Vice President.
 - Members can be **edited** (name, email, phone, EAA number) and **removed**
   from Members → Edit. See [Everyday operations](#everyday-operations).
 - The live database still holds the **demo members** from the seed
@@ -623,7 +627,8 @@ In a Linux container the same steps work in bash, with `cp` for `Copy-Item`.
 
 ### Tests
 
-- `scripts/smoke.mjs`: about 110 HTTP-level checks: access control, CSRF
+- `scripts/smoke.mjs`: about 500 HTTP-level checks (in a container, run it
+  with `scripts/container-test.sh`): access control, CSRF
   (including multipart), origin checks, sanitisation, uploads, prefix handling,
   the mail queue, chapter-time conversions (forced to UTC), member admin.
   It creates and removes its own admin (`smoke.test.admin@example.com`), never
@@ -678,6 +683,47 @@ used by `scripts/fix-times.mjs`.
 CoderFlow tasks run in a Linux container, so the commands in this section are
 bash.
 
+### Start here: a fresh container (checked December 2026)
+
+Every task starts from a fresh container. What is already there, and the
+fastest way to get going:
+
+1. **The repo** is at `/workspace/eaa-chapter-site` (a managed repository).
+   `node_modules` is usually present; if not, `npm ci`. Node 24, network on.
+   Check `git status` first: earlier turns' work shows as *staged*, which is
+   normal (CoderFlow stages at the end of every turn). Gary commits.
+2. **A preview server is already running**: the container starts `npm start`
+   once, on **port 3000**, under `BASE_PATH=/tasks/<task id>/app/3000`, with
+   its database in `./data` (git-ignored). It does not watch files, and nothing
+   restarts it. After changing code, restart it with
+   `node scripts/restart-preview.mjs` (reuses that process's settings without
+   printing them). Do not test against it, and never `pkill -f "node server.js"`:
+   that also kills your own shell.
+3. **Test mode is on in the preview** (the container sets `CODER_TASK_ID`), so
+   `/login` lists sample sign-ins: member, editor, admin and each board seat,
+   password `test-mode-hangar-1699`, with one-click buttons and a "Switch
+   person" link in the yellow strip on every page. Your own shell does *not*
+   have `CODER_TASK_ID`; use `TEST_MODE=1` when you want it there. Production
+   (`NODE_ENV=production`, set by the Dockerfile) always forces it off, and a
+   server started with it off clears the test accounts' passwords.
+4. **Test** with one command, which runs its own server on port 3100 with a
+   throwaway database and mail to the outbox:
+   `scripts/container-test.sh --all` (root, UTC + prefix, test mode; about
+   500 checks each, under 2 minutes in total). Log in `/tmp/eaa-smoke.log`.
+5. **Not available:** a system Chrome, so `scripts/members-audit.mjs` cannot
+   run as-is. For screenshots and layout checks, install headless Chromium
+   outside the repo: `mkdir /tmp/pw && cd /tmp/pw && npm i playwright@1 &&
+   npx playwright install chromium` (`--with-deps` fails and is not needed),
+   then sign in through the test-mode buttons on `/login`. Also missing: Python
+   `openpyxl` (the member
+   import's sample workbook is generated in Node:
+   `node src/member-import/make-sample.mjs`).
+6. **Traps seen:** a run that crashes part-way leaves "Smoke Test Wrench" behind
+   and the next run fails "no test records left behind": use a fresh
+   `DATA_DIR` (the script does). To compare with the code before your changes:
+   `git stash -u`, run the script, `git stash pop`. Migrations not yet deployed
+   (check `git log origin/main`) may still be edited; deployed ones never.
+
 - **Make the repository a managed repository of the environment.** For most of
   its life this site lived in `/workspace/eaa1699-website` without being one of
   CoderFlow's repositories. CoderFlow only captures changes to its own repos,
@@ -690,7 +736,8 @@ bash.
   committed while an agent was still mid-change (one commit labelled as a
   backup-report fix also carried the time-zone fix). Check `git log` and
   `git status` before assuming what is pending.
-- **Previewing in CoderFlow:** the site is reached through the code-server port
+- **Previewing in CoderFlow (older notes; the container now sets this up
+  itself, see Start here):** the site is reached through the code-server port
   proxy at `https://<coder host>/tasks/<task id>/vscode/proxy/3000/`. That
   proxy strips the path prefix and rewrites `Location` headers, which needs:
   `BASE_PATH=/tasks/<task id>/vscode/proxy/3000`,
@@ -708,6 +755,12 @@ bash.
   `setsid nohup node server.js > /tmp/eaa-server.log 2>&1 < /dev/null &`.
   Stop it with `for p in $(pgrep -f "^node server.js"); do kill $p; done`.
   `pkill -f "node server.js"` also matches and kills the shell running it.
+- **Editing a migration that is not deployed yet** does not change the
+  preview's database in `./data`: it has already recorded that version, so the
+  preview fails with "no column named …" while the suite (fresh database)
+  passes. After such an edit, back up with `VACUUM INTO`, then add the missing
+  columns with `ALTER TABLE` or delete `data/`, and restart the preview.
+  Compare its schema with a freshly migrated database before handing over.
 - **Credentials:** never print or paste them. Check whether a variable is set
   with `[ -n "$VAR" ]`, compare values in code without printing them, and redact
   anything that slips into output.
@@ -834,6 +887,46 @@ reporting PROBLEM: no bucket yet); member edit and removal (committed in
     About page's history.
 11. Minor: the footer's copyright year is computed when the server starts.
 12. Optional: scrub secrets from Git history (after rotating).
+13. **Member list import (one-off).** Admin tools → Import members loads the
+    chapter contact list (export the Google Sheet as CSV or .xlsx). Once the
+    take-on is done, remove it: delete `src/member-import/` and
+    `src/views/admin/member-import.njk`, the two `member-import` lines in
+    `src/app.js`, the marked link in `src/views/partials/nav.njk`, and the
+    marked "Member list import" section of `scripts/smoke.mjs`.
+14. **Fly-outs feeds.** The calendar fills itself only from feeds an editor adds
+    (Fly-outs → Feeds). It reads iCalendar (.ics / webcal) feeds, weekly, from
+    the scheduler (so `SCHEDULER` must be on and not paused). Only events
+    within `FLYIN_RADIUS_MILES` (default 200, straight line from 4B0) are kept;
+    events are placed from an airport identifier, airport name or town using
+    `src/reference/airports.json` (OurAirports, rebuilt with
+    `scripts/build-airports.mjs`), and ones that cannot be placed are held
+    hidden on the Feeds page for an editor. Facebook and other
+    social media, and sites without a feed (FlyIns.com, AOPA, SocialFlight
+    pages), are not scraped: they need logins, change shape, and their terms
+    forbid it. Find chapters and airports that publish a calendar feed (an
+    EAA chapter page that embeds a Google Calendar has one:
+    `https://calendar.google.com/calendar/ical/<calendar id>/public/basic.ics`).
+    For everything else, an editor asks their own AI assistant and imports its
+    reply at Fly-outs → Import a list (no AI in the site; the page holds the
+    prompt). Imported events are source `list`: not touched by the weekly read,
+    editable and deletable like member trips. A program can post them through
+    the API instead (`/api/fly-ins`, key from Admin tools → API keys,
+    `docs/api.md`); those have no member as creator (`api_key_id` set).
+    An outside program cannot test against the CoderFlow preview: its proxy
+    demands its own sign-in and answers 401 "Authentication required" /
+    "Invalid API key" before the request reaches the site (the site's own
+    401s read "Send your API key…" / "That API key is not valid…"). Keys
+    live in each database, so a preview key never works live. Test the API
+    with curl inside the container, and give the assistant a live key.
+15. **Weather station table.** `src/reference/wx-stations.json` (434 METAR
+    stations within 450 miles, from aviationweather.gov's station list) is
+    built by `scripts/build-wx-stations.mjs`; re-run it yearly, like
+    `build-airports.mjs`. The site never calls aviationweather.gov itself; it
+    only links there. On-field AWOS/ASOS frequencies and phone numbers come
+    from `src/reference/awos.json` (324 stations, FAA NASR cycle 2026-11-26),
+    built by `scripts/build-awos.mjs` from the cycle's AWOS and FRQ CSV files
+    (links in the script). Many small-field AWOS (5B2's, for one) are radio
+    and phone only and never reach aviationweather.gov; the page says so.
 
 ---
 

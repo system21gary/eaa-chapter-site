@@ -53,6 +53,23 @@
         </div>
 
         <div class="field">
+          <span class="label" id="audience-label"><strong>Who is it for?</strong></span>
+          {% set aud = form.audience or 'members' %}
+          <div role="radiogroup" aria-labelledby="audience-label" style="margin-top:.4rem">
+            <div class="check">
+              <input type="radio" id="audience_members" name="audience" value="members" {{ 'checked' if aud == 'members' }}>
+              <label for="audience_members">All members <span class="muted" style="font-weight:400">· once approved and published, every member can read it</span></label>
+            </div>
+            <div class="check">
+              <input type="radio" id="audience_board" name="audience" value="board" {{ 'checked' if aud == 'board' }}>
+              <label for="audience_board">Board only <span class="muted" style="font-weight:400">· the same review, then it goes in the board library; members never see it</span></label>
+            </div>
+          </div>
+          {{ err(errors, 'audience') }}
+          <span class="hint">You can change this later from the document's page.</span>
+        </div>
+
+        <div class="field">
           <label for="file">File</label>
           <input type="file" id="file" name="file" required data-dropzone data-max-bytes="{{ maxMb * 1048576 }}" aria-invalid="{{ 'true' if errors.file }}">
           {{ err(errors, 'file') }}

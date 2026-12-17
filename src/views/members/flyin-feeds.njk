@@ -1,0 +1,125 @@
+{% extends "layouts/base.njk" %}
+
+{% macro err(errors, name) %}
+  {% if errors[name] %}<span class="err">{{ errors[name] }}</span>{% endif %}
+{% endmacro %}
+
+{% block content %}
+<section class="band">
+  <div class="wrap">
+    <p class="crumbs"><a href="{{ '/members/flyins' | url }}">Fly-outs</a> <span aria-hidden="true">›</span> Feeds</p>
+    <span class="eyebrow">Editors</span>
+    <h1>Fly-in calendar feeds</h1>
+    <p style="max-width:46rem">
+      Once a week the site reads each calendar listed here and copies the next twelve months of events
+      within <strong>{{ radius }} miles</strong> of 4B0 onto the Fly-outs calendar. Each event is placed from its
+      airport identifier (KSCH, 4B0), the airport's name, or its town and state; anything further away is
+      left out, and anything that cannot be placed is held below, hidden, for you to check. A feed is an <strong>.ics</strong> or <strong>webcal://</strong> address:
+      look for "Subscribe", "iCal" or "Add to calendar" on another chapter's or airport's site, or use a
+      public Google Calendar's "Public address in iCal format".
+    </p>
+    <p class="notice" style="max-width:46rem">
+      <strong>Events on web pages and social media?</strong> A feed cannot read those. Ask your own AI assistant
+      to find them, then <a href="{{ '/members/flyins/import' | url }}">import the list it gives you</a>: the page has a
+      ready-made prompt, and every line is checked before it is added.
+    </p>
+    <p class="small muted">Last weekly read: {% if lastRun %}{{ lastRun | datetime }} ({{ lastRun | relative }}){% else %}not yet{% endif %}.</p>
+
+    <div class="split" style="margin-top:1.5rem">
+      <div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Feed</th><th>Events</th><th>Last read</th><th></th></tr></thead>
+            <tbody>
+              {% for feed in feeds %}
+                <tr>
+                  <td>
+                    <strong>{{ feed.name }}</strong>{% if not feed.active %} <span class="pill pill-grey">Paused</span>{% endif %}<br>
+                    <span class="tiny muted" style="overflow-wrap:anywhere">{{ feed.url }}</span>
+                    {% if feed.keywords %}<br><span class="tiny">Only events mentioning: {{ feed.keywords }}</span>{% endif %}
+                  </td>
+                  <td class="small">{{ feed.event_count }}</td>
+                  <td class="small">
+                    {% if feed.last_fetched_at %}{{ feed.last_fetched_at | relative }}<br>
+                      <span class="tiny {{ 'muted' if feed.last_status.startsWith('ok') }}" {% if not feed.last_status.startsWith('ok') %}style="color:var(--red)"{% endif %}>{{ feed.last_status }}</span>
+                    {% else %}—{% endif %}
+                  </td>
+                  <td>
+                    <div class="row-actions" style="max-width:none">
+                      <form method="post" action="{{ ('/members/flyins/feeds/' ~ feed.id ~ '/active') | url }}">
+                        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                        <button type="submit" class="btn btn-outline btn-sm">{{ 'Pause' if feed.active else 'Resume' }}</button>
+                      </form>
+                      <form method="post" action="{{ ('/members/flyins/feeds/' ~ feed.id ~ '/delete') | url }}" data-confirm="Remove {{ feed.name }}? Its events go too, with any chat on them.">
+                        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                        <button type="submit" class="btn btn-danger btn-sm">Remove</button>
+                      </form>
+                    </div>
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="4" class="muted">No feeds yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        {% if feeds.length %}
+          <form method="post" action="{{ '/members/flyins/feeds/refresh' | url }}" style="margin-top:1rem">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <button type="submit" class="btn btn-outline btn-sm">Read all feeds now</button>
+          </form>
+        {% endif %}
+
+        {% if hidden.length %}
+          <h2 style="margin-top:2rem">Hidden events</h2>
+          <p class="small muted">"Could not be placed" means the feed (or the program posting through the API) gave no airport or town the site recognises. Show it if it is within {{ radius }} miles.</p>
+          <div class="table-wrap" style="margin-top:.8rem">
+            <table class="data">
+              <tbody>
+                {% for e in hidden %}
+                  <tr>
+                    <td><strong>{{ e.title }}</strong><br><span class="tiny muted">{{ e.starts_at | dayline }} · {{ e.feed_name or (('API: ' ~ e.api_key_name) if e.api_key_name else ('found online' if e.source == 'list' else 'member trip')) }}{% if e.location %} · {{ e.location }}{% endif %}</span>
+                      <br><span class="pill pill-{{ 'amber' if e.hide_reason == 'unplaced' else 'grey' }}">{{ 'Could not be placed' if e.hide_reason == 'unplaced' else 'Hidden by someone' }}</span></td>
+                    <td>
+                      <form method="post" action="{{ ('/members/flyins/' ~ e.id ~ '/unhide') | url }}">
+                        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                        <button type="submit" class="btn btn-outline btn-sm">Show again</button>
+                      </form>
+                    </td>
+                  </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+        {% endif %}
+      </div>
+
+      <aside class="sidebar">
+        <form method="post" action="{{ '/members/flyins/feeds' | url }}" class="form-card">
+          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+          <fieldset>
+            <legend>Add a feed</legend>
+            <div class="field">
+              <label for="name">Name</label>
+              <input type="text" id="name" name="name" required maxlength="80" value="{{ form.name or '' }}" placeholder="EAA Chapter 000 calendar" aria-invalid="{{ 'true' if errors.name }}">
+              {{ err(errors, 'name') }}
+            </div>
+            <div class="field">
+              <label for="url">Feed address</label>
+              <input type="text" id="url" name="url" required maxlength="500" value="{{ form.url or '' }}" placeholder="https://…/calendar.ics" aria-invalid="{{ 'true' if errors.url }}">
+              {{ err(errors, 'url') }}
+            </div>
+            <div class="field">
+              <label for="keywords">Only keep events mentioning <span class="muted">(optional)</span></label>
+              <input type="text" id="keywords" name="keywords" maxlength="300" value="{{ form.keywords or '' }}" placeholder="fly-in, fly in, pancake, breakfast, open house">
+              {{ err(errors, 'keywords') }}
+              <span class="hint">Comma separated. Useful for a chapter calendar that also lists its meetings.</span>
+            </div>
+          </fieldset>
+          <button type="submit" class="btn btn-primary btn-block">Add and read it now</button>
+        </form>
+      </aside>
+    </div>
+  </div>
+</section>
+{% endblock %}

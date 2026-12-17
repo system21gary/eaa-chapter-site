@@ -4,8 +4,18 @@ import { startMailWorker, stopMailWorker, closeMailTransport, outboxHealth } fro
 import { startStats, stopStats } from './src/lib/stats.js';
 import { startScheduler, stopScheduler } from './src/lib/scheduler.js';
 import { startBackupReporter, stopBackupReporter, describeReplica, storageProblem } from './src/lib/backup-report.js';
+import { ensureTestAccounts, disableTestAccounts, TEST_PASSWORD } from './src/lib/test-mode.js';
 
 const app = createApp();
+
+// Test mode: sample accounts for every role, before the first request. When it
+// is off, any test accounts left from an earlier run lose their password.
+if (config.testMode) {
+  await ensureTestAccounts();
+} else {
+  const disabled = disableTestAccounts();
+  if (disabled) console.log(`  Test mode off: ${disabled} test account password${disabled === 1 ? '' : 's'} cleared.`);
+}
 
 const server = app.listen(config.port, config.host, () => {
   console.log(`\n  EAA Chapter 1699 — ${config.env}`);
@@ -48,6 +58,9 @@ const server = app.listen(config.port, config.host, () => {
     console.log(`  Backup report: off (${config.isProd ? 'BACKUP_REPORT=0' : 'development; BACKUP_REPORT=1 turns it on'})\n`);
   }
 
+  if (config.testMode) {
+    console.log('  TEST MODE: sample sign-ins are listed on /login (password ' + TEST_PASSWORD + '). Never for the live site.\n');
+  }
   if (config.isDev) {
     console.log('  Seed the demo content with:  npm run seed');
     console.log('  Queued email (invites, resets) prints to this console.\n');

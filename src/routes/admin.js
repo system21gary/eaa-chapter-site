@@ -33,6 +33,9 @@ import { suggestLocals } from '../lib/suggestions.js';
 import * as EventUpdates from '../lib/event-updates.js';
 import { buildReport, flushStats } from '../lib/stats.js';
 import { columnChart } from '../lib/stats-chart.js';
+import { parseTime } from '../../public/js/time-text.mjs';
+import * as ApiKeys from '../models/api-keys.js';
+import { radiusMiles } from '../lib/flyin-places.js';
 
 const router = express.Router();
 router.use(suggestLocals({ eventLocationOptions: ['events', 'location_name'] }));
@@ -83,6 +86,39 @@ const eventSchema = {
   reminders: f.enum(['off', 'day', 'week_and_day'], { label: 'Reminders', optional: true }),
   minutes_expected: f.bool(),
 };
+
+/**
+ * The event form sends each of Starts and Ends as a date picker plus a typed
+ * time ("7pm", "19:00"; see public/js/time-text.mjs). Join them into the
+ * starts_at / ends_at text the schema reads as chapter time. A body without
+ * the split fields (older forms, scripts) passes through unchanged.
+ * Returns { body, errors } with any time errors keyed by starts_at / ends_at.
+ */
+function joinEventTimes(input) {
+  if (!('starts_date' in input)) return { body: input, errors: {} };
+  const body = { ...input };
+  const errors = {};
+  const allDay = Boolean(input.all_day);
+  const startDate = String(input.starts_date ?? '').trim();
+  const start = parseTime(input.starts_time);
+  body.starts_at = '';
+  if (!start.ok && !start.empty) errors.starts_at = `Start time: ${start.message}`;
+  else if (startDate) {
+    if (start.ok) body.starts_at = `${startDate}T${start.value}`;
+    else if (allDay) body.starts_at = `${startDate}T00:00`;
+    else errors.starts_at = 'Add a start time, or tick All-day event.';
+  }
+  const end = parseTime(input.ends_time);
+  const endDate = String(input.ends_date ?? '').trim() || (end.ok ? startDate : '');
+  body.ends_at = '';
+  if (!end.ok && !end.empty) errors.ends_at = `End time: ${end.message}`;
+  else if (endDate) {
+    if (end.ok) body.ends_at = `${endDate}T${end.value}`;
+    else if (allDay) body.ends_at = `${endDate}T00:00`;
+    else errors.ends_at = 'Add an end time, or clear the end date.';
+  }
+  return { body, errors };
+}
 
 router.get('/events/new', requireEditor, (req, res) => {
   res.render('admin/event-edit.njk', {
@@ -186,8 +222,14 @@ async function saveEventHandler(req, res, next) {
   let data;
   try {
     // Two rich fields on this form; normalise each before validating.
-    const body = normaliseRichField(normaliseRichField(req.body, 'body_md'), 'recap_md');
-    data = validate(body, eventSchema);
+    const joined = joinEventTimes(normaliseRichField(normaliseRichField(req.body, 'body_md'), 'recap_md'));
+    try {
+      data = validate(joined.body, eventSchema);
+    } catch (err) {
+      if (err instanceof ValidationError) Object.assign(err.errors, joined.errors);
+      throw err;
+    }
+    if (Object.keys(joined.errors).length) throw new ValidationError(joined.errors);
   } catch (err) {
     if (err instanceof ValidationError) {
       return res.status(400).render('admin/event-edit.njk', {
@@ -494,7 +536,7 @@ router.post('/members/:id/edit', requireAdmin, writeLimiter, (req, res, next) =>
     });
   }
 
-  // Chapter office. Blank means none; it carries no site permissions.
+  // Seat on the board. Blank means none. It opens the board's documents, not the site's admin pages.
   const office = String(req.body.office ?? target.board_role ?? '') || null;
   if (office && !Users.BOARD_ROLES[office]) {
     return renderMemberEdit(res, target, { errors: { office: 'Choose one of the listed offices.' }, form: req.body, status: 400 });
@@ -528,7 +570,9 @@ router.post('/members/:id/edit', requireAdmin, writeLimiter, (req, res, next) =>
       entityId: target.id,
       detail: `${office ?? 'none'}${released ? ` (released user ${released.id})` : ''}`,
     });
-    officeNote = office ? ` Now ${Users.BOARD_ROLES[office]}.` : ' No longer holds an office.';
+    officeNote = office
+      ? ` Now ${Users.isSharedSeat(office) ? 'a ' : ''}${Users.BOARD_ROLES[office]}.`
+      : ' No longer on the board.';
     if (released) officeNote += ` ${Users.displayName(released)} is no longer ${Users.BOARD_ROLES[office]}.`;
   }
 
@@ -1014,6 +1058,52 @@ router.post('/log/mail/:id/retry', requireAdmin, writeLimiter, (req, res) => {
     req.flash('error', 'That message was already sent, or no longer exists.');
   }
   return req.session.save(() => res.redirect('/members/admin/log'));
+});
+
+/* -------------------------------------------------------------- API keys */
+// Keys for programs that post to /api (src/routes/api.js), e.g. an editor's
+// own AI assistant adding fly-ins it found. Admins only.
+
+function renderApiKeys(res, { newKey = null, form = {}, errors = {}, status = 200 } = {}) {
+  return res.status(status).render('admin/api-keys.njk', {
+    title: 'API keys',
+    robots: 'noindex',
+    keys: ApiKeys.listKeys(),
+    newKey,
+    form,
+    errors,
+    apiBase: absoluteUrl('/api'),
+    // Under a path prefix the site is a preview behind its host's own sign-in
+    // (the CoderFlow proxy): outside programs are stopped there, before the API.
+    behindPrefix: Boolean(config.basePath),
+    radius: radiusMiles(),
+  });
+}
+
+router.get('/api-keys', requireAdmin, (req, res) => renderApiKeys(res));
+
+router.post('/api-keys', requireAdmin, writeLimiter, (req, res) => {
+  let data;
+  try {
+    data = validate(req.body, { name: f.string({ min: 2, max: 60, label: 'Name' }) });
+  } catch (err) {
+    if (err instanceof ValidationError) return renderApiKeys(res, { form: req.body, errors: err.errors, status: 400 });
+    throw err;
+  }
+  const { id, key } = ApiKeys.createKey(data.name, req.user);
+  audit(req, 'api_key.created', { entity: 'api_key', entityId: id, detail: data.name });
+  // Rendered, not redirected: the key is shown this once and never stored where it could be read back.
+  res.setHeader('Cache-Control', 'no-store');
+  return renderApiKeys(res, { newKey: { id, name: data.name, key } });
+});
+
+router.post('/api-keys/:id/revoke', requireAdmin, writeLimiter, (req, res, next) => {
+  const key = ApiKeys.getKey(req.params.id);
+  if (!key) return next();
+  ApiKeys.revokeKey(key.id);
+  audit(req, 'api_key.revoked', { entity: 'api_key', entityId: key.id, detail: key.name });
+  req.flash('success', `Revoked "${key.name}". Anything using it can no longer post.`);
+  return req.session.save(() => res.redirect('/members/admin/api-keys'));
 });
 
 export default router;

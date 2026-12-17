@@ -102,16 +102,60 @@ previews and a mobile menu.
   **Send a message**. The site emails it from the chapter's address with
   Reply-To set to the sender, so the recipient's address stays private unless
   they reply. Members can switch this off on their account page.
+- **Documents** — approved minutes and records. Each document is marked
+  **All members** or **Board only** when it is added (changeable later). Both go
+  through the same review; publishing a members' document puts it in the
+  archive, publishing a board-only one files it in the **Board library**, which
+  only the board sees, and emails everyone on the board (except whoever
+  published it) a link. Taking a document away from members needs the President,
+  Vice President or Secretary.
+- **Fly-outs** (`/members/flyins`) — a calendar of fly-ins elsewhere. Events
+  come from public iCalendar feeds that editors list (read once a week by the
+  scheduler, next 12 months, within 200 miles of 4B0, optional keyword filter) and from trips members
+  post to see who wants to come. Editors can also **import a list**
+  (`/members/flyins/import`): the site has no AI of its own, so the page gives
+  a ready-made prompt for the editor's own AI assistant, which searches the web
+  and replies with a CSV. The reply is pasted in (or a CSV/.ics file uploaded),
+  every line is checked (real future date, within 200 miles by the site's own
+  airport table, http(s) links only, no duplicates in the list or on the
+  calendar), and only passing lines are added, as "Found online"
+  (`src/lib/flyin-import.js`). Every event has an **I'd go** list and a
+  plain-text chat; the calendar shows a badge with the message count and opens
+  the chat in place. The chapter's own fly-ins are shown alongside. Each
+  fly-out links to **aviation weather** (METARs and TAFs on aviationweather.gov
+  for KALB and the field, or the nearest reporting stations when the field
+  has none; `src/lib/aviation-weather.js`, table built by
+  `scripts/build-wx-stations.mjs`), shows the field's own AWOS/ASOS with its
+  frequency and phone number (FAA data, `scripts/build-awos.mjs`), and has **Add to calendar** (.ics) and
+  **Google Calendar**. The next fly-outs also appear in the dashboard's
+  Coming up box. Programs can post fly-ins through the **API** (an editor's
+  own AI assistant, say): see [docs/api.md](docs/api.md). The site itself does
+  not scrape web pages or social media (see RUNBOOK).
 - **Account** — profile, avatar, password reset, sign out everywhere
 
 ### Editors and admins
 
-- Event management with posters, galleries and after-the-fact recaps
+- Event management with posters, galleries and after-the-fact recaps. Times
+  are typed, not picked ("7pm", "6:30 pm", "19:00"): `public/js/time-text.mjs`
+  reads them the same way in the browser (a live "✓ 7:00 PM" or a question such
+  as "Morning or evening?") and on the server (`f.time()` in `lib/validate.js`).
+  The fly-out trip form uses the same field.
 - Contact-form inbox
 - **Membership requests** — review queue for the public `/join` form; approving
   creates the account and sends an invitation, declining can optionally notify
   the applicant
-- Member management: invitations, roles, suspension
+- Member management: invitations, roles, suspension, board seats
+- **Import members** (`/members/admin/import-members`, admins only, *one-off*) —
+  load the chapter's existing contact list from CSV or .xlsx. Every row is
+  checked and shown first (email format and typos, duplicates in the file and
+  against existing accounts, name formatting, phone, EAA number, status), and
+  only rows that pass are imported as password-less accounts, optionally with an
+  invitation each. Self-contained in `src/member-import/` so it can be removed
+  after the take-on; `src/member-import/routes.js` lists the steps.
+- **API keys** (`/members/admin/api-keys`, admins) — keys for programs that
+  post to the JSON API (today: fly-ins, [docs/api.md](docs/api.md)). Shown
+  once; only a hash is stored; revocable. The API sits before sessions and
+  CSRF and is authenticated only by the key header.
 - Activity log and the outbound mail queue
 
 ---
@@ -141,6 +185,17 @@ Because the request form is public, it is built not to leak:
 
 ---
 
+## Test mode (development only)
+
+`TEST_MODE=1` (or simply running inside a CoderFlow task container) adds
+sample accounts for a member, an editor, an administrator and each board seat,
+lists them on `/login` with their shared password and a one-click sign-in, and
+shows a "Switch person" strip on every page. `npm run dev:test` starts it
+locally. It is **always off in production** (`NODE_ENV=production`), whatever
+the variables say, and starting with it off clears the test accounts'
+passwords. Where an office is already held, the panel offers its holder rather
+than moving anybody out of it.
+
 ## Roles
 
 | Role | Can |
@@ -151,6 +206,12 @@ Because the request form is public, it is built not to leak:
 
 The last remaining administrator cannot be demoted or suspended, so the chapter
 cannot lock itself out.
+
+Separately from role, a member can hold a **board seat**: President, Vice
+President, Secretary, Treasurer (one holder each) or **Board member** (any
+number). Every seat opens the board workspace and board-only documents and can
+add documents and send them for review. The President and Vice President
+approve; they and the Secretary publish.
 
 ---
 

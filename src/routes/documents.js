@@ -17,7 +17,7 @@ import { validate, f, ValidationError } from '../lib/validate.js';
 import { storeDocument, deleteDocumentFile, documentPath, DocumentError, ALLOWED_LABEL } from '../lib/document-files.js';
 import { audit } from '../lib/audit.js';
 import { get } from '../db/index.js';
-import { sendMail, documentSubmittedEmail, documentReviewedEmail } from '../lib/mailer.js';
+import { sendMail, documentSubmittedEmail, documentReviewedEmail, boardAlertEmail } from '../lib/mailer.js';
 
 /**
  * Chapter documents.
@@ -25,9 +25,11 @@ import { sendMail, documentSubmittedEmail, documentReviewedEmail } from '../lib/
  *   /members/documents            the archive every member can read
  *   /members/documents/board      the board's workspace (officers only)
  *
- * Officers add and submit documents; the President or Vice President approves;
- * the President, Vice President or Secretary publishes. Everyone else, administrators
- * included, sees only what has been published. (An administrator can still name
+ * Board members add and submit documents; the President or Vice President approves;
+ * the President, Vice President or Secretary publishes. Each document says who
+ * it is for: all members (publishing puts it in the archive) or the board only
+ * (publishing files it in the board library). Everyone else, administrators
+ * included, sees only what has been published for members. (An administrator can still name
  * themselves to an office, and that is recorded in the audit log.)
  */
 
@@ -79,6 +81,7 @@ const newSchema = {
   },
   note: f.optionalString({ max: 500, label: 'Note' }),
   event_id: f.int({ optional: true, min: 1, label: 'Meeting' }),
+  audience: f.enum(Object.keys(Docs.AUDIENCES), { label: 'Who it is for', fallback: 'members' }),
 };
 
 /* ------------------------------------------------------------- archive */
@@ -98,6 +101,7 @@ router.get('/', (req, res) => {
     years,
     kinds: Docs.KINDS,
     canReadBoard: canReadBoard(req.user),
+    boardLibrary: canReadBoard(req.user) ? Docs.listBoardLibrary() : [],
   });
 });
 
@@ -113,6 +117,7 @@ router.get('/board', requireBoardReader, (req, res) => {
     minutesLabels: Minutes.STATE_LABELS,
     noticeLabels: Notices.STATUS_LABELS,
     kinds: Docs.KINDS,
+    audiences: Docs.AUDIENCES,
     statusLabels: Docs.STATUS_LABELS,
     isOfficer: isOfficer(req.user),
     canApprove: Users.canApprove(req.user),
@@ -127,6 +132,7 @@ function renderNew(res, { errors = {}, form = {}, status = 200 } = {}) {
     errors,
     form,
     kinds: Docs.KINDS,
+    audiences: Docs.AUDIENCES,
     meetings: Minutes.recentMeetings(),
     maxMb: Math.round(config.documents.maxBytes / 1024 / 1024),
     allowed: ALLOWED_LABEL,
@@ -136,7 +142,8 @@ function renderNew(res, { errors = {}, form = {}, status = 200 } = {}) {
 router.get('/board/new', requireOfficer, (req, res) => {
   const kind = Object.keys(Docs.KINDS).includes(req.query.kind) ? req.query.kind : 'minutes';
   const meeting = kind === 'minutes' && req.query.event ? Minutes.recentMeetings().find((m) => String(m.id) === String(req.query.event)) : null;
-  const form = { kind };
+  // Minutes and newsletters are for members; financial reports start board-only. Either can be changed.
+  const form = { kind, audience: kind === 'financial' ? 'board' : 'members' };
   if (meeting) {
     const day = toLocalDateInput(meeting.starts_at);
     Object.assign(form, { event_id: meeting.id, meeting_date: day, title: `Meeting minutes, ${meeting.title}` });
@@ -179,11 +186,12 @@ router.post(
       title: data.title,
       meetingDate: data.meeting_date ?? (meeting ? toLocalDateInput(meeting.starts_at) : null),
       eventId: meeting?.id ?? null,
+      audience: data.audience,
       note: data.note,
       file: stored,
       user: req.user,
     });
-    audit(req, 'document.created', { entity: 'document', entityId: id, detail: `${data.kind}: ${data.title} (${stored.sha256.slice(0, 12)})` });
+    audit(req, 'document.created', { entity: 'document', entityId: id, detail: `${data.kind} for ${data.audience}: ${data.title} (${stored.sha256.slice(0, 12)})` });
     return back(req, res, id, 'success', 'Saved as a draft. Send it for review when it is ready.');
   })
 );
@@ -240,6 +248,7 @@ router.get('/:id', (req, res, next) => {
     robots: 'noindex',
     doc,
     kinds: Docs.KINDS,
+    audiences: Docs.AUDIENCES,
     statusLabels: Docs.STATUS_LABELS,
     memberView: false,
     published,
@@ -256,6 +265,8 @@ router.get('/:id', (req, res, next) => {
       // Not offered when the approved version is the one already published.
       publish: canPublish(req.user) && doc.status === 'approved' && doc.published_version_id !== versions[0].id,
       unpublish: canPublish(req.user) && Boolean(doc.published_version_id),
+      // Taking something away from members is like taking it down, so it needs someone who can publish.
+      audience: isOfficer(req.user) && (doc.visibility !== 'members' || canPublish(req.user)),
     },
   });
 });
@@ -354,6 +365,33 @@ async function emailReviewers(user, doc, version, replaces = null) {
   return reviewers.length;
 }
 
+/**
+ * A board-only document has been published: everyone on the board is told,
+ * with a link (never the file). Whoever published it already knows.
+ */
+async function emailBoardPublished(user, doc, version) {
+  const board = Users.listBoard().filter((u) => u.id !== user.id);
+  for (const u of board) {
+    await sendMail({
+      to: u.email,
+      ...boardAlertEmail({
+        name: u.first_name,
+        subject: `Board document published: ${doc.title}`,
+        eyebrow: 'Board library',
+        heading: doc.title,
+        lines: [
+          `${Users.displayName(user)} has published ${doc.title} (${Docs.KINDS[doc.kind].toLowerCase()}, version ${version.number}) to the board library.`,
+          'It is for the board only. Members cannot see it. Sign in to read it.',
+        ],
+        buttonLabel: 'Open the document',
+        link: absoluteUrl(`/members/documents/${doc.id}`),
+        office: Users.BOARD_ROLES[u.board_role],
+      }),
+    });
+  }
+  return board.length;
+}
+
 router.post('/:id/withdraw', requireOfficer, writeLimiter, (req, res) => {
   let doc;
   try {
@@ -449,6 +487,28 @@ router.post(
   })
 );
 
+/** The switch between all members and board only. */
+router.post('/:id/audience', requireOfficer, writeLimiter, (req, res, next) => {
+  const doc = Docs.getDocument(req.params.id);
+  if (!doc) return next();
+  if (doc.visibility === 'members' && !canPublish(req.user)) {
+    return deny(next, 'Members can read this document now. Only the President, Vice President or Secretary can take it away from them.');
+  }
+  let result;
+  try {
+    result = Docs.setAudience(doc.id, String(req.body.audience ?? ''), req.user);
+  } catch (err) {
+    if (err instanceof Docs.DocumentStateError) return back(req, res, doc.id, 'error', err.message);
+    throw err;
+  }
+  if (!result.changed) return back(req, res, doc.id, 'success', 'No change.');
+  audit(req, 'document.audience', { entity: 'document', entityId: doc.id, detail: result.doc.audience });
+  const message = result.doc.audience === 'board'
+    ? `Now board only.${result.wasVisibleToMembers ? ' Members can no longer read it.' : ' Members will never see it.'}`
+    : `Now for all members.${result.doc.status === 'approved' ? ' Publish it when members should be able to read it.' : ' Members see it once it is approved and published.'}`;
+  return back(req, res, doc.id, 'success', message);
+});
+
 router.post('/:id/publish', writeLimiter, asyncRoute(async (req, res, next) => {
   if (!canPublish(req.user)) return deny(next, 'Only the President, Vice President or Secretary can publish a document.');
   try {
@@ -456,6 +516,15 @@ router.post('/:id/publish', writeLimiter, asyncRoute(async (req, res, next) => {
     const version = Docs.publish(req.params.id, req.user);
     audit(req, 'document.published', { entity: 'document', entityId: version.document_id, detail: `v${version.number} (${version.sha256.slice(0, 12)})` });
     let note = '';
+    if (doc?.audience === 'board') {
+      const count = await emailBoardPublished(req.user, doc, version);
+      if (count) {
+        Docs.logDocumentEvent(doc.id, { version: version.number, action: 'board_emailed', user: req.user, detail: `A link was emailed to ${count} board member${count === 1 ? '' : 's'}.` });
+        audit(req, 'document.board_emailed', { entity: 'document', entityId: doc.id, detail: `${count} board members` });
+      }
+      return back(req, res, version.document_id, 'success',
+        `Published to the board library. Only the board can read it.${count ? ` A link was emailed to ${count} board member${count === 1 ? '' : 's'}.` : ''}`);
+    }
     // Minutes only: tell members, with a link and never the file. The box is ticked for a first publication.
     if (doc?.kind === 'minutes' && req.body.notify === '1') {
       const count = await Minutes.emailPublished(doc);
@@ -476,7 +545,7 @@ router.post('/:id/unpublish', writeLimiter, (req, res, next) => {
   if (!doc) return next();
   Docs.unpublish(doc.id, req.user);
   audit(req, 'document.unpublished', { entity: 'document', entityId: doc.id });
-  return back(req, res, doc.id, 'success', 'Taken down. Members can no longer see it.');
+  return back(req, res, doc.id, 'success', doc.audience === 'board' ? 'Taken out of the board library.' : 'Taken down. Members can no longer see it.');
 });
 
 export default router;

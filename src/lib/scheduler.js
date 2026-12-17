@@ -9,6 +9,7 @@ import { unsubscribeUrl, unsubscribeHeaders } from './unsubscribe.js';
 import { mapUrl } from '../views/filters.js';
 import { runNotices } from './notices.js';
 import { runMinutes } from './minutes.js';
+import { runFlyinFeeds } from './flyin-feeds.js';
 
 /**
  * Automatic email.
@@ -178,6 +179,11 @@ export async function tick({ now = new Date() } = {}) {
   }
   done.notices = await runNotices({ now });
   done.minutes = await runMinutes({ now });
+  // Weekly: other people's fly-ins from the listed calendar feeds. Never holds up the mail above.
+  done.flyins = await runFlyinFeeds({ now }).catch((err) => {
+    console.error('[flyins] feed run failed:', err.message);
+    return null;
+  });
   return done;
 }
 

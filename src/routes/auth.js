@@ -10,6 +10,7 @@ import { redirectIfAuthed, requireAuth } from '../middleware/auth.js';
 import { asyncRoute } from '../middleware/errors.js';
 import { sendMail, passwordResetEmail } from '../lib/mailer.js';
 import { audit } from '../lib/audit.js';
+import * as TestMode from '../lib/test-mode.js';
 
 const router = express.Router();
 
@@ -29,6 +30,38 @@ router.get('/login', redirectIfAuthed, (req, res) => {
     form: {},
     error: null,
     robots: 'noindex',
+    ...testModeLocals(),
+  });
+});
+
+/* -------------------------------------------------------------- test mode */
+
+function testModeLocals() {
+  if (!config.testMode) return {};
+  return { sampleLogins: TestMode.sampleLogins(), testPassword: TestMode.TEST_PASSWORD };
+}
+
+/** The same list, reachable while signed in, to switch person. */
+router.get('/test-mode', (req, res, next) => {
+  if (!config.testMode) return next();
+  res.render('pages/test-mode.njk', { title: 'Test mode: sign in as', robots: 'noindex', ...testModeLocals() });
+});
+
+/**
+ * One-click sign-in as one of the sample people on the login page. Exists only
+ * in test mode (never in production; see config.js), and only for the people
+ * that page lists.
+ */
+router.post('/test-mode/sign-in', (req, res, next) => {
+  if (!config.testMode) return next();
+  const user = TestMode.userForKey(String(req.body.key ?? ''));
+  if (!user || user.status !== 'active') return next();
+  return req.session.regenerate((err) => {
+    if (err) return next(err);
+    req.session.userId = user.id;
+    rotateCsrf(req);
+    audit(req, 'auth.login.test_mode', { userId: user.id, detail: req.body.key });
+    req.session.save(() => res.redirect('/members'));
   });
 });
 
@@ -47,6 +80,7 @@ router.post(
         form: { email },
         error: GENERIC_LOGIN_ERROR,
         robots: 'noindex',
+        ...testModeLocals(),
       });
     };
 

@@ -1,0 +1,116 @@
+{% extends "layouts/base.njk" %}
+
+{% macro who(c) %}{{ c.display_name or ((c.first_name or 'A former member') ~ (' ' ~ c.last_name if c.last_name else '')) }}{% endmacro %}
+
+{% block content %}
+<section class="band">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <span class="eyebrow">Members Corner</span>
+        <h1>Fly-outs</h1>
+        <p>Fly-ins and trips worth the fuel. Some are found online, in other airports' and chapters'
+           calendars (within {{ radius }} miles of 4B0), some are posted by members looking for company. Say you'd go, and talk it over
+           in the chat behind each one.</p>
+      </div>
+      <div class="row-actions" style="max-width:none">
+        <a class="btn btn-primary" href="{{ '/members/flyins/new' | url }}">Post a trip</a>
+        {% if canEditFeeds %}<a class="btn btn-outline" href="{{ '/members/flyins/import' | url }}">Import a list</a>
+        <a class="btn btn-outline" href="{{ '/members/flyins/feeds' | url }}">Feeds</a>{% endif %}
+      </div>
+    </div>
+
+    <nav class="pill-row flyin-filter" aria-label="Show">
+      <a class="pill {{ 'pill-blue' if not show else 'pill-grey' }}" href="{{ '/members/flyins' | url }}" {% if not show %}aria-current="page"{% endif %}>Everything</a>
+      <a class="pill {{ 'pill-blue' if show == 'member' else 'pill-grey' }}" href="{{ '/members/flyins?show=member' | url }}" {% if show == 'member' %}aria-current="page"{% endif %}>Member trips</a>
+      <a class="pill {{ 'pill-blue' if show == 'feed' else 'pill-grey' }}" href="{{ '/members/flyins?show=feed' | url }}" {% if show == 'feed' %}aria-current="page"{% endif %}>Found online</a>
+    </nav>
+
+    {% for group in events | bymonth('starts_at') %}
+      <h2 style="margin-top:2rem">{{ group.label }}</h2>
+      <div class="flyin-list">
+        {% for e in group.events %}
+          <article class="card flyin-card" id="flyin-{{ e.id if e.type != 'chapter' else ('c' ~ e.id) }}">
+            <div class="card-body">
+              <div class="flyin-row">
+                <div class="flyin-date" aria-hidden="true">
+                  <span class="flyin-month">{{ e.starts_at | month }}</span>
+                  <span class="flyin-day">{{ e.starts_at | day }}</span>
+                </div>
+                <div class="flyin-main">
+                  <h3 style="margin:0">
+                    {% if e.type == 'chapter' %}
+                      <a href="{{ ('/events/' ~ e.slug) | url }}">{{ e.title }}</a>
+                    {% else %}
+                      <a href="{{ ('/members/flyins/' ~ e.id) | url }}">{{ e.title }}</a>
+                    {% endif %}
+                  </h3>
+                  <p class="small muted" style="margin:.2rem 0 0">
+                    {{ e.starts_at | dayline }}{% if not e.all_day %}, {{ e.starts_at | time }}{% endif %}
+                    {% if e.airport %} · <strong>{{ e.airport }}</strong>{% endif %}
+                    {% if e.distance_mi is number and e.distance_mi > 0 %} · {{ e.distance_mi }} mi ({{ (e.distance_mi / 1.15078) | round | int }} nm) from 4B0{% endif %}
+                    {% if e.weather and e.weather.url %} · <a href="{{ e.weather.url }}" rel="noopener noreferrer" target="_blank" title="METARs and TAFs: {% for d in e.weather.destination %}{{ d.id }}{{ ', ' if not loop.last }}{% endfor %}">Weather</a>{% endif %}
+                    {% if e.type == 'chapter' %}{% if e.location_name %} · {{ e.location_name }}{% endif %}{% elif e.location %} · {{ e.location }}{% endif %}
+                  </p>
+                  <div class="pill-row" style="margin-top:.45rem">
+                    {% if e.type == 'chapter' %}
+                      <span class="pill pill-green">Chapter 1699 event</span>
+                    {% elif e.type == 'member' %}
+                      <span class="pill pill-blue">Posted by {{ e.creator_display or (e.creator_first ~ ' ' ~ e.creator_last) }}</span>
+                    {% else %}
+                      <span class="pill pill-grey">{{ ('From ' ~ e.feed_name) if e.feed_name else 'Found online' }}</span>
+                    {% endif %}
+                    {% if e.type != 'chapter' and e.interest_count %}
+                      <span class="pill pill-amber">{{ e.interest_count }} would go</span>
+                    {% endif %}
+                  </div>
+                </div>
+                {% if e.type != 'chapter' %}
+                  <form method="post" action="{{ ('/members/flyins/' ~ e.id ~ '/interest') | url }}" class="flyin-go">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                    <input type="hidden" name="from" value="list">
+                    <button type="submit" class="btn btn-sm {{ 'btn-primary' if e.interested else 'btn-outline' }}" aria-pressed="{{ 'true' if e.interested else 'false' }}">
+                      {{ "I'm in" if e.interested else "I'd go" }}
+                    </button>
+                  </form>
+                {% endif %}
+              </div>
+
+              {% if e.type != 'chapter' %}
+                <details class="flyin-chat" {% if openChat == e.id %}open{% endif %}>
+                  <summary>
+                    Chat
+                    {% if e.comment_count %}<span class="nav-badge" title="{{ e.comment_count }} message{{ 's' if e.comment_count != 1 }}">{{ e.comment_count }}</span>{% endif %}
+                  </summary>
+                  <div class="flyin-chat-body">
+                    {% if e.comment_count > e.recent.length %}
+                      <p class="tiny muted" style="margin:0 0 .4rem"><a href="{{ ('/members/flyins/' ~ e.id ~ '#chat') | url }}">See all {{ e.comment_count }} messages</a></p>
+                    {% endif %}
+                    {% for c in e.recent %}
+                      <p class="flyin-msg"><strong>{{ who(c) }}</strong> <span class="tiny muted">{{ c.created_at | relative }}</span><br>{{ c.body }}</p>
+                    {% else %}
+                      <p class="small muted" style="margin:0 0 .5rem">No messages yet. Ask who's flying, where to meet, or who has a spare seat.</p>
+                    {% endfor %}
+                    <form method="post" action="{{ ('/members/flyins/' ~ e.id ~ '/comments') | url }}" class="flyin-chat-form">
+                      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                      <input type="hidden" name="from" value="list">
+                      <label class="sr-only" for="msg-{{ e.id }}">Message about {{ e.title }}</label>
+                      <input type="text" id="msg-{{ e.id }}" name="body" maxlength="1000" required placeholder="Write a message…" autocomplete="off">
+                      <button type="submit" class="btn btn-outline btn-sm">Send</button>
+                    </form>
+                  </div>
+                </details>
+              {% endif %}
+            </div>
+          </article>
+        {% endfor %}
+      </div>
+    {% else %}
+      <div class="empty" style="margin-top:2rem">
+        <h3>Nothing on the calendar yet</h3>
+        <p>Post a trip you are planning, and see who wants to come.{% if canEditFeeds %} Or add a calendar feed so fly-ins are found each week.{% endif %}</p>
+      </div>
+    {% endfor %}
+  </div>
+</section>
+{% endblock %}

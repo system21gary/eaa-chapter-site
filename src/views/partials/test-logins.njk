@@ -1,0 +1,36 @@
+{# Test mode only (TEST_MODE=1, never in production). Lists the sample people with a one-click sign-in. #}
+{% if sampleLogins %}
+<div class="card test-logins" style="margin-top:1.5rem">
+  <div class="card-body">
+    <h3><span class="pill pill-amber">Test mode</span> Sign in as…</h3>
+    <p class="small muted">
+      Sample people for trying the site. Test accounts share the password
+      <code>{{ testPassword }}</code>. Where an office is already held, its holder is offered instead.
+      This panel only exists in a development container with <code>TEST_MODE=1</code>; it is always off in production.
+    </p>
+    <div class="table-wrap">
+      <table class="data">
+        <thead><tr><th>Who</th><th>Sign in with</th><th></th></tr></thead>
+        <tbody>
+          {% for s in sampleLogins %}
+            <tr>
+              <td><strong>{{ s.label }}</strong><br><span class="tiny muted">{{ s.what }}</span></td>
+              <td class="small">
+                {{ displayName(s.user) }}<br>
+                <code>{{ s.user.email }}</code>{% if s.isTest %}<br><code>{{ testPassword }}</code>{% else %}<br><span class="tiny muted">holds the office; one-click only</span>{% endif %}
+              </td>
+              <td>
+                <form method="post" action="{{ '/test-mode/sign-in' | url }}" style="margin:0">
+                  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                  <input type="hidden" name="key" value="{{ s.key }}">
+                  <button type="submit" class="btn btn-outline btn-sm">Sign in as {{ s.label | lower }}</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+</div>
+{% endif %}

@@ -1,0 +1,65 @@
+{% extends "layouts/base.njk" %}
+
+{% macro err(errors, name) %}
+  {% if errors[name] %}<span class="err">{{ errors[name] }}</span>{% endif %}
+{% endmacro %}
+
+{% block content %}
+<section class="band">
+  <div class="wrap-narrow">
+    <p class="crumbs"><a href="{{ '/members/flyins' | url }}">Fly-outs</a> <span aria-hidden="true">›</span> {{ 'Edit' if event else 'Post a trip' }}</p>
+    <h1>{{ title }}</h1>
+    {% if not event %}<p>Planning to fly somewhere? Put it on the calendar and see who wants to come. You are listed as going, and there is a chat for working out the details.</p>{% endif %}
+
+    <form method="post" action="{{ (('/members/flyins/' ~ event.id ~ '/edit') if event else '/members/flyins') | url }}" class="form-card" style="margin-top:1.5rem">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+      <fieldset>
+        <legend>The trip</legend>
+        <div class="field">
+          <label for="title">What and where</label>
+          <input type="text" id="title" name="title" required maxlength="160" value="{{ form.title or '' }}" placeholder="Breakfast run to Sky Acres" aria-invalid="{{ 'true' if errors.title }}">
+          {{ err(errors, 'title') }}
+        </div>
+        <div class="when-row">
+          <div class="field">
+            <label for="date">Date</label>
+            <input type="date" id="date" name="date" required value="{{ form.date or '' }}" aria-invalid="{{ 'true' if errors.date }}">
+            {{ err(errors, 'date') }}
+          </div>
+          <div class="field field-time">
+            <label for="time">Departure <span class="muted">(optional)</span></label>
+            <input type="text" id="time" name="time" data-time-field autocomplete="off" spellcheck="false" maxlength="20" placeholder="e.g. 8:30 am" value="{{ form.time or '' }}" aria-invalid="{{ 'true' if errors.time }}">
+            {{ err(errors, 'time') }}
+          </div>
+        </div>
+        <p class="small muted" style="margin:-.2rem 0 1rem">Eastern time, typed as you would say it: 8:30 am, 2pm or 14:00. Leave the time blank for a whole-day plan.</p>
+        <div class="field">
+          <label for="airport">Destination airport <span class="muted">(identifier, optional)</span></label>
+          <input type="text" id="airport" name="airport" maxlength="4" value="{{ form.airport or '' }}" placeholder="44N" style="max-width:8rem; text-transform:uppercase" aria-invalid="{{ 'true' if errors.airport }}">
+          {{ err(errors, 'airport') }}
+        </div>
+        <div class="field">
+          <label for="location">Meeting point or notes on where <span class="muted">(optional)</span></label>
+          <input type="text" id="location" name="location" maxlength="200" value="{{ form.location or '' }}" placeholder="Departing 4B0, meet at the club hangar">
+          {{ err(errors, 'location') }}
+        </div>
+        <div class="field">
+          <label for="url">Link <span class="muted">(optional)</span></label>
+          <input type="url" id="url" name="url" maxlength="500" value="{{ form.url or '' }}" placeholder="https://">
+          {{ err(errors, 'url') }}
+        </div>
+        <div class="field">
+          <label for="details">Details <span class="muted">(optional)</span></label>
+          <textarea id="details" name="details" rows="4" maxlength="2000">{{ form.details or '' }}</textarea>
+          {{ err(errors, 'details') }}
+          <span class="hint">Seats available, weather call, fuel stop. Plain text.</span>
+        </div>
+      </fieldset>
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary">{{ 'Save' if event else 'Post it' }}</button>
+        <a class="btn btn-outline" href="{{ (('/members/flyins/' ~ event.id) if event else '/members/flyins') | url }}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</section>
+{% endblock %}

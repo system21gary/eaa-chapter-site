@@ -724,30 +724,104 @@
   }
 
   /* ------------------------------------------ filter a list as you type */
-  // Used by the member directory. Matches every word typed, in any order, against each item's data-filter-text.
+  // Used by the member directory and Admin → People. Matches every word typed,
+  // in any order, against each item's data-filter-text. Optional dropdowns in
+  // the box (<select data-filter-select="role">) narrow it further: an item
+  // matches when its data-filter-role attribute (space-separated tokens)
+  // contains the chosen value; the empty option means "any".
   var filterBox = document.querySelector('[data-filter]');
   var filterList = document.querySelector('[data-filter-list]');
   if (filterBox && filterList) {
     var filterInput = filterBox.querySelector('[data-filter-input]');
     var filterCount = filterBox.querySelector('[data-filter-count]');
     var filterEmpty = document.querySelector('[data-filter-empty]');
+    var filterClear = filterBox.querySelector('[data-filter-clear]');
+    var filterSelects = Array.prototype.slice.call(filterBox.querySelectorAll('select[data-filter-select]'));
     var filterItems = Array.prototype.slice.call(filterList.querySelectorAll('[data-filter-item]'));
     var applyFilter = function () {
       var words = filterInput.value.toLowerCase().split(/\s+/).filter(Boolean);
+      var picks = filterSelects
+        .filter(function (sel) { return sel.value; })
+        .map(function (sel) { return { key: 'data-filter-' + sel.getAttribute('data-filter-select'), value: sel.value }; });
       var shown = 0;
       filterItems.forEach(function (item) {
         var text = item.getAttribute('data-filter-text') || '';
-        var match = words.every(function (w) { return text.indexOf(w) !== -1; });
+        var match = words.every(function (w) { return text.indexOf(w) !== -1; }) &&
+          picks.every(function (p) { return (' ' + (item.getAttribute(p.key) || '') + ' ').indexOf(' ' + p.value + ' ') !== -1; });
         item.hidden = !match;
         if (match) shown += 1;
       });
-      filterCount.textContent = words.length ? shown + ' of ' + filterItems.length : '';
+      var active = words.length > 0 || picks.length > 0;
+      filterCount.textContent = active ? shown + ' of ' + filterItems.length : '';
+      if (filterClear) filterClear.hidden = !active;
       if (filterEmpty) filterEmpty.hidden = shown !== 0;
     };
+    // data-filter-remember: keep the search for this tab, so a page reload (a
+    // role change, a suspension) does not lose it. Escape clears the text.
+    var rememberKey = filterBox.hasAttribute('data-filter-remember') ? 'eaa1699.filter.' + location.pathname : null;
+    var remember = function () {
+      if (!rememberKey) return;
+      var state = { q: filterInput.value };
+      filterSelects.forEach(function (sel) { state[sel.getAttribute('data-filter-select')] = sel.value; });
+      var any = Object.keys(state).some(function (k) { return state[k]; });
+      try {
+        if (any) sessionStorage.setItem(rememberKey, JSON.stringify(state));
+        else sessionStorage.removeItem(rememberKey);
+      } catch (e) { /* storage blocked: the filter still works, it is just not kept */ }
+    };
+    if (rememberKey) {
+      try {
+        var saved = JSON.parse(sessionStorage.getItem(rememberKey) || 'null');
+        if (saved && typeof saved === 'object') {
+          if (!filterInput.value && typeof saved.q === 'string') filterInput.value = saved.q;
+          filterSelects.forEach(function (sel) {
+            var v = saved[sel.getAttribute('data-filter-select')];
+            // Only a value the dropdown still offers.
+            if (typeof v === 'string' && Array.prototype.some.call(sel.options, function (o) { return o.value === v; })) sel.value = v;
+          });
+        }
+      } catch (e) { /* unreadable or blocked: start empty */ }
+    }
+    var refilter = function () { applyFilter(); remember(); };
     filterBox.hidden = false;
-    filterInput.addEventListener('input', applyFilter);
+    filterInput.addEventListener('input', refilter);
+    filterSelects.forEach(function (sel) { sel.addEventListener('change', refilter); });
+    filterInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && filterInput.value) {
+        e.preventDefault();
+        filterInput.value = '';
+        refilter();
+      }
+    });
+    if (filterClear) {
+      filterClear.addEventListener('click', function () {
+        filterInput.value = '';
+        filterSelects.forEach(function (sel) { sel.value = ''; });
+        refilter();
+        filterInput.focus();
+      });
+    }
     applyFilter();
   }
+
+  /* --------------------------------------------------- copy to clipboard
+     <button data-copy="#id" hidden> copies that field's text. Hidden until this
+     runs, so it never shows where it cannot work. */
+  document.querySelectorAll('button[data-copy]').forEach(function (btn) {
+    var source = document.querySelector(btn.getAttribute('data-copy'));
+    if (!source || !navigator.clipboard) return;
+    var status = btn.parentElement && btn.parentElement.querySelector('[data-copy-status]');
+    btn.hidden = false;
+    btn.addEventListener('click', function () {
+      navigator.clipboard.writeText(source.value || source.textContent || '').then(function () {
+        if (status) status.textContent = 'Copied. Paste it into your assistant.';
+      }, function () {
+        source.focus();
+        if (source.select) source.select();
+        if (status) status.textContent = 'Could not copy: it is selected, press Ctrl+C.';
+      });
+    });
+  });
 
   /* ------------------------------------------- confirm destructive actions */
   document.querySelectorAll('form[data-confirm]').forEach(function (form) {

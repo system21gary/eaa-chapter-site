@@ -1,0 +1,10 @@
+{% extends "layouts/base.njk" %}
+{% block content %}
+<section class="band">
+  <div class="wrap">
+    <h1>Test mode</h1>
+    <p class="muted">Switch to another sample person. {% if currentUser %}You are signed in as {{ displayName(currentUser) }}.{% endif %}</p>
+    {% include "partials/test-logins.njk" %}
+  </div>
+</section>
+{% endblock %}

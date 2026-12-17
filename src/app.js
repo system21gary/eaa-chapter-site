@@ -36,6 +36,9 @@ import scheduleRoutes from './routes/schedule.js';
 import noticesRoutes from './routes/notices.js';
 import { awaitingApprovalCount as noticesAwaiting } from './lib/notices.js';
 import mediaRoutes from './routes/media.js';
+import flyinsRoutes from './routes/flyins.js';
+import memberImportRoutes from './member-import/routes.js'; // member-import: one-off, remove after the take-on
+import apiRoutes, { apiErrors } from './routes/api.js';
 
 export function createApp() {
   migrate({ quiet: true });
@@ -78,6 +81,7 @@ export function createApp() {
     res.locals.site = config.site;
     res.locals.currentPath = req.path || '/';
     res.locals.isDev = config.isDev;
+    res.locals.testMode = config.testMode;
     res.locals.currentUser = null;
     res.locals.csrfToken = '';
     res.locals.pendingApplications = 0;
@@ -107,6 +111,12 @@ export function createApp() {
   /* ---------------------------------------------------------------- input */
   app.use(express.urlencoded({ extended: false, limit: bodyLimits.urlencoded }));
   app.use(express.json({ limit: bodyLimits.json }));
+
+  /* ------------------------------------------------------------------ API */
+  // Programs, not people: an API key in a header, never a cookie, so it sits
+  // before sessions, the Origin check and CSRF, and answers in JSON.
+  app.use('/api', apiRoutes);
+  app.use('/api', apiErrors);
 
   /* -------------------------------------------------------------- session */
   app.use(
@@ -185,6 +195,8 @@ export function createApp() {
   app.use('/members/documents/notices', noticesRoutes);
   app.use('/members/documents', documentsRoutes);
   app.use('/members/admin/schedule', scheduleRoutes);
+  app.use('/members/admin/import-members', memberImportRoutes); // member-import: one-off, remove after the take-on
+  app.use('/members/flyins', flyinsRoutes);
   app.use('/members/admin', adminRoutes);
 
   app.use(notFound);

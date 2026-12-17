@@ -399,6 +399,7 @@ const PAGE_NAMES = {
   '/members/locker': 'Tool Locker',
   '/members/locker/requests': 'Tool requests',
   '/members/directory': 'Member directory',
+  '/members/flyins': 'Fly-outs calendar',
 };
 
 function titleLookup(kind, keys) {

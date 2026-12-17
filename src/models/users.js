@@ -242,13 +242,24 @@ export function ccRecipients(kind) {
   ).map((r) => r.email);
 }
 
-/** Offices on the chapter board, in the order they are listed. */
+/**
+ * Seats on the chapter board, in the order they are listed. The four named
+ * offices have one holder each; any number of people can be a Board member.
+ * Every seat counts as the board (isBoard): the board workspace, board-only
+ * documents, adding and sending documents for review. Approving and publishing
+ * stay with the offices named below.
+ */
 export const BOARD_ROLES = {
   president: 'President',
   vice_president: 'Vice President',
   secretary: 'Secretary',
   treasurer: 'Treasurer',
+  board_member: 'Board member',
 };
+
+/** Seats that can be held by more than one person at a time. */
+const SHARED_SEATS = ['board_member'];
+export const isSharedSeat = (office) => SHARED_SEATS.includes(office);
 
 /** Offices whose holders can approve documents and notices. */
 const APPROVER_ROLES = ['president', 'vice_president'];
@@ -264,15 +275,16 @@ const NOTICE_APPROVER_ROLES = [...APPROVER_ROLES, 'secretary'];
 export const canApproveNotice = (user) => NOTICE_APPROVER_ROLES.includes(user?.board_role);
 
 /**
- * Puts somebody in an office, or (with null) takes them out of one. An office
- * has a single holder, so naming a new one releases the previous holder in the
- * same transaction. Returns the person who was released, if any.
+ * Puts somebody in an office, or (with null) takes them out of one. A named
+ * office has a single holder, so naming a new one releases the previous holder
+ * in the same transaction (a Board member seat is shared and releases nobody).
+ * Returns the person who was released, if any.
  */
 export function setBoardRole(userId, office) {
   if (office !== null && !BOARD_ROLES[office]) throw new Error(`Unknown office: ${office}`);
   return transaction(() => {
     let released = null;
-    if (office) {
+    if (office && !isSharedSeat(office)) {
       released = get('SELECT id FROM users WHERE board_role = ? AND id != ?', [office, userId]);
       if (released) {
         run('UPDATE users SET board_role = NULL, updated_at = ? WHERE id = ?', [nowIso(), released.id]);
@@ -283,10 +295,11 @@ export function setBoardRole(userId, office) {
   });
 }
 
-/** Active officers, in office order. */
+/** Active board, in office order (Board members last, by surname). */
 export function listBoard() {
   return all(
-    `SELECT ${PUBLIC_COLUMNS} FROM users WHERE board_role IS NOT NULL AND status = 'active'`
+    `SELECT ${PUBLIC_COLUMNS} FROM users WHERE board_role IS NOT NULL AND status = 'active'
+      ORDER BY last_name COLLATE NOCASE, first_name COLLATE NOCASE`
   ).sort((a, b) => Object.keys(BOARD_ROLES).indexOf(a.board_role) - Object.keys(BOARD_ROLES).indexOf(b.board_role));
 }
 

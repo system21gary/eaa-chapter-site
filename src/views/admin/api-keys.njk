@@ -1,0 +1,139 @@
+{% extends "layouts/base.njk" %}
+
+{% macro err(errors, name) %}
+  {% if errors[name] %}<span class="err">{{ errors[name] }}</span>{% endif %}
+{% endmacro %}
+
+{% block content %}
+<section class="band">
+  <div class="wrap">
+    <span class="eyebrow">Administrators</span>
+    <h1>API keys</h1>
+    <p style="max-width:46rem">
+      A key lets a program post to the site without signing in as anyone: for example your own AI
+      assistant adding the fly-ins it finds each week. What it adds appears on the Fly-outs calendar as
+      <strong>Found online</strong>, never under a member's name. Each key can be revoked on its own.
+    </p>
+
+    {% if behindPrefix %}
+      <div class="notice" role="note" style="margin:1.5rem 0; max-width:46rem">
+        <p style="margin:0"><strong>This copy of the site is a private preview.</strong> Its address is behind the
+        preview host's own sign-in, so an outside program is turned away before it reaches the API, whatever key
+        it sends. Keys made here also work only here. Make the key for your assistant on the live site.</p>
+      </div>
+    {% endif %}
+
+    {% if newKey %}
+      <div class="notice api-key-new" role="status" style="margin:1.5rem 0; max-width:46rem">
+        <p style="margin:0 0 .6rem"><strong>Your new key for "{{ newKey.name }}".</strong> Copy it now: it is shown this once.
+          The site keeps only a fingerprint of it, so it cannot be shown again. If it is lost, revoke it and make another.</p>
+        <label for="new-key" class="sr-only">The new API key</label>
+        <input type="text" id="new-key" class="prompt-box" readonly value="{{ newKey.key }}" spellcheck="false" autocomplete="off">
+        <div class="form-actions" style="margin-top:.6rem">
+          <button type="button" class="btn btn-outline btn-sm" data-copy="#new-key" hidden>Copy the key</button>
+          <span class="small" data-copy-status aria-live="polite"></span>
+        </div>
+        <p class="small" style="margin:.6rem 0 0">Give it to the program the way it keeps secrets (a password vault or secret store), not in an email or a chat that is kept.</p>
+      </div>
+    {% endif %}
+
+    <div class="split" style="margin-top:1.5rem">
+      <div>
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Key</th><th>Used</th><th>Fly-ins</th><th></th></tr></thead>
+            <tbody>
+              {% for k in keys %}
+                <tr>
+                  <td>
+                    <strong>{{ k.name }}</strong>{% if k.revoked_at %} <span class="pill pill-grey">Revoked</span>{% endif %}<br>
+                    <span class="tiny muted"><code>{{ k.key_prefix }}…</code> · made {{ k.created_at | relative }}{% if k.creator_first %} by {{ k.creator_first }} {{ k.creator_last }}{% endif %}</span>
+                  </td>
+                  <td class="small">{% if k.last_used_at %}{{ k.last_used_at | relative }}<br><span class="tiny muted">{{ k.use_count }} request{{ '' if k.use_count == 1 else 's' }}</span>{% else %}never{% endif %}</td>
+                  <td class="small">{{ k.flyin_count }}</td>
+                  <td>
+                    {% if not k.revoked_at %}
+                      <form method="post" action="{{ ('/members/admin/api-keys/' ~ k.id ~ '/revoke') | url }}" data-confirm="Revoke {{ k.name }}? Anything using it stops working at once. The fly-ins it added stay.">
+                        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                        <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
+                      </form>
+                    {% endif %}
+                  </td>
+                </tr>
+              {% else %}
+                <tr><td colspan="4" class="muted">No keys yet.</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <aside class="sidebar">
+        <form method="post" action="{{ '/members/admin/api-keys' | url }}" class="form-card">
+          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+          <fieldset>
+            <legend>Make a key</legend>
+            <div class="field">
+              <label for="name">Who or what is it for?</label>
+              <input type="text" id="name" name="name" required maxlength="60" value="{{ form.name or '' }}" placeholder="Gary's assistant (fly-in search)" aria-invalid="{{ 'true' if errors.name }}">
+              {{ err(errors, 'name') }}
+              <span class="hint">Shown to editors on what it adds, and in the log.</span>
+            </div>
+          </fieldset>
+          <button type="submit" class="btn btn-primary btn-block">Make the key</button>
+        </form>
+      </aside>
+    </div>
+
+    <section class="prose api-docs" style="margin-top:3rem; max-width:52rem">
+      <h2>Fly-ins API</h2>
+      <p>For whoever sets up the program. Every request sends the key in a header:
+        <code>Authorization: Bearer &lt;key&gt;</code> (or <code>X-API-Key: &lt;key&gt;</code>). Answers are JSON.
+        Up to 60 requests a minute.</p>
+
+      <h3>Check what is already listed</h3>
+      <p><code>GET {{ apiBase }}/fly-ins?from=YYYY-MM-DD&amp;to=YYYY-MM-DD</code> (both optional: today to a year ahead).
+        Returns <code>{ "count", "events": [ { "id", "title", "date", "time", "end_date", "airport", "location",
+        "distance_mi", "link", "details", "source", "added_by_this_key", "hidden", "page_url" } ] }</code>.
+        It lists everything on the Fly-outs calendar, including hidden events and members' own trips, so a
+        program can skip what is there. <code>GET {{ apiBase }}/fly-ins/&lt;id&gt;</code> returns one.</p>
+
+      <h3>Add a fly-in</h3>
+      <p><code>POST {{ apiBase }}/fly-ins</code> with <code>Content-Type: application/json</code>, one event per request:</p>
+      <pre><code>{
+  "title": "Pancake breakfast fly-in",        (required)
+  "date": "2027-06-12",                       (required, YYYY-MM-DD)
+  "time": "8:00 am",                          (start time, Eastern; or "08:00")
+  "end_date": "2027-06-13",                   (only if it runs over several days)
+  "airport": "KSCH",                          (FAA or ICAO identifier)
+  "airport_name": "Schenectady County Airport",
+  "town": "Schenectady",
+  "state": "NY",
+  "event_type": "Pancake breakfast",
+  "link": "https://…",                        (required: where it was found)
+  "details": "One or two sentences."
+}</code></pre>
+      <p>The site works out the distance from 4B0 itself (a <code>distance</code> field is ignored) and checks
+        everything as it does for an imported list. The answer says what happened:</p>
+      <ul>
+        <li><strong>201</strong> <code>{"status":"added","id",...}</code>: on the calendar. <code>page_url</code> links to it.</li>
+        <li><strong>200</strong> <code>{"status":"duplicate","id"}</code>: already listed (same day and airport, or same title). Nothing added.</li>
+        <li><strong>202</strong> <code>{"status":"held","id","message"}</code>: the site could not tell where it is, so it is
+          hidden until an editor checks it on the Fly-outs feeds page.</li>
+        <li><strong>422</strong> <code>{"status":"invalid"|"rejected","error"}</code>: a field is missing or wrong, it has already
+          happened, or it is over {{ radius }} miles from 4B0. The error says which.</li>
+        <li><strong>401</strong> no key or a revoked one · <strong>400</strong> not valid JSON · <strong>429</strong> too many requests.</li>
+      </ul>
+
+      <h3>Take one back</h3>
+      <p><code>DELETE {{ apiBase }}/fly-ins/&lt;id&gt;</code> removes a fly-in this key added (204). Others are refused (403).</p>
+
+      <h3>Example</h3>
+      <pre><code>curl -X POST {{ apiBase }}/fly-ins \
+  -H "Authorization: Bearer $EAA1699_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"title":"Pancake breakfast fly-in","date":"2027-06-12","time":"8:00 am","airport":"KSCH","link":"https://example.org/fly-in"}'</code></pre>
+    </section>
+  </div>
+</section>
+{% endblock %}

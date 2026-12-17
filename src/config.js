@@ -138,10 +138,31 @@ function mailConfig() {
   };
 }
 
+/**
+ * Test mode: sample sign-ins (member, editor, admin, each board seat) listed on
+ * the login page with one-click buttons. On by itself in a CoderFlow task
+ * container (CODER_TASK_ID is set there), or with TEST_MODE=1 anywhere else;
+ * TEST_MODE=0 turns it off. Forced off in production whatever the variables
+ * say (the Docker image sets NODE_ENV=production), so a stray setting can
+ * never put a known password on the live site.
+ */
+const inCoderFlow = Boolean(process.env.CODER_TASK_ID);
+const testModeRequested = bool('TEST_MODE', inCoderFlow);
+if (testModeRequested && isProd) {
+  console.error('[config] TEST_MODE is set but NODE_ENV=production: test mode stays OFF. Remove TEST_MODE from this environment.');
+}
+
 export const config = {
   env,
   isProd,
   isDev: !isProd,
+  testMode: testModeRequested && !isProd,
+
+  // Fly-outs calendar: events found in feeds further than this from 4B0
+  // (statute miles, straight line) are left out. Member-posted trips are not limited.
+  flyins: {
+    radiusMiles: int('FLYIN_RADIUS_MILES', 200),
+  },
   port: int('PORT', 3000),
   host: process.env.HOST || '0.0.0.0',
 

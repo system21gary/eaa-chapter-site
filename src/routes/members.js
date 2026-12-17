@@ -18,6 +18,7 @@ import { processImage, deleteImage } from '../lib/images.js';
 import { listUserSessions } from '../lib/session-store.js';
 import { audit } from '../lib/audit.js';
 import { todosFor, hasDuties } from '../lib/todos.js';
+import * as Flyins from '../models/flyins.js';
 
 const router = express.Router();
 
@@ -33,6 +34,16 @@ router.use(suggestLocals({ homeBaseOptions: ['users', 'home_base'] }));
 
 /* -------------------------------------------------------------- dashboard */
 
+/**
+ * "Coming up": the next chapter events and the next fly-outs (Fly-outs
+ * calendar), in date order. Up to three of each, so neither crowds out the other.
+ */
+function comingUp(user) {
+  const chapter = Events.upcomingEvents({ limit: 3 }).map((e) => ({ ...e, type: 'chapter' }));
+  const flyouts = Flyins.upcoming({ viewerId: user.id }).slice(0, 3).map((e) => ({ ...e, type: 'flyout' }));
+  return [...chapter, ...flyouts].sort((a, b) => String(a.starts_at).localeCompare(String(b.starts_at)));
+}
+
 router.get('/', (req, res) => {
   res.render('members/dashboard.njk', {
     title: 'Members Corner',
@@ -42,7 +53,7 @@ router.get('/', (req, res) => {
     todos: todosFor(req.user),
     showTodos: hasDuties(req.user),
     myRequests: Tools.requestsByRequester(req.user.id).slice(0, 5),
-    upcoming: Events.upcomingEvents({ limit: 3 }),
+    upcoming: comingUp(req.user),
     stats: Tools.lockerStats(),
     greeting: greetingFor(),
   });

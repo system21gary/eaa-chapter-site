@@ -1,0 +1,178 @@
+{% extends "layouts/base.njk" %}
+{# ONE-OFF: initial member list take-on. Remove with src/member-import/ (see routes.js there). #}
+
+{% block content %}
+<section class="band">
+  <div class="wrap">
+    <p class="crumbs"><a href="{{ '/members/admin/members' | url }}">People</a> <span aria-hidden="true">›</span> Import members</p>
+    <span class="eyebrow">Administrators · one-off</span>
+    <h1>Import the member list</h1>
+    <p style="max-width:46rem">
+      For loading the chapter's existing contact list in one go. Every row is checked and shown
+      to you first; <strong>only rows that pass are imported</strong>, and nothing is written until
+      you press Import. Each imported member gets an account with no password, exactly like an
+      invitation, so they choose their own.
+    </p>
+
+    {% if result %}
+      <div class="notice" style="margin:1.5rem 0">
+        <strong>Imported {{ result.created.length }} member{{ 's' if result.created.length != 1 }}</strong> from {{ result.fileName }}.
+        {% if result.invited %}{{ result.invited }} invitation{{ 's' if result.invited != 1 }} queued to send.{% else %}No invitations were sent; use Re-invite on the People page when you are ready.{% endif %}
+        {% if result.failed.length %}{{ result.failed.length }} row{{ 's' if result.failed.length != 1 }} did not pass and {{ 'were' if result.failed.length != 1 else 'was' }} left out.{% endif %}
+        {% if result.excluded %}{{ result.excluded }} row{{ 's' if result.excluded != 1 }} had a status you did not include.{% endif %}
+      </div>
+      {% if result.created.length %}
+        <h2>Imported</h2>
+        <div class="table-wrap" style="margin-top:.8rem">
+          <table class="data">
+            <thead><tr><th>Row</th><th>Member</th><th>Email</th></tr></thead>
+            <tbody>
+              {% for c in result.created %}
+                <tr><td class="small muted">{{ c.line }}</td><td><a href="{{ ('/members/admin/members/' ~ c.id ~ '/edit') | url }}">{{ c.name }}</a></td><td class="small">{{ c.email }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+      {% if result.failed.length or result.skipped.length %}
+        <h2 style="margin-top:2rem">Left out</h2>
+        <p class="small muted">Fix these in the spreadsheet and upload it again (rows already imported will show as having an account), or add them by hand on the People page.</p>
+        <div class="table-wrap" style="margin-top:.8rem">
+          <table class="data">
+            <thead><tr><th>Row</th><th>Name</th><th>Email</th><th>Why</th></tr></thead>
+            <tbody>
+              {% for f in result.failed %}
+                <tr><td class="small muted">{{ f.line }}</td><td>{{ f.name or '—' }}</td><td class="small">{{ f.email or '—' }}</td><td class="small">{{ f.errors | join(' ') }}</td></tr>
+              {% endfor %}
+              {% for s in result.skipped %}
+                <tr><td class="small muted">{{ s.line }}</td><td>—</td><td class="small">{{ s.email }}</td><td class="small">{{ s.reason }}</td></tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% endif %}
+    {% endif %}
+
+    {% if not pending %}
+      <form method="post" action="{{ '/members/admin/import-members/preview' | url }}" enctype="multipart/form-data" class="form-card" style="margin-top:1.5rem; max-width:40rem">
+        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+        <fieldset>
+          <legend>{{ 'Another file' if result else 'The spreadsheet' }}</legend>
+          <div class="field">
+            <label for="file">Member list</label>
+            <input type="file" id="file" name="file" required accept=".csv,.tsv,.txt,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                   data-dropzone data-max-bytes="{{ maxMb * 1048576 }}">
+            <span class="hint">
+              CSV or Excel (.xlsx), up to {{ maxMb }} MB. From Google Sheets: File › Download › Comma-separated values, or Microsoft Excel.
+              The first sheet is read. It needs columns headed <strong>First Name</strong>, <strong>Last Name</strong> and
+              <strong>E-mail</strong>; <strong>Status</strong>, <strong>Phone</strong> and <strong>EAA #</strong> are used when present.
+              <a href="{{ '/members/admin/import-members/template.csv' | url }}">Download a template</a>, or
+              <a href="{{ '/members/admin/import-members/sample.xlsx' | url }}">a made-up sample with mistakes in it</a> to try the checks.
+            </span>
+          </div>
+        </fieldset>
+        <div class="form-actions">
+          <button type="submit" class="btn btn-primary">Check the file</button>
+          <a class="btn btn-outline" href="{{ '/members/admin/members' | url }}">Cancel</a>
+        </div>
+      </form>
+
+      <div class="card" style="margin-top:1.5rem; max-width:40rem">
+        <div class="card-body small">
+          <h3>What is checked</h3>
+          <ul>
+            <li><strong>Email</strong>: present, one address per cell, a valid format, not a placeholder, and not a known typo of a big provider (gmial.com, hotmial.com…).</li>
+            <li><strong>Duplicates</strong>: an address that already has an account, or appears twice in the file, is left out. The same name with a different email is flagged for you to look at.</li>
+            <li><strong>Names</strong>: first and last both present, letters, spaces, hyphens, apostrophes and full stops only, no numbers, not two people in one cell. ALL CAPS or all lower case is tidied (DAVE → Dave).</li>
+            <li><strong>Phone and EAA number</strong>: optional. US numbers are written as (518) 555-0100; anything unrecognised is left blank rather than stopping the row.</li>
+            <li><strong>Status</strong>: you choose which statuses to import. Statuses that read as current members are ticked to start with.</li>
+          </ul>
+        </div>
+      </div>
+    {% else %}
+      <h2 style="margin-top:1.5rem">Checking {{ pending.fileName }}</h2>
+
+      {% if problem %}
+        <div class="notice" style="margin:1rem 0">{{ problem }}</div>
+      {% else %}
+        <p class="small muted">
+          Columns used:
+          {% for key, heading in pending.columns %}<strong>{{ heading }}</strong>{{ ', ' if not loop.last }}{% endfor %}.
+        </p>
+
+        {% if checked.statuses.length > 1 or (checked.statuses.length == 1 and checked.statuses[0].name) %}
+          <form method="get" action="{{ '/members/admin/import-members' | url }}" data-autosubmit class="card" style="margin:1rem 0; max-width:40rem">
+            <div class="card-body">
+              <h3>Which statuses to import</h3>
+              <input type="hidden" name="filtered" value="1">
+              {% for s in checked.statuses %}
+                <div class="check">
+                  <input type="checkbox" id="st{{ loop.index }}" name="status" value="{{ s.name }}" {{ 'checked' if s.included }}>
+                  <label for="st{{ loop.index }}">{{ s.name or '(no status)' }} <span class="muted" style="font-weight:400">· {{ s.count }} row{{ 's' if s.count != 1 }}</span></label>
+                </div>
+              {% endfor %}
+              <noscript><button type="submit" class="btn btn-outline btn-sm">Update</button></noscript>
+            </div>
+          </form>
+        {% endif %}
+
+        <div class="pill-row" style="margin:1rem 0">
+          <span class="pill pill-green">{{ summary.passing }} will be imported</span>
+          {% if summary.warned %}<span class="pill pill-amber">{{ summary.warned }} with notes</span>{% endif %}
+          {% if summary.failing %}<span class="pill pill-red">{{ summary.failing }} fail the checks</span>{% endif %}
+          {% if summary.excluded %}<span class="pill pill-grey">{{ summary.excluded }} status not included</span>{% endif %}
+        </div>
+
+        <div class="table-wrap">
+          <table class="data">
+            <thead><tr><th>Row</th><th>Result</th><th>Status</th><th>Name</th><th>Email</th><th>Phone</th><th>EAA #</th><th>Notes</th></tr></thead>
+            <tbody>
+              {% for r in checked.rows %}
+                <tr{% if r.excluded %} class="muted"{% endif %}>
+                  <td class="small muted">{{ r.line }}</td>
+                  <td>
+                    {% if r.excluded %}<span class="pill pill-grey">Not included</span>
+                    {% elif r.ok %}<span class="pill pill-{{ 'amber' if r.warnings.length else 'green' }}">Import</span>
+                    {% else %}<span class="pill pill-red">Skip</span>{% endif %}
+                  </td>
+                  <td class="small">{{ r.status or '—' }}</td>
+                  <td>{% if r.clean %}{{ r.clean.firstName }} {{ r.clean.lastName }}{% else %}{{ r.raw.first }} {{ r.raw.last }}{% endif %}</td>
+                  <td class="small">{% if r.clean %}{{ r.clean.email }}{% else %}{{ r.raw.email or '—' }}{% endif %}</td>
+                  <td class="small">{% if r.clean %}{{ r.clean.phone or '—' }}{% else %}{{ r.raw.phone or '—' }}{% endif %}</td>
+                  <td class="small">{% if r.clean %}{{ r.clean.eaaNumber or '—' }}{% else %}{{ r.raw.eaa or '—' }}{% endif %}</td>
+                  <td class="small">
+                    {% for e in r.errors %}<span style="color:var(--red)">{{ e }}</span><br>{% endfor %}
+                    {% for w in r.warnings %}<span class="muted">{{ w }}</span><br>{% endfor %}
+                  </td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+
+        <form method="post" action="{{ '/members/admin/import-members/commit' | url }}" class="form-card" style="margin-top:1.5rem; max-width:40rem"
+              data-confirm="Create {{ summary.passing }} member account{{ 's' if summary.passing != 1 }}?">
+          <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+          <input type="hidden" name="filtered" value="1">
+          {% for name in includeList %}<input type="hidden" name="status" value="{{ name }}">{% endfor %}
+          <fieldset>
+            <legend>Import</legend>
+            <div class="check">
+              <input type="checkbox" id="invite" name="invite" value="1">
+              <label for="invite">Email each new member an invitation now <span class="muted" style="font-weight:400">· a link to choose a password, valid {{ inviteTtlDays }} days. Leave this off to load the list quietly and invite people later from the People page.</span></label>
+            </div>
+          </fieldset>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-primary" {{ 'disabled' if not summary.passing }}>Import {{ summary.passing }} member{{ 's' if summary.passing != 1 }}</button>
+          </div>
+        </form>
+      {% endif %}
+
+      <form method="post" action="{{ '/members/admin/import-members/discard' | url }}" style="margin-top:1rem">
+        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+        <button type="submit" class="btn btn-outline btn-sm">Discard and upload a different file</button>
+      </form>
+    {% endif %}
+  </div>
+</section>
+{% endblock %}

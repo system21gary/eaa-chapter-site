@@ -128,11 +128,18 @@
               <ul class="plain small" style="margin-top:.8rem">
                 {% for event in upcoming %}
                   <li style="margin-bottom:.8rem">
-                    <a href="{{ '' | url }}/events/{{ event.slug }}">{{ event.title }}</a><br>
-                    <span class="muted tiny">{{ event.starts_at | shortdate }} · {{ event.starts_at | relative }}</span>
+                    {% if event.type == 'flyout' %}
+                      <a href="{{ ('/members/flyins/' ~ event.id) | url }}">{{ event.title }}</a>
+                      <span class="pill pill-blue pill-flush">Fly-out</span>{% if event.interested %} <span class="pill pill-amber pill-flush">You're in</span>{% endif %}<br>
+                      <span class="muted tiny">{{ event.starts_at | shortdate }} · {{ event.starts_at | relative }}{% if event.airport %} · {{ event.airport }}{% endif %}{% if event.distance_mi is number and event.distance_mi > 0 %} · {{ event.distance_mi }} mi{% endif %}</span>
+                    {% else %}
+                      <a href="{{ '' | url }}/events/{{ event.slug }}">{{ event.title }}</a><br>
+                      <span class="muted tiny">{{ event.starts_at | shortdate }} · {{ event.starts_at | relative }}</span>
+                    {% endif %}
                   </li>
                 {% endfor %}
               </ul>
+              <p class="tiny" style="margin:0"><a href="{{ '/members/flyins' | url }}">All fly-outs</a></p>
             </div>
           </div>
         {% endif %}

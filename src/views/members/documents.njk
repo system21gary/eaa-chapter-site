@@ -15,6 +15,30 @@
       {% endif %}
     </div>
 
+    {% if boardLibrary.length %}
+      <h2 style="margin-top:2rem">Board library <span class="pill pill-amber">Board only</span></h2>
+      <p class="small muted">Approved documents for the board. Members do not see this section.</p>
+      <div class="table-wrap" style="margin-top:.8rem">
+        <table class="data">
+          <thead><tr><th>Document</th><th>Type</th><th>Meeting</th><th></th></tr></thead>
+          <tbody>
+            {% for d in boardLibrary %}
+              <tr>
+                <td><strong><a href="{{ ('/members/documents/' ~ d.id) | url }}">{{ d.title }}</a></strong></td>
+                <td><span class="pill pill-grey">{{ kinds[d.kind] }}</span></td>
+                <td class="small muted">{% if d.meeting_date %}{{ d.meeting_date | shortdate }}{% else %}—{% endif %}</td>
+                <td>
+                  <a class="btn btn-outline btn-sm" href="{{ ('/members/documents/' ~ d.id ~ '/versions/' ~ d.number ~ '/download') | url }}">Download</a>
+                  <span class="tiny muted">{{ d.original_name }} · {{ d.size | filesize }}</span>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% if years.length %}<h2 style="margin-top:2.5rem">For all members</h2>{% endif %}
+    {% endif %}
+
     {% for group in years %}
       <h2 style="margin-top:2rem">{{ group.year }}</h2>
       <div class="table-wrap" style="margin-top:.8rem">
