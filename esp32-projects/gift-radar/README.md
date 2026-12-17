@@ -98,7 +98,7 @@ becomes the night clock, dimmed as usual.
 ### Night
 
 From 22:00 to 07:00 the whole screen becomes a big analogue clock, dimmed to
-30%, with the day, date and year. A tap brings the windows back for 5 minutes. The
+30%, with the day, date and year, and New York's time small at the bottom. A tap brings the windows back for 5 minutes. The
 hours and brightness can be changed on the settings page.
 
 ### Wi-Fi

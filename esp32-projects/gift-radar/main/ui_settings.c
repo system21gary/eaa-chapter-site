@@ -146,7 +146,7 @@ bool night_now;
 bool big_clock;                            /* the big clock by day (it covers the screen) */
 static bool covered;                       /* the clock layer shows (night, or big_clock) */
 static time_t night_shown;                 /* clock_timer_cb: the second last handled */
-static lv_obj_t *night_layer, *night_face, *night_day, *night_date, *night_year, *night_part;
+static lv_obj_t *night_layer, *night_face, *night_day, *night_date, *night_year, *night_part, *night_ny;
 static bool night_woken;                   /* tapped: the windows show for a while */
 static bool night_recheck;
 
@@ -209,6 +209,7 @@ void night_build(void)
     night_date = text_at(night_layer, 480, 180, 310, FONT_40, lv_color_white());     /* "16 December" */
     night_year = text_at(night_layer, 480, 230, 310, FONT_40, lv_color_white());     /* "2026" */
     night_part = text_at(night_layer, 480, 300, 310, FONT_40, C_SOFT);              /* "Afternoon" */
+    night_ny   = text_at(night_layer, 480, 410, 310, FONT_BIG, C_SOFT);             /* "New York 6:25 am": a footnote */
 }
 
 const char *const MONTHS[12] = { "January", "February", "March", "April", "May", "June", "July",
@@ -277,6 +278,12 @@ void clock_timer_cb(lv_timer_t *t)
         snprintf(buf, sizeof(buf), "%d", lt.tm_year + 1900);
         set_text(night_year, buf);
         set_text(night_part, part_of_day(lt.tm_hour));
+        struct tm ny;                                       /* Gary's time, small, at the bottom */
+        char tm[16];
+        new_york(now, &ny);
+        fmt_time(tm, sizeof(tm), &ny);
+        snprintf(buf, sizeof(buf), "New York %s", tm);
+        set_text(night_ny, buf);
         clock_face_tick(night_face);
     }
 }
