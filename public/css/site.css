@@ -1081,6 +1081,9 @@ hr.rule { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 .flyin-month { display: block; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
 .flyin-day { display: block; font-size: 1.35rem; font-weight: 800; }
 .flyin-main { flex: 1; min-width: 0; }
+/* Title with its pills to the right, wrapping under it only when the line is full. */
+.flyin-title-row { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .75rem; }
+.flyin-pills { gap: .35rem; }
 .flyin-go { flex: none; margin: 0; }
 .flyin-chat { margin-top: .8rem; border-top: 1px solid var(--line); padding-top: .6rem; }
 .flyin-chat summary { cursor: pointer; font-size: .88rem; font-weight: 700; color: var(--blue-600); display: inline-flex; gap: .4rem; align-items: center; }

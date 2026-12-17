@@ -38,13 +38,27 @@
                   <span class="flyin-day">{{ e.starts_at | day }}</span>
                 </div>
                 <div class="flyin-main">
-                  <h3 style="margin:0">
-                    {% if e.type == 'chapter' %}
-                      <a href="{{ ('/events/' ~ e.slug) | url }}">{{ e.title }}</a>
-                    {% else %}
-                      <a href="{{ ('/members/flyins/' ~ e.id) | url }}">{{ e.title }}</a>
-                    {% endif %}
-                  </h3>
+                  <div class="flyin-title-row">
+                    <h3 style="margin:0">
+                      {% if e.type == 'chapter' %}
+                        <a href="{{ ('/events/' ~ e.slug) | url }}">{{ e.title }}</a>
+                      {% else %}
+                        <a href="{{ ('/members/flyins/' ~ e.id) | url }}">{{ e.title }}</a>
+                      {% endif %}
+                    </h3>
+                    <div class="pill-row flyin-pills">
+                      {% if e.type == 'chapter' %}
+                        <span class="pill pill-green">Chapter 1699 event</span>
+                      {% elif e.type == 'member' %}
+                        <span class="pill pill-blue">Posted by {{ e.creator_display or (e.creator_first ~ ' ' ~ e.creator_last) }}</span>
+                      {% else %}
+                        <span class="pill pill-grey">{{ ('From ' ~ e.feed_name) if e.feed_name else 'Found online' }}</span>
+                      {% endif %}
+                      {% if e.type != 'chapter' and e.interest_count %}
+                        <span class="pill pill-amber">{{ e.interest_count }} would go</span>
+                      {% endif %}
+                    </div>
+                  </div>
                   <p class="small muted" style="margin:.2rem 0 0">
                     {{ e.starts_at | dayline }}{% if not e.all_day %}, {{ e.starts_at | time }}{% endif %}
                     {% if e.airport %} · <strong>{{ e.airport }}</strong>{% endif %}
@@ -53,18 +67,6 @@
                     {% if e.airport %} · <a href="https://www.airnav.com/airport/{{ e.airport }}" rel="noopener noreferrer" target="_blank">AirNav</a> · <a href="https://skyvector.com/airport/{{ e.airport }}" rel="noopener noreferrer" target="_blank">SkyVector</a>{% endif %}
                     {% if e.type == 'chapter' %}{% if e.location_name %} · {{ e.location_name }}{% endif %}{% elif e.location %} · {{ e.location }}{% endif %}
                   </p>
-                  <div class="pill-row" style="margin-top:.45rem">
-                    {% if e.type == 'chapter' %}
-                      <span class="pill pill-green">Chapter 1699 event</span>
-                    {% elif e.type == 'member' %}
-                      <span class="pill pill-blue">Posted by {{ e.creator_display or (e.creator_first ~ ' ' ~ e.creator_last) }}</span>
-                    {% else %}
-                      <span class="pill pill-grey">{{ ('From ' ~ e.feed_name) if e.feed_name else 'Found online' }}</span>
-                    {% endif %}
-                    {% if e.type != 'chapter' and e.interest_count %}
-                      <span class="pill pill-amber">{{ e.interest_count }} would go</span>
-                    {% endif %}
-                  </div>
                 </div>
                 {% if e.type != 'chapter' %}
                   <form method="post" action="{{ ('/members/flyins/' ~ e.id ~ '/interest') | url }}" class="flyin-go">

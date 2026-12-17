@@ -28,7 +28,8 @@ const LIST_SQL = `
 /**
  * Events that have not finished yet, soonest first. An all-day event is stored
  * at the start of its day, so it stays listed for the whole of that day; a
- * timed one with no end stays for six hours. `viewerId` adds `interested`.
+ * timed one with no end stays for 24 hours after it starts. `viewerId` adds
+ * `interested`. Nothing deletes finished events (Gary, Dec 2026: leave them).
  */
 export function upcoming({ viewerId = null, source = null, includeHidden = false, now = new Date() } = {}) {
   const where = ['COALESCE(e.ends_at, e.starts_at) >= CASE WHEN e.all_day = 1 OR e.ends_at IS NULL THEN ? ELSE ? END'];
