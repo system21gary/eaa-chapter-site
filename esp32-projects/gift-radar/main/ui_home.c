@@ -323,7 +323,7 @@ void home_timer_cb(lv_timer_t *t)
     time_t now = time(NULL);
     if (now == shown) return;
     shown = now;
-    clock_face_tick(face);
+    if (!night_now && !big_clock) clock_face_tick(face);         /* not while a big clock covers it */
     if (!clock_set()) {
         set_text(day_l, "");
         set_text(date_l, "");
