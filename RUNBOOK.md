@@ -697,7 +697,12 @@ fastest way to get going:
    its database in `./data` (git-ignored). It does not watch files, and nothing
    restarts it. After changing code, restart it with
    `node scripts/restart-preview.mjs` (reuses that process's settings without
-   printing them). Do not test against it, and never `pkill -f "node server.js"`:
+   printing them, and with fixed session and form secrets kept in
+   `data/.preview-secrets.json`, so Gary's open tabs and sign-in survive it).
+   The container's own first start has random secrets, so the first restart
+   in a task still signs him out once: forms in an open tab then fail with
+   "This form expired or came from an untrusted source"; reloading fixes it.
+   Do not test against it, and never `pkill -f "node server.js"`:
    that also kills your own shell.
 3. **Test mode is on in the preview** (the container sets `CODER_TASK_ID`), so
    `/login` lists sample sign-ins: member, editor, admin and each board seat,

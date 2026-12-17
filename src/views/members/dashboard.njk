@@ -130,7 +130,7 @@
                   <li style="margin-bottom:.8rem">
                     {% if event.type == 'flyout' %}
                       <a href="{{ ('/members/flyins/' ~ event.id) | url }}">{{ event.title }}</a>
-                      <span class="pill pill-blue pill-flush">Fly-out</span>{% if event.interested %} <span class="pill pill-amber pill-flush">You're in</span>{% endif %}<br>
+                      <span class="pill pill-blue pill-after">Fly-out</span>{% if event.interested %} <span class="pill pill-amber">You're in</span>{% endif %}<br>
                       <span class="muted tiny">{{ event.starts_at | shortdate }} · {{ event.starts_at | relative }}{% if event.airport %} · {{ event.airport }}{% endif %}{% if event.distance_mi is number and event.distance_mi > 0 %} · {{ event.distance_mi }} mi{% endif %}</span>
                     {% else %}
                       <a href="{{ '' | url }}/events/{{ event.slug }}">{{ event.title }}</a><br>

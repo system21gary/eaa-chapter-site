@@ -50,6 +50,7 @@
                     {% if e.airport %} · <strong>{{ e.airport }}</strong>{% endif %}
                     {% if e.distance_mi is number and e.distance_mi > 0 %} · {{ e.distance_mi }} mi ({{ (e.distance_mi / 1.15078) | round | int }} nm) from 4B0{% endif %}
                     {% if e.weather and e.weather.url %} · <a href="{{ e.weather.url }}" rel="noopener noreferrer" target="_blank" title="METARs and TAFs: {% for d in e.weather.destination %}{{ d.id }}{{ ', ' if not loop.last }}{% endfor %}">Weather</a>{% endif %}
+                    {% if e.airport %} · <a href="https://www.airnav.com/airport/{{ e.airport }}" rel="noopener noreferrer" target="_blank">AirNav</a> · <a href="https://skyvector.com/airport/{{ e.airport }}" rel="noopener noreferrer" target="_blank">SkyVector</a>{% endif %}
                     {% if e.type == 'chapter' %}{% if e.location_name %} · {{ e.location_name }}{% endif %}{% elif e.location %} · {{ e.location }}{% endif %}
                   </p>
                   <div class="pill-row" style="margin-top:.45rem">

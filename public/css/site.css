@@ -311,6 +311,7 @@ section.band-alt { background: rgba(255, 255, 255, .8); border-block: 1px solid 
 .pill-grey { background: #eef1f4; color: var(--ink-soft); }
 .pill-blue { background: var(--blue-100); color: var(--blue-600); }
 .pill-flush { margin-left: -.3rem; } /* hangs the pill a little, so it sits optically in line with the text above */
+.pill-after { margin-left: .5rem; } /* a pill following text on the same line, e.g. a title */
 .pill-button { border: 0; cursor: pointer; font-family: inherit; line-height: inherit; }
 .pill-row { display: flex; flex-wrap: wrap; gap: .4rem; }
 
