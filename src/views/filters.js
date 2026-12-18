@@ -57,6 +57,7 @@ export function registerFilters(env) {
   });
   env.addFilter('month', (v) => fmt(v, { month: 'short' }));
   env.addFilter('day', (v) => fmt(v, { day: 'numeric' }));
+  env.addFilter('weekday', (v) => fmt(v, { weekday: 'short' }));
   env.addFilter('year', (v) => fmt(v, { year: 'numeric' }));
   env.addFilter('isodate', (v) => (v ? new Date(v).toISOString() : ''));
   // Values for date and datetime-local inputs, in chapter time, so a form

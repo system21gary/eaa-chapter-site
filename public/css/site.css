@@ -1077,7 +1077,9 @@ hr.rule { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 .flyin-list { display: grid; gap: .9rem; margin-top: .8rem; }
 .flyin-card .card-body { padding: 1rem 1.2rem; }
 .flyin-row { display: flex; gap: 1rem; align-items: flex-start; }
-.flyin-date { flex: none; width: 3.2rem; text-align: center; border-radius: 10px; background: var(--blue-100); color: var(--navy-800); padding: .35rem 0; line-height: 1.1; }
+.flyin-date { flex: none; width: 3.4rem; text-align: center; border-radius: 10px; background: var(--blue-100); color: var(--navy-800); padding: .35rem 0 0; line-height: 1.1; overflow: hidden; }
+/* Day of the week: a solid strip across the foot of the date bubble. */
+.flyin-dow { display: block; margin-top: .3rem; padding: .2rem 0; background: var(--navy-800); color: #fff; font-size: .72rem; font-weight: 800; text-transform: uppercase; letter-spacing: .08em; }
 .flyin-month { display: block; font-size: .7rem; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
 .flyin-day { display: block; font-size: 1.35rem; font-weight: 800; }
 .flyin-main { flex: 1; min-width: 0; }
