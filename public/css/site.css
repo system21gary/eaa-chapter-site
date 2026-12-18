@@ -342,11 +342,13 @@ section.band-alt { background: rgba(255, 255, 255, .8); border-block: 1px solid 
 
 .datechip {
   display: grid; place-items: center; width: 62px; flex: none;
-  border-radius: 12px; background: var(--navy-800); color: #fff; padding: .5rem 0; line-height: 1;
+  border-radius: 12px; background: var(--navy-800); color: #fff; padding: .5rem 0 0; line-height: 1; overflow: hidden;
 }
 .datechip .m { font-size: .68rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--amber-500); }
 .datechip .d { font-size: 1.5rem; font-weight: 800; margin-top: .15rem; }
 .datechip .y { font-size: .62rem; color: #9fc1d8; margin-top: .15rem; }
+/* Day of the week: an amber strip across the foot of the chip (the fly-outs bubble has a navy one). */
+.datechip .w { justify-self: stretch; text-align: center; margin-top: .45rem; padding: .25rem 0; background: var(--amber-500); color: var(--navy-800); font-size: .68rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
 
 .event-row { display: flex; gap: 1rem; align-items: flex-start; }
 
