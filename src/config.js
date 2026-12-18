@@ -158,10 +158,12 @@ export const config = {
   isDev: !isProd,
   testMode: testModeRequested && !isProd,
 
-  // Fly-outs calendar: events found in feeds further than this from 4B0
-  // (statute miles, straight line) are left out. Member-posted trips are not limited.
+  // Fly-outs calendar: events found in feeds, imported lists and the API
+  // further than this from 4B0 (statute miles, straight line) are left out.
+  // Member-posted trips are not limited. 230 statute miles is about 200
+  // nautical miles (Gary, Dec 18 2026; was 200). Read once at start-up.
   flyins: {
-    radiusMiles: int('FLYIN_RADIUS_MILES', 200),
+    radiusMiles: int('FLYIN_RADIUS_MILES', 230),
   },
   port: int('PORT', 3000),
   host: process.env.HOST || '0.0.0.0',

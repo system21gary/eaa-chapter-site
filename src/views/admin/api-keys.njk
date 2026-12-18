@@ -89,14 +89,20 @@
       <h2>Fly-ins API</h2>
       <p>For whoever sets up the program. Every request sends the key in a header:
         <code>Authorization: Bearer &lt;key&gt;</code> (or <code>X-API-Key: &lt;key&gt;</code>). Answers are JSON.
-        Up to 60 requests a minute.</p>
+        Up to 60 requests a minute. The same, machine-readable: <code>{{ apiBase }}/openapi.json</code> (OpenAPI 3.1, no key needed).</p>
+      <p>Fly-ins more than <strong>{{ radius }} miles</strong> (straight line) from 4B0 are refused. That limit is the
+        <code>FLYIN_RADIUS_MILES</code> setting in fly.toml, read when the site starts.</p>
 
       <h3>Check what is already listed</h3>
       <p><code>GET {{ apiBase }}/fly-ins?from=YYYY-MM-DD&amp;to=YYYY-MM-DD</code> (both optional: today to a year ahead).
         Returns <code>{ "count", "events": [ { "id", "title", "date", "time", "end_date", "airport", "location",
         "distance_mi", "link", "details", "source", "added_by_this_key", "hidden", "page_url" } ] }</code>.
         It lists everything on the Fly-outs calendar, including hidden events and members' own trips, so a
-        program can skip what is there. <code>GET {{ apiBase }}/fly-ins/&lt;id&gt;</code> returns one.</p>
+        program can skip what is there. Add <code>&amp;airport=KSCH</code> to list only one airport.
+        <code>GET {{ apiBase }}/fly-ins/&lt;id&gt;</code> returns one.</p>
+      <p><code>GET {{ apiBase }}/fly-ins/check?airport=KLNS&amp;date=YYYY-MM-DD</code> (date optional) answers before posting:
+        <code>{"airport","airport_name","town","state","distance_mi","limit_mi","within_limit","duplicate":{"exists","id"}}</code>.
+        An airport the site does not know is <strong>422</strong> <code>{"status":"invalid","error":"Unknown airport"}</code>.</p>
 
       <h3>Add a fly-in</h3>
       <p><code>POST {{ apiBase }}/fly-ins</code> with <code>Content-Type: application/json</code>, one event per request:</p>
@@ -124,6 +130,15 @@
           happened, or it is over {{ radius }} miles from 4B0. The error says which.</li>
         <li><strong>401</strong> no key or a revoked one · <strong>400</strong> not valid JSON · <strong>429</strong> too many requests.</li>
       </ul>
+
+      <h3>Change one</h3>
+      <p><code>PATCH {{ apiBase }}/fly-ins/&lt;id&gt;</code> with any of the fields above changes a fly-in this key added (others: 403).
+        Fields left out stay; <code>null</code> clears one. It is checked again as a new one is, and if it is refused nothing changes:
+        <strong>200</strong> <code>{"status":"updated","event":{...}}</code>, <strong>200</strong> <code>{"status":"duplicate","id"}</code>
+        (the other event), <strong>202</strong> held (saved but cannot be placed), <strong>422</strong> invalid or rejected.
+        The place and distance are worked out again only if <code>airport</code>, <code>airport_name</code>, <code>town</code> or
+        <code>state</code> is sent, or the event is held: adding the town and state to a held event places it and shows it.
+        The location is kept as one line, so send each of <code>airport_name</code>, <code>town</code>, <code>state</code> you want kept.</p>
 
       <h3>Take one back</h3>
       <p><code>DELETE {{ apiBase }}/fly-ins/&lt;id&gt;</code> removes a fly-in this key added (204). Others are refused (403).</p>

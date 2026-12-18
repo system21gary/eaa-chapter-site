@@ -97,6 +97,15 @@ export function createListEvent(fields, user, { apiKeyId = null, held = false } 
   return Number(info.lastInsertRowid);
 }
 
+/**
+ * Holds an event as 'unplaced' (hidden for an editor to check), or releases it
+ * from that hold. Releasing leaves an event hidden by hand ('manual') alone.
+ */
+export function setUnplaced(id, held) {
+  if (held) run("UPDATE flyin_events SET hidden = 1, hide_reason = 'unplaced', updated_at = ? WHERE id = ?", [nowIso(), Number(id)]);
+  else run("UPDATE flyin_events SET hidden = 0, hide_reason = NULL, updated_at = ? WHERE id = ? AND hide_reason = 'unplaced'", [nowIso(), Number(id)]);
+}
+
 /** Every fly-out (hidden ones too) starting in a window, for the API's GET. */
 export function listForApi(from, to) {
   return all(`${LIST_SQL} WHERE e.starts_at >= ? AND e.starts_at < ? ORDER BY e.starts_at, e.id LIMIT 1000`, [from, to]);

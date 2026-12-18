@@ -23,6 +23,11 @@ primary_region = 'iad'
   # The public address, used in every link the site emails out. Change this
   # if the site moves to its own domain.
   BASE_URL = 'https://eaa-chapter-site-lfhcfw.fly.dev'
+  # Fly-outs: how far from 4B0 (statute miles, straight line) a fly-in may be
+  # for the weekly feeds, the list import and the API to take it. 230 statute
+  # miles is about 200 nautical. Read when the app starts: change it here and
+  # deploy. Members' own trips are not limited.
+  FLYIN_RADIUS_MILES = '230'
 
 # The persistent disk. Create it once with:
 #   fly volumes create eaa_data --region iad --size 1

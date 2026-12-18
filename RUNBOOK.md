@@ -901,7 +901,8 @@ reporting PROBLEM: no bucket yet); member edit and removal (committed in
 14. **Fly-outs feeds.** The calendar fills itself only from feeds an editor adds
     (Fly-outs → Feeds). It reads iCalendar (.ics / webcal) feeds, weekly, from
     the scheduler (so `SCHEDULER` must be on and not paused). Only events
-    within `FLYIN_RADIUS_MILES` (default 200, straight line from 4B0) are kept;
+    within `FLYIN_RADIUS_MILES` (default 230, set in fly.toml `[env]`; was 200 until
+    Dec 18 2026; straight line from 4B0, read at start-up) are kept;
     events are placed from an airport identifier, airport name or town using
     `src/reference/airports.json` (OurAirports, rebuilt with
     `scripts/build-airports.mjs`), and ones that cannot be placed are held

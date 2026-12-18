@@ -111,12 +111,12 @@ previews and a mobile menu.
   Vice President or Secretary.
 - **Fly-outs** (`/members/flyins`) — a calendar of fly-ins elsewhere. Events
   come from public iCalendar feeds that editors list (read once a week by the
-  scheduler, next 12 months, within 200 miles of 4B0, optional keyword filter) and from trips members
+  scheduler, next 12 months, within `FLYIN_RADIUS_MILES`, 230 by default, of 4B0, optional keyword filter) and from trips members
   post to see who wants to come. Editors can also **import a list**
   (`/members/flyins/import`): the site has no AI of its own, so the page gives
   a ready-made prompt for the editor's own AI assistant, which searches the web
   and replies with a CSV. The reply is pasted in (or a CSV/.ics file uploaded),
-  every line is checked (real future date, within 200 miles by the site's own
+  every line is checked (real future date, within the radius by the site's own
   airport table, http(s) links only, no duplicates in the list or on the
   calendar), and only passing lines are added, as "Found online"
   (`src/lib/flyin-import.js`). Every event has an **I'd go** list and a

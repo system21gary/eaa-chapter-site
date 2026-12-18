@@ -29,8 +29,12 @@ for (const a of data.airports) {
   for (const c of a.c) if (!byCode.has(c)) byCode.set(c, a);
   if (a.s) ringStates.add(a.s);
   if (a.t && a.s) {
+    // Several fields can share a town (Duanesburg: 3NY6, 4B1, 8NY5). Prefer the
+    // one named after the town ("Duanesburg Airport"), else the first.
     const key = `${a.t.toLowerCase()}|${a.s}`;
-    if (!byTown.has(key)) byTown.set(key, a);
+    const had = byTown.get(key);
+    const namedForTown = (x) => x.n.toLowerCase().includes(x.t.toLowerCase());
+    if (!had || (!namedForTown(had) && namedForTown(a))) byTown.set(key, a);
   }
   if (a.n.length >= 10) named.push([a.n.toLowerCase(), a]);
 }

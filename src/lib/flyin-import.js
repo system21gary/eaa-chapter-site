@@ -202,12 +202,19 @@ const sameEvent = (a, b) =>
   ((a.airport && b.airport && a.airport === b.airport) || sameTitle(a.title, b.title));
 
 /**
- * Checks every item. Each result: { line, status, reason, warnings, fields,
- * place }. status is 'add', 'skip' (with the reason), or 'check' (it could not
- * be placed, so the distance is unknown; added only when the editor asks).
- * `place` describes how it was placed.
+ * Checks every item. Each result: { line, status, code, reason, warnings,
+ * fields, place }. status is 'add', 'skip' (with the reason), or 'check' (it
+ * could not be placed, so the distance is unknown; added only when the editor
+ * asks). `code` says why a row was skipped: 'invalid' (missing or bad fields),
+ * 'past', 'far', 'repeat' (an earlier line) or 'duplicate' (already on the
+ * calendar, with `existingId`). `place` describes how it was placed.
+ *
+ * For the API's PATCH: `excludeId` leaves the event being edited out of the
+ * duplicate check, and `fixedPlace` ({ airport, miles }) keeps the stored
+ * place and distance instead of working them out again (an edit that does not
+ * touch the location is not re-checked against today's distance limit).
  */
-export function checkList({ format, items }, { now = new Date() } = {}) {
+export function checkList({ format, items }, { now = new Date(), excludeId = null, fixedPlace = null } = {}) {
   const limit = radiusMiles();
   const today = toLocalDateInput(now.toISOString());
   const results = [];
@@ -217,16 +224,32 @@ export function checkList({ format, items }, { now = new Date() } = {}) {
     const out = { line: item.line, status: 'skip', reason: null, warnings, fields, place: null };
     results.push(out);
     if (errors.length) {
+      out.code = 'invalid';
       out.reason = errors.join(' ');
       continue;
     }
     const lastDay = toLocalDateInput(fields.ends_at ?? fields.starts_at);
     if (lastDay < today) {
+      out.code = 'past';
       out.reason = 'Already happened.';
+      continue;
+    }
+    if (fixedPlace) {
+      fields.airport = fixedPlace.airport ?? fields.airport;
+      fields.distance_mi = fixedPlace.miles ?? null;
+      out.place = fields.airport ? `${fields.airport}${fields.distance_mi != null ? `, ${fields.distance_mi} mi` : ''}` : null;
+      if (accepted.some((a) => sameEvent(a, fields))) {
+        out.code = 'repeat';
+        out.reason = 'Same event as an earlier line in this list.';
+        continue;
+      }
+      out.status = 'add';
+      accepted.push(fields);
       continue;
     }
     const place = locate({ airport: fields.airport, title: fields.title, location: fields.location, details: fields.details });
     if (place?.far || (place && place.miles > limit)) {
+      out.code = 'far';
       out.reason = place.miles ? `${place.miles} miles from 4B0, over the ${limit}-mile limit.` : `In ${place.state}, over ${limit} miles away.`;
       continue;
     }
@@ -242,6 +265,7 @@ export function checkList({ format, items }, { now = new Date() } = {}) {
         : `No airport or town the site recognises, so its distance is unknown.`;
     }
     if (accepted.some((a) => sameEvent(a, fields))) {
+      out.code = 'repeat';
       out.reason = 'Same event as an earlier line in this list.';
       continue;
     }
@@ -256,11 +280,12 @@ export function checkList({ format, items }, { now = new Date() } = {}) {
     const existing = Flyins.startingBetween(
       new Date(Math.min(...times) - 2 * 86_400_000).toISOString(),
       new Date(Math.max(...times) + 2 * 86_400_000).toISOString()
-    );
+    ).filter((e) => e.id !== excludeId);
     for (const r of adding) {
       const hit = existing.find((e) => sameEvent(e, r.fields));
       if (hit) {
         r.status = 'skip';
+        r.code = 'duplicate';
         r.reason = `Already on the calendar${hit.hidden ? ' (hidden)' : ''}: "${hit.title}".`;
         r.existingId = hit.id;
       }

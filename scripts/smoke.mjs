@@ -23,6 +23,8 @@ import config from '../src/config.js';
 import { parseLocal, toLocalInput, toLocalDateInput } from '../src/lib/localtime.js';
 import zlib from 'node:zlib';
 import * as Flyins from '../src/models/flyins.js';
+import * as ApiKeys from '../src/models/api-keys.js';
+import { checkList } from '../src/lib/flyin-import.js';
 import * as Events from '../src/models/events.js';
 import { parseTime } from '../public/js/time-text.mjs';
 import * as FlyinFeeds from '../src/lib/flyin-feeds.js';
@@ -2347,7 +2349,7 @@ console.log('\nFly-outs list import');
   run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
 
   page = await req('/members/flyins/import');
-  record(page.status === 200 && page.text.includes('200 statute miles') && page.text.includes('date,time,end_date,title,airport,town,state,link,details') && /data-copy="#assistant-prompt"/.test(page.text),
+  record(page.status === 200 && page.text.includes(`${config.flyins.radiusMiles} statute miles`) && page.text.includes('date,time,end_date,title,airport,town,state,link,details') && /data-copy="#assistant-prompt"/.test(page.text),
     'the import page gives a ready-made prompt for an AI assistant, with the radius and columns');
   record(page.text.includes(`between ${day(0)} and`), "the prompt's dates start today");
 
@@ -2368,7 +2370,7 @@ console.log('\nFly-outs list import');
   record(r.status === 302, 'a pasted reply is checked', `-> ${r.status}`);
   page = await req('/members/flyins/import');
   record(/2 to add/.test(page.text) && /1 could not be placed/.test(page.text) && /3 left out/.test(page.text), 'the preview finds the list inside the reply and counts 2 to add, 1 to check, 3 left out');
-  record(page.text.includes('Same event as an earlier line') && page.text.includes('In SC, over 200 miles away.') && page.text.includes('Already happened.') && page.text.includes('Link ignored'),
+  record(page.text.includes('Same event as an earlier line') && page.text.includes(`In SC, over ${config.flyins.radiusMiles} miles away.`) && page.text.includes('Already happened.') && page.text.includes('Link ignored'),
     'and says why each one is left out');
   record(mine().length === 0, 'nothing is added by checking');
 
@@ -2472,7 +2474,7 @@ console.log('\nFly-outs: weather, add to calendar, dashboard, API');
   r = await call('POST', '', { title: `Smoke API mystery ${stamp}`, date: day(31), airport: 'KZZZ', link: 'https://example.org/m' }, auth);
   record(r.status === 202 && r.json.status === 'held' && Flyins.getEvent(r.json.id)?.hide_reason === 'unplaced', 'one the site cannot place is held, hidden, for an editor');
   r = await call('POST', '', { title: 'Smoke far', date: day(32), airport: 'KOSH', town: 'Oshkosh', state: 'WI', link: 'https://example.org/f' }, auth);
-  record(r.status === 422 && r.json.status === 'rejected' && /over 200 miles/.test(r.json.error), 'one too far away is refused with the reason');
+  record(r.status === 422 && r.json.status === 'rejected' && new RegExp(`over ${config.flyins.radiusMiles} miles`).test(r.json.error), 'one too far away is refused with the reason');
   r = await call('POST', '', { title: 'Smoke' }, auth);
   record(r.status === 422 && r.json.errors?.date && r.json.errors?.link, 'missing fields are named');
   r = await call('GET', `?from=${day(29)}&to=${day(31)}`, null, auth);
@@ -2483,6 +2485,71 @@ console.log('\nFly-outs: weather, add to calendar, dashboard, API');
   record(r.status === 403, 'a key cannot delete what it did not add');
   r = await call('DELETE', `/${apiId}`, null, auth);
   record(r.status === 204 && !Flyins.getEvent(apiId), 'a key can take back what it added');
+
+  // API enhancements (Dec 2026): PATCH, /check, ?airport=, held events, the limit setting.
+  const other = ApiKeys.createKey(`Smoke other key ${stamp}`, null);
+  const otherAuth = { authorization: `Bearer ${other.key}` };
+  const limit = config.flyins.radiusMiles;
+  r = await (await fetch(`${BASE}/api/openapi.json`)).json().catch(() => null);
+  record(r?.openapi === '3.1.0' && r.paths?.['/fly-ins/{id}']?.patch && r.paths?.['/fly-ins/check'], 'the API describes itself at /api/openapi.json, without a key');
+  r = await call('POST', '', { title: `Smoke Delanson breakfast ${stamp}`, date: day(45), time: '8:00 am', airport: '4B1', link: 'https://example.org/d' }, auth);
+  const dId = r.json?.id;
+  const dUrl = r.json?.page_url;
+  r = await call('PATCH', `/${dId}`, { time: '8:30 am', details: 'Pancakes 8 to 11' }, auth);
+  const back = await call('GET', `/${dId}`, null, auth);
+  record(r.status === 200 && r.json.status === 'updated' && r.json.id === dId && r.json.page_url === dUrl && r.json.event?.time === '08:30' && back.json?.time === '08:30' && back.json.details === 'Pancakes 8 to 11' && back.json.distance_mi === 20,
+    'PATCH changes the time and details, keeping the id, page and distance', `-> ${r.status} ${JSON.stringify(r.json).slice(0, 120)}`);
+  r = await call('PATCH', `/${dId}`, { time: '9:00 am' }, otherAuth);
+  record(r.status === 403 && (await call('GET', `/${dId}`, null, auth)).json.time === '08:30', 'PATCH refuses another key\'s event (403), unchanged');
+  r = await call('PATCH', `/${dId}`, { airport: 'KPIT' }, auth);
+  record(r.status === 422 && r.json.status === 'rejected' && /over the \d+-mile limit/.test(r.json.error) && Flyins.getEvent(dId).airport === '4B1', 'PATCH to an airport over the limit (KPIT) is rejected, unchanged');
+  r = await call('PATCH', `/${dId}`, { date: '2020-01-01' }, auth);
+  record(r.status === 422 && r.json.status === 'invalid', 'PATCH to a past date is invalid');
+  r = await call('PATCH', `/${dId}`, { title: null }, auth);
+  record(r.status === 422 && r.json.errors?.title && Flyins.getEvent(dId).title === `Smoke Delanson breakfast ${stamp}`, 'PATCH clearing a required field is invalid, unchanged');
+  r = await call('POST', '', { title: `Smoke second event ${stamp}`, date: day(45), airport: 'KSCH', link: 'https://example.org/s' }, auth);
+  const sId = r.json?.id;
+  r = await call('PATCH', `/${sId}`, { title: `Smoke Delanson breakfast ${stamp}` }, auth);
+  record(r.status === 200 && r.json.status === 'duplicate' && r.json.id === dId && Flyins.getEvent(sId).title === `Smoke second event ${stamp}`, 'PATCH onto another event\'s title that day is a duplicate naming it, unchanged');
+  r = await call('PATCH', '/999999', { time: '9am' }, auth);
+  record(r.status === 404, 'PATCH an unknown id: 404');
+  r = await call('GET', '/check?airport=klns', null, auth);
+  record(r.status === 200 && r.json.airport === 'KLNS' && r.json.distance_mi === 212 && r.json.limit_mi === limit && r.json.within_limit === (212 <= limit), '/check gives the site\'s distance and the limit in force (KLNS 212 mi)', JSON.stringify(r.json));
+  r = await call('GET', `/check?airport=4B1&date=${day(45)}`, null, auth);
+  record(r.status === 200 && r.json.duplicate?.exists === true && r.json.duplicate.id === dId, '/check with a date finds what is already there that day');
+  r = await call('GET', `/check?airport=4B1&date=${day(46)}`, null, auth);
+  record(r.json?.duplicate?.exists === false, '/check: nothing there on another day');
+  r = await call('GET', '/check?airport=ZZZZ', null, auth);
+  record(r.status === 422 && r.json.error === 'Unknown airport', '/check: an unknown airport is 422 "Unknown airport"');
+  r = await call('GET', '/check?airport=KLNS');
+  record(r.status === 401, '/check needs a key');
+  r = await call('GET', `?airport=4b1&from=${day(44)}&to=${day(46)}`, null, auth);
+  record(r.status === 200 && r.json.count >= 1 && r.json.events.every((e) => e.airport === '4B1') && r.json.events.some((e) => e.id === dId), 'GET ?airport= lists only that airport, case-insensitive');
+  r = await call('GET', '?airport=XXXX', null, auth);
+  record(r.status === 200 && r.json.count === 0, 'GET ?airport= with nothing there: 200, count 0');
+  r = await call('POST', '', { title: `Smoke unplaced breakfast ${stamp}`, date: day(47), link: 'https://example.org/u' }, auth);
+  const hId = r.json?.id;
+  record(r.status === 202, 'an event with no place is held');
+  r = await call('PATCH', `/${hId}`, { time: '9am' }, auth);
+  record(r.status === 202 && r.json.status === 'held' && Flyins.getEvent(hId).hidden && Flyins.getEvent(hId).all_day === 0, 'PATCH that still cannot place it saves the change and keeps it held');
+  r = await call('PATCH', `/${hId}`, { town: 'Duanesburg', state: 'NY' }, auth);
+  const placed = Flyins.getEvent(hId);
+  record(r.status === 200 && r.json.status === 'updated' && !placed.hidden && placed.hide_reason === null && placed.airport === '4B1' && placed.distance_mi === 20 && r.json.event.hidden === false,
+    'PATCH with town and state places a held event (Duanesburg -> 4B1, the field named for the town) and shows it', JSON.stringify(r.json).slice(0, 160));
+  const cal2 = await req('/members/flyins');
+  record(cal2.text.includes(`Smoke unplaced breakfast ${stamp}`), 'the placed event is on the Fly-outs calendar');
+  r = await call('POST', '', { title: `Smoke Lancaster breakfast ${stamp}`, date: day(48), airport: 'KLNS', link: 'https://example.org/l' }, auth);
+  record(limit >= 212 ? r.status === 201 : r.status === 422, `KLNS (212 mi) is ${limit >= 212 ? 'added' : 'rejected'} at the ${limit}-mile limit`, `-> ${r.status}`);
+  // The limit is a setting: lowered to 200, the same check refuses KLNS, and what is already posted stays.
+  const lncId = r.json?.id;
+  config.flyins.radiusMiles = 200;
+  const [low] = checkList({ format: 'csv', items: [{ line: 1, title: `Smoke Lancaster again ${stamp}`, date: day(49), airport: 'KLNS', link: 'https://example.org/l' }] });
+  config.flyins.radiusMiles = limit;
+  record(low.status === 'skip' && low.code === 'far' && /212 miles from 4B0, over the 200-mile limit/.test(low.reason), 'with the limit at 200, KLNS is refused, naming the distance and the limit');
+  if (lncId) record(Boolean(Flyins.getEvent(lncId)) && !Flyins.getEvent(lncId).hidden, 'events already posted are not re-checked when the limit changes');
+  r = await call('DELETE', `/${dId}`, null, otherAuth);
+  record(r.status === 403, 'DELETE another key\'s event: still 403');
+  run('DELETE FROM api_keys WHERE id = ?', [other.id]);
   page = await req('/members/admin/api-keys');
   const keyId = get('SELECT id FROM api_keys WHERE name = ?', [`Smoke assistant ${stamp}`]).id;
   await req(`/members/admin/api-keys/${keyId}/revoke`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
