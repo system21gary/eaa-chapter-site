@@ -9,8 +9,8 @@
  *   Where's Gary?    ui_gary.c    N40CQ or N177RF: flying now, or the last flight
  *
  * The buttons are the only things that react to a touch (and + / - on
- * Gary's map, the popup's two buttons, a tap at night, a 1-second hold
- * on the Weather clock: analogue, digital, the big clock, and back, and
+ * Gary's map, the popup's two buttons, a tap at night, a half-second
+ * hold on the Weather clock: the big clock and back, and
  * Zoom on the radar). She stays on the window she chose.
  *
  * Only the LVGL task may touch these (the golden rule from lesson 04):
@@ -104,8 +104,6 @@ LV_FONT_DECLARE(font_clock_56);                 /* font_clock_56.c: the digital 
 /* ---- ui_settings.c: saved settings, brightness, the clock, night ------------------- */
 extern uint8_t brightness;                      /* 20..100 % */
 extern uint8_t clock_12h;
-extern uint8_t home_digital;                    /* the Weather clock is digital (a tap swaps it) */
-void home_digital_save(uint8_t on);
 void range_next(void);                          /* the next radar range (15, 25, 50 nm), saved */
 extern uint8_t range_idx;
 extern uint8_t sweep_on;
@@ -128,7 +126,7 @@ extern const char *const DAYS[7];               /* "Sunday" ... (tm_wday) */
 /* Night: a big clock over everything, dimmed; a tap wakes it for 5 minutes. */
 extern bool night_now;                          /* it's night, and the night clock shows */
 extern bool big_clock;                          /* the same clock by day, not dimmed (Weather's 3rd look) */
-void big_clock_show(void);                      /* cover the screen with it; a 1 s hold goes back */
+void big_clock_show(void);                      /* cover the screen with it; a 0.5 s hold goes back */
 void night_build(void);
 void night_wake(void);                          /* the windows again (night: for 5 minutes); ends big_clock */
 

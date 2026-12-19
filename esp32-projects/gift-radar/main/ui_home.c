@@ -17,16 +17,15 @@
  * Words, not numbers, wherever words will do. The forecast comes from
  * forecast.c (Open-Meteo, the Met Office's model), every 30 minutes.
  *
- * Holding the clock for a second changes it (a quick tap does nothing, so
- * no accidents): analogue, then digital ("3:42 pm", always 12-hour), then
- * the big clock over the whole screen (the night clock, not dimmed by day;
- * a 1-second hold on it comes back here, analogue). Analogue or digital is
- * kept over a power cut; every start opens on Weather.
+ * Holding the clock for half a second (a quick tap does nothing, so no
+ * accidents) opens the big clock over the whole screen (the night clock,
+ * not dimmed by day); a half-second hold on that comes back here. The
+ * Weather clock is always analogue; every start opens on Weather.
  *
- * Hidden: a finger held on the clock for 10 seconds (from the analogue
- * clock: it turns digital after 1 s and the hold goes on; the digital one
- * goes big and the hold stops) starts the phone Wi-Fi setup (the QR code), for a new router or a new house. Nothing
- * shows for the first 4 seconds, then a countdown; letting go stops it.
+ * Hidden: a finger held on the clock for 10 seconds starts the phone Wi-Fi
+ * setup (the QR code), for a new router or a new house. The big clock opens
+ * at half a second as usual; at 4 seconds, still held, it closes again and
+ * a countdown shows over this clock; letting go stops it.
  * The old Wi-Fi is kept: setup not finished in 15 minutes, back to it.
  */
 #include <math.h>
@@ -50,7 +49,7 @@ static lv_obj_t *hold_l;                     /* the countdown over the clock */
 static const char *TAG = "home";
 #define HOLD_S      10                       /* hold the clock this long: Wi-Fi setup */
 #define HOLD_QUIET  4                        /* ... silent for the first seconds */
-#define CHANGE_MS   1000                     /* hold this long: the next clock */
+#define CHANGE_MS   500                      /* hold this long: the big clock */
 static lv_obj_t *card_name[CARDS], *card_icon[CARDS], *card_temp[CARDS], *card_words[CARDS], *card_more[CARDS];
 
 /* --- Little weather pictures, drawn (no image files) -------------------------------- */
@@ -165,7 +164,7 @@ static void icon_set(lv_obj_t *o, int kind)
     lv_obj_invalidate(o);
 }
 
-/* --- Hold the clock: the next clock after 1 s; Wi-Fi setup after 10 s -------------------- */
+/* --- Hold the clock: the big clock after 0.5 s; Wi-Fi setup after 10 s ------------------ */
 static void clock_hold_cb(lv_event_t *e)
 {
     static int64_t press_us;
@@ -180,19 +179,11 @@ static void clock_hold_cb(lv_event_t *e)
         int64_t held_us = esp_timer_get_time() - press_us;
         if (!changed && held_us >= CHANGE_MS * 1000LL) {     /* once a press */
             changed = true;
-            if (!clock_face_is_digital(face)) {              /* analogue -> digital */
-                clock_face_digital(face, true);
-                home_digital_save(1);
-            } else {                                         /* digital -> the big clock */
-                clock_face_digital(face, false);             /* (analogue when she comes back) */
-                home_digital_save(0);
-                press_us = 0;                                /* no Wi-Fi countdown under it */
-                big_clock_show();
-                return;
-            }
+            big_clock_show();                                /* the press stays with this clock */
         }
         int held = (int)(held_us / 1000000);
         if (held < HOLD_QUIET) return;
+        if (big_clock) night_wake();                         /* still holding: the Wi-Fi countdown */
         int left = HOLD_S - held;
         if (left == shown) return;
         shown = left;
@@ -216,8 +207,7 @@ void home_build(lv_obj_t *win)
 {
     fc = heap_caps_calloc(1, sizeof(forecast_t), MALLOC_CAP_SPIRAM);
     face = clock_face_create(win, 22, 4, 208, CLOCK_SECONDS);
-    clock_face_digital(face, home_digital);
-    lv_obj_add_flag(face, LV_OBJ_FLAG_CLICKABLE);            /* a tap swaps it; a 10-second hold: Wi-Fi */
+    lv_obj_add_flag(face, LV_OBJ_FLAG_CLICKABLE);            /* a 0.5 s hold: big clock; 10 s: Wi-Fi */
     lv_obj_add_event_cb(face, clock_hold_cb, LV_EVENT_ALL, NULL);
     hold_l = text_at(win, 22, 54, 208, FONT_28, lv_color_white());
     lv_obj_set_style_text_align(hold_l, LV_TEXT_ALIGN_CENTER, 0);

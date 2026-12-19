@@ -24,7 +24,6 @@ static const char *TAG = "moms";
 lv_obj_t *dim_sheet;
 uint8_t brightness = 100;                  /* 20..100 %, "bright"               */
 uint8_t clock_12h = 1;                     /* "h12": 12-hour, as she's used to   */
-uint8_t home_digital = 0;                  /* "digi": the Weather clock is digital     */
 uint8_t range_idx = 1;                     /* "rng": 25 nm                       */
 uint8_t sweep_on = 1;                      /* "sweep"                            */
 uint8_t night_from = 22, night_to = 7, night_pct = 30;   /* "nfr", "nto", "npc" */
@@ -65,7 +64,6 @@ void settings_load(void)
     ESP_ERROR_CHECK(nvs_open(NVS_NS, NVS_READWRITE, &h));
     nvs_get_u8(h, "bright", &brightness);
     nvs_get_u8(h, "h12", &clock_12h);
-    nvs_get_u8(h, "digi", &home_digital);
     nvs_get_u8(h, "rng", &range_idx);
     nvs_get_u8(h, "sweep", &sweep_on);
     nvs_get_u8(h, "nfr", &night_from);
@@ -91,12 +89,6 @@ static void settings_save_u8(const char *key, uint8_t value)
     esp_err_t err = nvs_commit(h);
     nvs_close(h);
     ESP_LOGI(TAG, "Saved %s = %u (%s)", key, value, esp_err_to_name(err));
-}
-
-void home_digital_save(uint8_t on)            /* kept over a power cut */
-{
-    home_digital = on;
-    settings_save_u8("digi", on);
 }
 
 void range_next(void)                          /* the Zoom button on the radar */
@@ -137,11 +129,11 @@ void fmt_time(char *out, size_t len, const struct tm *t)
  * last touch.
  *
  * The big clock: the same picture by day, at the usual brightness, chosen
- * from the Weather clock (ui_home.c, the third of its looks). A 1-second
+ * from the Weather clock (ui_home.c, a half-second hold). A half-second
  * hold anywhere on it goes back to Weather; a quick tap does nothing.     */
 #define NIGHT_WAKE_MS (5 * 60 * 1000)
 #define NIGHT_TEST    0                    /* 1: night on odd minutes, to try it by day */
-#define BIG_EXIT_MS   1000                 /* hold the big clock this long: back to Weather */
+#define BIG_EXIT_MS   500                  /* hold the big clock this long: back to Weather */
 bool night_now;
 bool big_clock;                            /* the big clock by day (it covers the screen) */
 static bool covered;                       /* the clock layer shows (night, or big_clock) */
@@ -191,7 +183,7 @@ static void night_tap_cb(lv_event_t *e)
     } else if (c == LV_EVENT_PRESSED) {
         press_us = esp_timer_get_time();
     } else if (c == LV_EVENT_PRESSING && press_us && esp_timer_get_time() - press_us >= BIG_EXIT_MS * 1000LL) {
-        press_us = 0;                                  /* a 1-second hold: back to Weather */
+        press_us = 0;                                  /* a half-second hold: back to Weather */
         night_wake();
     } else if (c == LV_EVENT_RELEASED || c == LV_EVENT_PRESS_LOST) {
         press_us = 0;
