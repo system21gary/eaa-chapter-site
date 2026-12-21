@@ -15,7 +15,8 @@
       <span class="pill pill-{{ 'green' if build.status == 'flying' else 'amber' }}">
         {{ statusLabels[build.status] | safe }}
       </span>
-      {% if build.tail_number %}<span class="pill pill-grey">{{ build.tail_number }}</span>{% endif %}
+      {# The registration identifies the owner (FAA registry): members only. #}
+      {% if build.tail_number and currentUser %}<span class="pill pill-grey">{{ build.tail_number }}</span>{% endif %}
     </div>
 
     <h3 style="margin-bottom:.15rem">{{ build.title }}</h3>

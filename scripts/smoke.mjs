@@ -179,6 +179,19 @@ const uniqueBuilds = [...new Set(buildSlugs)].slice(0, 4);
 console.log(`\nBuild detail pages (${uniqueBuilds.length} found)`);
 for (const slug of uniqueBuilds) await req(`/builds/${slug}`, { expect: 200 });
 
+// A registration leads straight to the owner's name and address in the FAA
+// registry, so signed-out visitors never see the Registration field: not on
+// the index, the home page or any public build page. (An owner can still type
+// one into a title or summary; that is their text and is not checked here.)
+{
+  const tails = all(`SELECT tail_number FROM builds WHERE tail_number IS NOT NULL AND tail_number <> ''`).map((b) => b.tail_number);
+  const pages = [buildsHtml, (await req('/')).text];
+  for (const slug of uniqueBuilds) pages.push((await req(`/builds/${slug}`)).text);
+  const shown = (html, t) => html.includes(`>${t}</span>`) || />Reg\.<\/span>/.test(html);
+  const leaked = tails.filter((t) => pages.some((html) => shown(html, t)));
+  record(tails.length === 0 || leaked.length === 0, 'signed-out visitors never see an aircraft registration', leaked.length ? `-> ${leaked.join(', ')}` : '');
+}
+
 const { text: eventsHtml } = await req('/events');
 const eventSlugs = [...new Set([...eventsHtml.matchAll(/href="[^"]*\/events\/([a-z0-9-]+)"/g)].map((m) => m[1]))]
   .filter((s) => s !== 'past')
@@ -488,6 +501,8 @@ for (const p of ['/members', '/members/blog', '/members/locker', '/members/locke
 {
   const { text } = await req('/builds');
   record(text.includes('Members only'), 'members-only build visible once signed in');
+  const tails = all(`SELECT tail_number FROM builds WHERE tail_number IS NOT NULL AND tail_number <> ''`).map((b) => b.tail_number);
+  record(tails.length === 0 || tails.some((t) => text.includes(`>${t}</span>`)), 'members still see registrations once signed in');
 }
 
 // Tool + blog detail pages.
