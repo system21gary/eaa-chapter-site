@@ -70,9 +70,10 @@
                   </p>
                 </div>
                 {% if e.type != 'chapter' %}
-                  <form method="post" action="{{ ('/members/flyins/' ~ e.id ~ '/interest') | url }}" class="flyin-go">
+                  <form method="post" action="{{ ('/members/flyins/' ~ e.id ~ '/interest') | url }}" class="flyin-go" data-keep-scroll>
                     <input type="hidden" name="_csrf" value="{{ csrfToken }}">
                     <input type="hidden" name="from" value="list">
+                    {% if show %}<input type="hidden" name="show" value="{{ show }}">{% endif %}
                     <button type="submit" class="btn btn-sm {{ 'btn-primary' if e.interested else 'btn-outline' }}" aria-pressed="{{ 'true' if e.interested else 'false' }}">
                       {{ "I'm in" if e.interested else "I'd go" }}
                     </button>

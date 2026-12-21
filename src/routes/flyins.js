@@ -240,7 +240,13 @@ router.post('/:id(\\d+)/interest', writeLimiter, (req, res, next) => {
   if (req.get('Accept')?.includes('application/json')) {
     return res.json({ ok: true, on, count: Flyins.interested(event.id).length });
   }
-  const path = req.body.from === 'list' ? `${BASE}#flyin-${event.id}` : `${BASE}/${event.id}`;
+  // No #anchor: the form is data-keep-scroll, so the page comes back where you
+  // were. An anchor would scroll on top of that and jump to the card (or the
+  // bottom of the page, for a card near the end).
+  // Back to the same view of the list (Member trips, Found online), or the
+  // restored scroll position would land on a different card.
+  const show = ['member', 'feed'].includes(req.body.show) ? `?show=${req.body.show}` : '';
+  const path = req.body.from === 'list' ? `${BASE}${show}` : `${BASE}/${event.id}`;
   return back(req, res, path, 'success', on ? `You're down for ${event.title}.` : 'Taken off the list.');
 });
 

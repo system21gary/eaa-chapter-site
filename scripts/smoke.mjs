@@ -2225,7 +2225,11 @@ console.log('\nFly-outs calendar');
   record(page.text.includes(title) && page.text.includes("I&#39;m in"), 'it is on the calendar, showing you are in');
   r = await req(`/members/flyins/${ev.id}/interest`, { method: 'POST', body: { _csrf: csrfFrom(page.text), from: 'list' } });
   record(r.status === 302 && !get('SELECT 1 AS x FROM flyin_interest WHERE event_id = ? AND user_id = ?', [ev.id, admin.id]), '"I\'d go" toggles off');
-  await req(`/members/flyins/${ev.id}/interest`, { method: 'POST', body: { _csrf: csrfFrom(page.text), from: 'list' } });
+  record(!(r.res.headers.get('location') ?? '').includes('#'), '"I\'d go" does not send you to an anchor, so the page does not jump', `-> ${r.res.headers.get('location')}`);
+  const goForms = [...page.text.matchAll(/<form[^>]*\/interest"[^>]*>/g)].map((m) => m[0]);
+  record(goForms.length > 0 && goForms.every((f) => f.includes('data-keep-scroll')), '"I\'d go" forms keep your scroll position', `${goForms.length} forms`);
+  r = await req(`/members/flyins/${ev.id}/interest`, { method: 'POST', body: { _csrf: csrfFrom(page.text), from: 'list', show: 'member' } });
+  record((r.res.headers.get('location') ?? '').endsWith('/members/flyins?show=member'), '"I\'d go" from a filtered list goes back to that same view', `-> ${r.res.headers.get('location')}`);
 
   r = await req(`/members/flyins/${ev.id}/comments`, { method: 'POST', body: { _csrf: csrfFrom(page.text), from: 'list', body: 'Who is in? <script>alert(1)</script>' } });
   record(r.status === 302 && /chat=\d+/.test(r.res.headers.get('location') || ''), 'a chat message from the calendar returns to it with the chat open');
