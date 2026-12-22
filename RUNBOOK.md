@@ -895,6 +895,12 @@ Each of these cost real time. Most are now guarded by code or tests.
     bounced "wasn't found"), and nobody has its admin. Chapter email now runs
     through the site: Resend receives info@ and sends from noreply@, and
     `CONTACT_EMAIL` must not be info@ (the notice would come straight back).
+27. 22 Dec 2026: eaa1699.org must not be used until 1 January 2027. Rather
+    than undo the DNS, the app holds those hostnames (`HOLD_HOSTS`, `HOLD_UNTIL`
+    in fly.toml, `src/middleware/hold.js`): an "opening January 1" page, while
+    fly.dev works as before and `BASE_URL` is back on fly.dev. The hold lifts
+    by itself at midnight chapter time; then set `BASE_URL` to
+    `https://eaa1699.org`, delete the two HOLD lines, and deploy.
 
 ---
 

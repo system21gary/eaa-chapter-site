@@ -48,6 +48,8 @@ export SESSION_SECRET CSRF_SECRET
 RESEND_WEBHOOK_SECRET="whsec_$(node -e "console.log(require('crypto').randomBytes(24).toString('base64'))")"
 export RESEND_WEBHOOK_SECRET RESEND_API_KEY=re_container_test RESEND_API_BASE=http://127.0.0.1:3199
 export INBOUND_ADDRESSES=info@eaa1699.org CONTACT_EMAIL=chapter.inbox@example.com
+# A held hostname (src/middleware/hold.js): the suite asks for it by Host header.
+export HOLD_HOSTS=held.example.test HOLD_UNTIL=2099-01-01T00:00:00-05:00
 
 if curl -s -o /dev/null "http://localhost:$PORT/"; then
   echo "Port $PORT is busy; stop whatever is on it first." >&2

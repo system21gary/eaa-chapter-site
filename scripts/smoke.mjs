@@ -2743,6 +2743,36 @@ if (!config.inbound.webhookSecret || !config.inbound.apiBase.startsWith('http://
   run("DELETE FROM contact_messages WHERE provider_id LIKE ? OR id = ?", [`smoke-${stamp}-%`, gmail]);
 }
 
+console.log('\nHeld hostnames (opening-soon page)');
+if (!config.hold.hosts.length) {
+  console.log('  (skipped: run through scripts/container-test.sh, which holds a test hostname)');
+} else {
+  const target = new URL(BASE);
+  const asHost = (path, host) => new Promise((resolve, reject) => {
+    const r = http.request({ hostname: target.hostname, port: target.port, path: `${target.pathname.replace(/\/$/, '')}${path}`, headers: { host } }, (res) => {
+      let body = '';
+      res.on('data', (c) => { body += c; });
+      res.on('end', () => resolve({ status: res.statusCode, headers: res.headers, body }));
+    });
+    r.on('error', reject);
+    r.end();
+  });
+  const held = config.hold.hosts[0];
+  let r = await asHost('/', held);
+  record(r.status === 503 && r.body.includes('Our new website opens on') && r.body.includes('EAA Chapter 1699'), 'a held hostname gets the opening-soon page', `-> ${r.status}`);
+  record(r.headers['cache-control'] === 'no-store' && /noindex/.test(r.headers['x-robots-tag'] ?? '') && Number(r.headers['retry-after']) > 0, 'which is not cached, not indexed, and says when to come back');
+  r = await asHost('/members/admin/messages', held);
+  const r2 = await asHost('/css/site.css', held);
+  const r3 = await asHost('/hooks/resend', held);
+  record(r.status === 503 && r2.status === 503 && r3.status === 503, 'every path on it is held, members area, files and webhooks included');
+  r = await asHost('/healthz', held);
+  record(r.status === 200, 'except the health check', `-> ${r.status}`);
+  r = await asHost('/', `${held.toUpperCase()}.`);
+  record(r.status === 503, 'the hostname matches whatever the case and a trailing dot', `-> ${r.status}`);
+  r = await asHost('/', target.host);
+  record(r.status === 200 && !r.body.includes('Our new website opens on'), 'the site\'s own address is unaffected', `-> ${r.status}`);
+}
+
 console.log('\nCleanup');
 {
   const { text } = await req('/members/builds');

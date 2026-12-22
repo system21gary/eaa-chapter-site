@@ -25,13 +25,21 @@ primary_region = 'iad'
   # Dec 2026) and the whole site shared one rate-limit allowance. Fly sets
   # this header itself and overwrites any copy a client sends.
   CLIENT_IP_HEADER = 'fly-client-ip'
-  # The public address, used in every link the site emails out. The chapter's
-  # own domain since 22 Dec 2026 (GoDaddy DNS points at this app; see
-  # docs/custom-domain-guide.html). Only change it once DNS serves the site.
-  BASE_URL = 'https://eaa1699.org'
+  # The public address, used in every link the site emails out. Back on the
+  # fly.dev address from 22 Dec 2026: eaa1699.org must not be used until
+  # 1 January 2027 (HOLD_* below). On or after 1 January, set it to
+  # 'https://eaa1699.org' and deploy (docs/custom-domain-guide.html).
+  BASE_URL = 'https://eaa-chapter-site-lfhcfw.fly.dev'
   # Other names that serve the same app and may submit forms. Must not also
   # exist as a Fly secret, or the secret (even a blank one) wins.
-  ALLOWED_ORIGINS = 'https://www.eaa1699.org,https://eaa-chapter-site-lfhcfw.fly.dev'
+  ALLOWED_ORIGINS = 'https://eaa1699.org,https://www.eaa1699.org'
+  # eaa1699.org and www already point at this app (DNS, 22 Dec 2026) but stay
+  # closed behind an "opening January 1, 2027" page until HOLD_UNTIL (midnight
+  # chapter time). The page is a 503, not cached and not indexed; fly.dev is
+  # unaffected. Delete HOLD_UNTIL for an open-ended hold, or both lines to
+  # open early. See src/middleware/hold.js.
+  HOLD_HOSTS = 'eaa1699.org,www.eaa1699.org'
+  HOLD_UNTIL = '2027-01-01T00:00:00-05:00'
   # Fly-outs: how far from 4B0 (statute miles, straight line) a fly-in may be
   # for the weekly feeds, the list import and the API to take it. 230 statute
   # miles is about 200 nautical. Read when the app starts: change it here and

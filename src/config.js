@@ -372,6 +372,26 @@ export const config = {
    * hostnames (a bare domain alongside a www one, say) go in ALLOWED_ORIGINS,
    * comma separated.
    */
+  /**
+   * Hostnames to keep closed behind an "opening soon" page
+   * (src/middleware/hold.js). HOLD_UNTIL, an ISO time, lifts it by itself.
+   */
+  hold: {
+    hosts: (process.env.HOLD_HOSTS || '')
+      .split(',')
+      .map((h) => h.trim().toLowerCase())
+      .filter(Boolean),
+    until: (() => {
+      const raw = (process.env.HOLD_UNTIL || '').trim();
+      if (!raw) return null;
+      const d = new Date(raw);
+      if (Number.isNaN(d.getTime())) {
+        console.warn('[config] HOLD_UNTIL is not a date; the hold has no end time');
+        return null;
+      }
+      return d;
+    })(),
+  },
   allowedOrigins: (() => {
     const raw = [process.env.BASE_URL, ...(process.env.ALLOWED_ORIGINS || '').split(',')];
     const out = new Set();

@@ -10,6 +10,7 @@ import { csrfProtection, auditDeferredCsrf } from './lib/csrf.js';
 import { cspNonce, securityHeaders, extraHeaders, verifyOrigin, bodyLimits } from './middleware/security.js';
 import { basePathMiddleware } from './middleware/base-path.js';
 import { canonicalRedirect } from './middleware/canonical.js';
+import { holdHosts } from './middleware/hold.js';
 import { clientIp } from './middleware/client-ip.js';
 import { generalLimiter } from './middleware/rate-limit.js';
 import { loadUser, flashMiddleware } from './middleware/auth.js';
@@ -94,6 +95,8 @@ export function createApp() {
     res.locals.pendingToolRequests = 0;
     next();
   });
+  // Before anything else that answers: a held hostname gets only the holding page.
+  app.use(holdHosts);
   app.use(canonicalRedirect);
   app.use(compression());
   app.use(generalLimiter);
