@@ -10,6 +10,7 @@ import { csrfProtection, auditDeferredCsrf } from './lib/csrf.js';
 import { cspNonce, securityHeaders, extraHeaders, verifyOrigin, bodyLimits } from './middleware/security.js';
 import { basePathMiddleware } from './middleware/base-path.js';
 import { canonicalRedirect } from './middleware/canonical.js';
+import { clientIp } from './middleware/client-ip.js';
 import { generalLimiter } from './middleware/rate-limit.js';
 import { loadUser, flashMiddleware } from './middleware/auth.js';
 import { notFound, errorHandler } from './middleware/errors.js';
@@ -48,6 +49,8 @@ export function createApp() {
   // Only trust proxy headers when we know we are behind one; trusting them
   // blindly lets a client spoof X-Forwarded-For and defeat rate limiting.
   app.set('trust proxy', config.trustProxy);
+  // On Fly, the visitor's address comes from Fly-Client-IP (CLIENT_IP_HEADER).
+  app.use(clientIp);
   app.disable('x-powered-by');
   app.set('etag', 'strong');
 

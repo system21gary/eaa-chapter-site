@@ -362,10 +362,14 @@ These are settings, not secrets. As secrets they override `fly.toml` and break
 the site. If `fly secrets list` shows any, unset them:
 
 ```powershell
-fly secrets unset -a eaa-chapter-site-lfhcfw NODE_ENV PORT BASE_URL TRUST_PROXY DATA_DIR DB_FILE UPLOAD_DIR BASE_PATH REDIRECT_MODE ALLOW_OUTBOX_VIEW SMTP_ALLOW_INVALID_CERTS ENFORCE_LIMITS
+fly secrets unset -a eaa-chapter-site-lfhcfw NODE_ENV PORT BASE_URL ALLOWED_ORIGINS TRUST_PROXY DATA_DIR DB_FILE UPLOAD_DIR BASE_PATH REDIRECT_MODE ALLOW_OUTBOX_VIEW SMTP_ALLOW_INVALID_CERTS ENFORCE_LIMITS
 ```
 
 (Only name the ones that are actually listed; flyctl may refuse unknown names.)
+As of 22 Dec 2026 the live app had `ALLOWED_ORIGINS` (blank), `ALLOW_OUTBOX_VIEW`,
+`SMTP_ALLOW_INVALID_CERTS` and `ENFORCE_LIMITS` as secrets; the custom-domain
+switch ([docs/custom-domain-guide.html](docs/custom-domain-guide.html), Phase D)
+unsets them.
 `ALLOW_OUTBOX_VIEW=1` in particular lets admins read queued email bodies,
 which contain live password-reset links.
 
@@ -850,6 +854,20 @@ Each of these cost real time. Most are now guarded by code or tests.
 23. The first push left unresolved merge-conflict markers in `.gitignore` and
     replaced the README with GitHub's placeholder; both were restored.
 
+**Custom domain (22 Dec 2026)**
+24. `TRUST_PROXY=1` alone did not give each visitor their own `req.ip` on Fly:
+    a home connection and a cloud container shared one rate-limit allowance
+    with identical reset times, so the whole site shared 600 requests per 15
+    minutes (images and CSS count). `CLIENT_IP_HEADER=fly-client-ip` in
+    fly.toml makes `req.ip` come from Fly's own `Fly-Client-IP` header
+    (`src/middleware/client-ip.js`). Check it with
+    `curl.exe -sI https://eaa1699.org/healthz`: `remaining` should be near 600
+    and fall only with your own requests.
+25. GoDaddy forwarding is a 301 for the home page only (other paths 404), and
+    "forward with masking" cannot work here (the site refuses framing). The
+    domain now points at Fly by DNS; see
+    [docs/custom-domain-guide.html](docs/custom-domain-guide.html).
+
 ---
 
 ## Current state and open items
@@ -888,6 +906,8 @@ reporting PROBLEM: no bucket yet); member edit and removal (committed in
    spam.
 9. A custom domain (e.g. `eaa1699.org`): `fly certs add`, DNS, then change
    `BASE_URL` in fly.toml (and `ALLOWED_ORIGINS` if both names stay in use).
+   Step-by-step GoDaddy guide, with what not to break and a test checklist:
+   [docs/custom-domain-guide.html](docs/custom-domain-guide.html).
 10. Real content: real officers, events and photos to replace the demo set; the
     About page's history.
 11. Minor: the footer's copyright year is computed when the server starts.

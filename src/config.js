@@ -172,6 +172,11 @@ export const config = {
   // req.ip and `secure` cookies reflect the real client connection.
   trustProxy: int('TRUST_PROXY', 0),
 
+  // Header the hosting proxy puts the visitor's address in, read in place of
+  // req.ip when set. Fly: 'fly-client-ip' (set in fly.toml). Leave empty
+  // anywhere clients can reach the app directly. See middleware/client-ip.js.
+  clientIpHeader: (process.env.CLIENT_IP_HEADER || '').trim().toLowerCase(),
+
   /**
    * How to write `Location:` headers on redirects.
    *

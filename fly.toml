@@ -20,9 +20,18 @@ primary_region = 'iad'
   # Fly's proxy terminates HTTPS; trust it for the client IP and protocol, or
   # secure cookies and rate limiting misbehave.
   TRUST_PROXY = '1'
-  # The public address, used in every link the site emails out. Change this
-  # if the site moves to its own domain.
-  BASE_URL = 'https://eaa-chapter-site-lfhcfw.fly.dev'
+  # Each visitor's own address, for rate limits and the login lockout. With
+  # TRUST_PROXY alone every visitor arrived with the same address (found 22
+  # Dec 2026) and the whole site shared one rate-limit allowance. Fly sets
+  # this header itself and overwrites any copy a client sends.
+  CLIENT_IP_HEADER = 'fly-client-ip'
+  # The public address, used in every link the site emails out. The chapter's
+  # own domain since 22 Dec 2026 (GoDaddy DNS points at this app; see
+  # docs/custom-domain-guide.html). Only change it once DNS serves the site.
+  BASE_URL = 'https://eaa1699.org'
+  # Other names that serve the same app and may submit forms. Must not also
+  # exist as a Fly secret, or the secret (even a blank one) wins.
+  ALLOWED_ORIGINS = 'https://www.eaa1699.org,https://eaa-chapter-site-lfhcfw.fly.dev'
   # Fly-outs: how far from 4B0 (statute miles, straight line) a fly-in may be
   # for the weekly feeds, the list import and the API to take it. 230 statute
   # miles is about 200 nautical. Read when the app starts: change it here and
