@@ -422,6 +422,29 @@ which contain live password-reset links.
   `member_messages`, which records who wrote to whom and when, never the text):
   5 an hour, 20 a day, 3 a day to the same member. Each send is in the activity
   log as `member.message.sent`.
+- **Email to info@ (inbound, added Dec 2026, needs Phase E of
+  [docs/custom-domain-guide.html](docs/custom-domain-guide.html)):** the
+  domain's MX points at Resend, which posts a signed `email.received` notice to
+  `/hooks/resend`. The site checks the Svix signature over the raw body (5-minute
+  window), fetches the email from Resend's API with `RESEND_API_KEY`, and files
+  it in Contact messages with an *Email* tag (`contact_messages.source='email'`,
+  `provider_id` stops duplicates). Replies go out from the site as for the form.
+  Dropped before filing: mail not to `INBOUND_ADDRESSES`, bounces, auto-replies
+  and list mail, DMARC failures, empty mail. Text only; attachments and HTML
+  are never kept. Off (404) unless `INBOUND_ADDRESSES`, `RESEND_API_KEY` and
+  `RESEND_WEBHOOK_SECRET` are all set. Code: `src/lib/inbound.js`,
+  `src/routes/hooks.js` (mounted before sessions, Origin and CSRF).
+- **Blocked senders:** one list for the form and email (`sender_blocklist`, an
+  address or `@domain`, which also covers subdomains), managed at the bottom of
+  Contact messages, with Block buttons on each message. A non-member sending more
+  than `INBOUND_MAX_PER_HOUR` (5) or `INBOUND_MAX_PER_DAY` (10) is blocked
+  automatically (`sender.blocked.auto` in the activity log). Members are only
+  held back. Drops are silent: the form still says sent. `inbound_events` logs
+  sender, subject and outcome (never text) for 30 days; the page shows the
+  latest 30 under *Recently held back*. Unblocking an address also clears its
+  recent count, so it is not blocked again on the next message.
+- **Resend quota:** received mail counts against the sending quota. The free
+  plan (100 a day) is too small once notices go to every member; use Pro.
 - **Check it:** `npm run mail:check` connects and authenticates;
   `npm run mail:check -- you@example.org` also sends a test message;
   `--drain` delivers anything due. It never prints credential values.
@@ -868,6 +891,10 @@ Each of these cost real time. Most are now guarded by code or tests.
     "forward with masking" cannot work here (the site refuses framing). The
     domain now points at Fly by DNS; see
     [docs/custom-domain-guide.html](docs/custom-domain-guide.html).
+26. Google Workspace for eaa1699.org was tried and never worked (info@
+    bounced "wasn't found"), and nobody has its admin. Chapter email now runs
+    through the site: Resend receives info@ and sends from noreply@, and
+    `CONTACT_EMAIL` must not be info@ (the notice would come straight back).
 
 ---
 

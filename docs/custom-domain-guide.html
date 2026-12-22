@@ -180,7 +180,7 @@
     <div class="meta">
       <span class="pill">Fly app: eaa-chapter-site-lfhcfw</span>
       <span class="pill">Registrar / DNS: GoDaddy</span>
-      <span class="pill">Chapter email: Google Workspace (leave it alone)</span>
+      <span class="pill">Chapter email: through the site and Resend (Phase E)</span>
       <span class="pill">Hands-on time: about 45 minutes, plus waiting</span>
       <span class="pill">Then: site mail from noreply@eaa1699.org</span>
       <span class="pill" style="background:rgba(38,166,91,.28);border-color:rgba(120,220,160,.5)">Fly side done 22 Dec 2026 · GoDaddy next (Bill)</span>
@@ -212,7 +212,7 @@
     <!-- progress -->
     <section id="progress" style="margin-top:32px">
       <h2><span class="num">✓</span>Progress and who does what</h2>
-      <p class="sub">Updated 22 December 2026 (UK time, GMT). Gary runs the Fly.io and repository side, Bill runs GoDaddy, and the chapter's Google Workspace admin creates the noreply@ account.</p>
+      <p class="sub">Updated 22 December 2026 (UK time, GMT). Gary runs the Fly.io, Resend and repository side, and Bill runs GoDaddy. Chapter email (info@ in, noreply@ out) now goes through the site and Resend, not Google.</p>
 
       <div class="card">
         <div class="status"><span class="dot d">✓</span><span><b>IPv6 address allocated on Fly</b><br><span style="color:var(--muted);font-size:14px"><code>2a09:8280:1::1ae:7bb7:1</code> is the app's only IPv6 address. The spare <code>…:7bb7:0</code> from a second <code>allocate-v6</code> was released at about 11:50 GMT.</span></span><span class="who gary">Gary</span></div>
@@ -223,10 +223,11 @@
         <div class="status"><span class="dot d">✓</span><span><b>Forwarding removed; A, AAAA and www set</b><br><span style="color:var(--muted);font-size:14px">Live by 15:52 GMT on 22 Dec. Google and Cloudflare resolvers return 66.241.124.21 and 2a09:8280:1::1ae:7bb7:1, and www goes to qekld91.eaa-chapter-site-lfhcfw.fly.dev. MX (5), SPF, site verification and pay are unchanged. https://eaa1699.org/events and https://www.eaa1699.org/about return 200 from Fly with a valid certificate and no redirect.</span></span><span class="who bill">Gary/Bill</span></div>
         <div class="status"><span class="dot d">✓</span><span><b>Certificates issued and site answering on eaa1699.org</b><br><span style="color:var(--amber);font-size:14px">Found: every visitor shared one rate-limit allowance (the site counted everyone as one visitor). Fixed in code; it goes live with the Phase D deploy (see Afterwards).</span></span><span class="who gary">Gary</span></div>
         <div class="status"><span class="dot d">✓</span><span><b>Phase D deployed</b> (commit fb58e11, 22 Dec)<br><span style="color:var(--muted);font-size:14px">Checked from outside: canonical and og:url tags, sitemap, robots.txt, calendar feed and API base all use https://eaa1699.org. Each visitor now has their own rate-limit allowance (599 on a first request, from two different networks). A form post from www.eaa1699.org passes the origin check, which shows ALLOWED_ORIGINS is live and the blank secret is gone; one from another site is refused. www and the old fly.dev address both still serve the site, and http goes to https.</span></span><span class="who gary">Gary</span></div>
-        <div class="status"><span class="dot d">✓</span><span><b>Key tests passed</b> (22 Dec): sign-in and sign-out, photo upload and delete, password-reset email with a link on https://eaa1699.org/reset/, The address stayed on eaa1699.org throughout.<br><span style="color:var(--red)"><b>Mail to info@eaa1699.org bounced</b> (16:19 GMT): "info wasn't found at eaa1699.org". The MX records are unchanged and still point to Google, so mail reaches Google, but Google has no info@ user, alias or group. That isn't caused by the domain switch. It needs the Workspace admin, and the site's <code>CONTACT_EMAIL</code> should be checked: contact-form and join-request notices go there.</span></span><span class="who gary">Gary</span></div>
-        <div class="status"><span class="dot w">6</span><span><b>Create noreply@eaa1699.org with an app password; generate the DKIM key</b> (can start now, in parallel)</span><span class="who gadmin">Workspace admin</span></div>
-        <div class="status"><span class="dot w">7</span><span><b>Add the DKIM TXT record <code>google._domainkey</code></b></span><span class="who bill">Bill</span></div>
-        <div class="status"><span class="dot w">8</span><span><b>Switch the site's mail secrets to Google, run mail:check</b> (<a href="#mail">Phase E</a>)</span><span class="who gary">Gary</span></div>
+        <div class="status"><span class="dot d">✓</span><span><b>Key tests passed</b> (22 Dec): sign-in and sign-out, photo upload and delete, password-reset email with a link on https://eaa1699.org/reset/, The address stayed on eaa1699.org throughout.<br><span style="color:var(--red)"><b>Mail to info@eaa1699.org bounced</b> (16:19 GMT): "info wasn't found at eaa1699.org". The MX records are unchanged and still point to Google, so mail reaches Google, but Google has no info@ user, alias or group. That isn't caused by the domain switch: Google Workspace was never set up. Phase E replaces it, with info@ handled by the site.</span></span><span class="who gary">Gary</span></div>
+        <div class="status"><span class="dot d">✓</span><span><b>Site code for info@ in and noreply@ out</b> (22 Dec, awaiting commit and deploy)<br><span style="color:var(--muted);font-size:14px">Email to info@ lands in Contact messages; block list, automatic blocking of repeat senders, and a "held back" log. Tested in the container.</span></span><span class="who gary">Gary</span></div>
+        <div class="status"><span class="dot w">6</span><span><b>Resend account, domain, two keys and the webhook</b> (<a href="#mail">Phase E</a>, steps 1, 3, 4)</span><span class="who gary">Gary</span></div>
+        <div class="status"><span class="dot w">7</span><span><b>Add Resend's DKIM and <code>send</code> records; replace the Google MX with Resend's</b> (step 2, after asking the board)</span><span class="who bill">Bill</span></div>
+        <div class="status"><span class="dot w">8</span><span><b>Deploy, set the mail secrets, run mail:check, send a test to info@</b> (steps 5 and 6)</span><span class="who gary">Gary</span></div>
         <div class="status"><span class="dot w">9</span><span><b>Retire hawthorncs.com: backup report, seed admin, your site account's email, Fly login</b> (<a href="#hawthorn">Phase F</a>, a few days later)</span><span class="who gary">Gary</span></div>
       </div>
 
@@ -242,11 +243,11 @@
             <tr><td>CNAME</td><td>www</td><td>qekld91.eaa-chapter-site-lfhcfw.fly.dev</td><td>600 s</td><td style="font-family:inherit">Edit the existing www CNAME (today it points to @). Fly's other option for www is A <code>66.241.124.21</code> + AAAA <code>2a09:8280:1::1ae:7bb7:1</code>, but that means deleting the CNAME first. Use one or the other, never both.</td></tr>
             <tr><td>TXT</td><td>_fly-ownership</td><td>app-qekld91</td><td>600 s</td><td style="font-family:inherit">Optional. Fly says it's only needed without IPv6 or behind a CDN; harmless to add.</td></tr>
             <tr><td>TXT</td><td>_fly-ownership.www</td><td>app-qekld91</td><td>600 s</td><td style="font-family:inherit">Optional, same as above</td></tr>
-            <tr><td>TXT</td><td>google._domainkey</td><td>from Google Admin → Gmail → Authenticate email</td><td>1 hour</td><td style="font-family:inherit">Phase E, DKIM for chapter mail. Paste exactly; independent of the switch</td></tr>
+            <tr><td>TXT / MX</td><td>resend._domainkey, send, @ (MX)</td><td>from the Resend dashboard</td><td>1 hour</td><td style="font-family:inherit">Phase E. See <a href="#mail">step 2</a>; the MX change replaces Google's</td></tr>
           </tbody>
         </table>
       </div>
-      <div class="callout danger"><p><b>Bill: do not change or delete the existing MX, TXT, _dmarc, _domainconnect or NS records.</b> Chapter email runs through Google Workspace on those. The only TXT record to <i>add</i> is the new <code>google._domainkey</code> (Phase E). Decline any GoDaddy offer to reset DNS to defaults.</p></div>
+      <div class="callout danger"><p><b>Bill: do not change or delete the existing TXT, _dmarc, _domainconnect, pay or NS records.</b> The MX records change only in <a href="#mail">Phase E</a>, step 2, when Resend's replace Google's. Decline any GoDaddy offer to reset DNS to defaults.</p></div>
     </section>
 
     <!-- 1 -->
@@ -321,10 +322,11 @@
             <tr><td>CNAME</td><td>www</td><td class="mono">eaa1699.org (shown as @)</td><td><span class="tag change">CHANGE</span></td><td>Point to <code>qekld91.eaa-chapter-site-lfhcfw.fly.dev</code> (the value <code>fly certs setup</code> gave).</td></tr>
             <tr><td>CNAME</td><td>_acme-challenge</td><td>(none)</td><td><span class="tag add">ADD</span></td><td>Value from <code>fly certs setup</code> (or <code>fly certs show</code>). It lets Fly issue the certificate <i>before</i> traffic moves. Leave it in place: Fly uses it for renewals.</td></tr>
             <tr><td>CNAME</td><td>_acme-challenge.www</td><td>(none)</td><td><span class="tag add">ADD</span></td><td>The same, for <code>www</code>.</td></tr>
-            <tr><td>MX</td><td>@</td><td class="mono">aspmx.l.google.com + alt1–alt4</td><td><span class="tag keep">DON'T TOUCH</span></td><td><b>Chapter email (Google Workspace).</b> If these change, mail to info@eaa1699.org stops arriving.</td></tr>
-            <tr><td>TXT</td><td>@</td><td class="mono">v=spf1 include:dc-aa8e722993._spfm…</td><td><span class="tag keep">DON'T TOUCH</span></td><td>SPF for Google mail. There must be exactly one SPF record.</td></tr>
+            <tr><td>MX</td><td>@</td><td class="mono">aspmx.l.google.com + alt1–alt4</td><td><span class="tag change">REPLACE (Phase E)</span></td><td>Point at Google, which was never made to work (info@ bounces). Keep them through the domain switch; in Phase E, Resend's receiving MX replaces all five.</td></tr>
+            <tr><td>TXT</td><td>@</td><td class="mono">v=spf1 include:dc-aa8e722993._spfm…</td><td><span class="tag keep">DON'T TOUCH</span></td><td>SPF for the domain. There must be exactly one SPF record on @. Resend's SPF lives on <code>send</code>, so this one never needs editing.</td></tr>
             <tr><td>TXT</td><td>@</td><td class="mono">google-site-verification=…</td><td><span class="tag keep">DON'T TOUCH</span></td><td>Proves domain ownership to Google (Workspace / Search Console).</td></tr>
-            <tr><td>TXT</td><td>google._domainkey</td><td>(none)</td><td><span class="tag add">ADD (Phase E)</span></td><td>Google Workspace DKIM key, generated in the Google Admin console. Signs mail from noreply@ and info@.</td></tr>
+            <tr><td>TXT</td><td>resend._domainkey</td><td>(none)</td><td><span class="tag add">ADD (Phase E)</span></td><td>Resend's DKIM key. Signs the site's mail from noreply@ as eaa1699.org.</td></tr>
+            <tr><td>MX + TXT</td><td>send</td><td>(none)</td><td><span class="tag add">ADD (Phase E)</span></td><td>Resend's bounce handling and SPF, on the <code>send</code> subdomain only.</td></tr>
             <tr><td>TXT</td><td>_dmarc</td><td class="mono">v=DMARC1; p=quarantine; …</td><td><span class="tag keep">DON'T TOUCH</span></td><td>Email authentication policy.</td></tr>
             <tr><td>TXT</td><td>dc-aa8e722993._spfm</td><td class="mono">v=spf1 include:_spf.google.com ~all</td><td><span class="tag keep">DON'T TOUCH</span></td><td>GoDaddy's managed SPF, referenced by the root SPF record.</td></tr>
             <tr><td>CNAME</td><td>pay</td><td class="mono">paylinks.commerce.godaddy.com</td><td><span class="tag keep">DON'T TOUCH</span></td><td>GoDaddy Payments pay links (<code>pay.eaa1699.org</code>), possibly used for dues or donations. Seen in the GoDaddy screen on 22 Dec. It already serves HTTPS with a valid certificate, so the site's HSTS policy doesn't affect it.</td></tr>
@@ -356,7 +358,7 @@
 
       <div class="callout warn"><p><b>HSTS covers subdomains.</b> In production the site sends <code>Strict-Transport-Security: max-age=31536000; includeSubDomains</code>. Once a browser has visited <code>https://eaa1699.org</code>, it will refuse plain <code>http://</code> for <b>every</b> <code>*.eaa1699.org</code> name for a year. The subdomains in use today (<code>www</code>, and GoDaddy's <code>pay</code> pay-links page) both serve HTTPS, so none needs plain http. If one is ever added (a GoDaddy-hosted page, an old webmail alias), it must have HTTPS.</p></div>
 
-      <div class="callout warn"><p><b>Site email and the old mailbox (Phases E and F).</b> Change one thing at a time: domain first, then mail, then the hawthorncs address. Keep the IONOS mailbox until Google sending has worked for two weeks. Never <b>Remove</b> the hawthorncs site account, because that deletes its tools, builds and comments; edit its email instead.</p></div>
+      <div class="callout warn"><p><b>Site email and the old mailbox (Phases E and F).</b> Change one thing at a time: domain first, then mail, then the hawthorncs address. Keep the IONOS mailbox until Resend sending has worked for two weeks. Never <b>Remove</b> the hawthorncs site account, because that deletes its tools, builds and comments; edit its email instead.</p></div>
 
       <div class="callout info"><p><b>Things that keep using the <code>fly.dev</code> address, and that's fine:</b> emails already sent (their links still work), calendar subscriptions added before the switch, programs using the fly-ins API with a key, and the Fly dashboard. Both names serve the same app and data.</p></div>
     </section>
@@ -476,72 +478,91 @@ fly logs -a eaa-chapter-site-lfhcfw</pre></div>
 
         <!-- 7 -->
     <section id="mail">
-      <h2><span class="num">7</span>Site email from noreply@eaa1699.org <span class="phase" style="margin-left:4px">Phase E</span></h2>
-      <p class="sub">Yes, it's worth doing. Today the site sends through an IONOS mailbox that isn't on the chapter's domain. Once the site lives at eaa1699.org, its invitations and reset links should come from eaa1699.org too.</p>
+      <h2><span class="num">7</span>Chapter email through the site: info@ in, noreply@ out <span class="phase" style="margin-left:4px">Phase E</span></h2>
+      <p class="sub">Revised 22 December 2026 (UK time, GMT). The Google Workspace route was tried before and isn't active, and nobody has its admin. So the site does both jobs itself, with <b>Resend</b> as the mail service. Mail to <code>info@eaa1699.org</code> lands in the site's <b>Contact messages</b> inbox like a contact-form message, and editors answer it from there. The site's own mail goes out from <code>noreply@eaa1699.org</code>. Nobody needs a mailbox.</p>
 
       <div class="grid2">
-        <div class="card"><b>Today</b>
-          <div class="flow"><div class="node bad">Site<small>Fly</small></div><span class="arrow">→</span><div class="node bad">smtp.ionos.com<small>a non-chapter mailbox</small></div><span class="arrow">→</span><div class="node">Member<small>From: the IONOS address</small></div></div>
-          <p style="margin:6px 0 0;font-size:14px;color:var(--muted)">IONOS only lets a mailbox send as itself, so the From address can't be eaa1699.org while the site sends through IONOS.</p></div>
-        <div class="card"><b>After</b>
-          <div class="flow"><div class="node good">Site<small>Fly</small></div><span class="arrow">→</span><div class="node good">smtp.gmail.com<small>chapter Google Workspace</small></div><span class="arrow">→</span><div class="node">Member<small>From: noreply@eaa1699.org</small></div></div>
-          <p style="margin:6px 0 0;font-size:14px;color:var(--muted)">The chapter's mail already runs on Google Workspace (MX, SPF and DMARC all point there), so this is the natural fit. Replies go to info@eaa1699.org.</p></div>
+        <div class="card"><b>Mail in</b>
+          <div class="flow"><div class="node">Someone<small>writes to info@</small></div><span class="arrow">→</span><div class="node good">Resend<small>MX for eaa1699.org</small></div><span class="arrow">→</span><div class="node good">Site<small>/hooks/resend</small></div><span class="arrow">→</span><div class="node">Contact messages<small>reply from the site</small></div></div>
+          <p style="margin:6px 0 0;font-size:14px;color:var(--muted)">Resend sends the site a signed notice. The site checks the signature, then fetches the email from Resend with its own key, so nothing that comes from outside is trusted.</p></div>
+        <div class="card"><b>Mail out</b>
+          <div class="flow"><div class="node good">Site<small>Fly</small></div><span class="arrow">→</span><div class="node good">smtp.resend.com<small>DKIM-signed as eaa1699.org</small></div><span class="arrow">→</span><div class="node">Member<small>From: noreply@eaa1699.org</small></div></div>
+          <p style="margin:6px 0 0;font-size:14px;color:var(--muted)">Invitations, resets, notices, reminders and replies to contact messages. Reply-To is info@, so a member who hits Reply lands back in the site's inbox.</p></div>
       </div>
 
-      <div class="callout info"><p><b>Why Google Workspace and not IONOS:</b> eaa1699.org's mail lives at Google, and the SPF record allows only Google to send for the domain. Mail claiming to be @eaa1699.org but sent by IONOS would fail SPF, and the domain's DMARC policy is <code>p=quarantine</code>, so it would go to spam. Sending through Google passes SPF straight away, and DKIM too once step 3 is done.</p></div>
-
-      <h3>Choices to make first</h3>
-      <div class="grid2">
-        <div class="card"><b>A dedicated user <code>noreply@eaa1699.org</code></b> <span class="tag keep">recommended</span>
-          <p style="margin:6px 0 0;font-size:15px">Its own account and app password, so the site's credential gives access only to an empty mailbox, not to info@. Under Google Workspace for Nonprofits (the chapter is a 501(c)(3)), an extra user is normally free. On a paid plan it's one Business Starter seat. Check which plan the chapter is on.</p></div>
-        <div class="card"><b>An alias on an existing user</b>
-          <p style="margin:6px 0 0;font-size:15px">No extra seat: add <code>noreply@</code> as an alias of an existing user (info@, say) and add it in that user's Gmail <i>Send mail as</i>. The downside is that the site's app password then opens that person's whole mailbox. Fine if seats cost money; less tidy.</p></div>
+      <h3>What keeps the spam out (built into the site)</h3>
+      <div class="card">
+        <ul style="margin:0">
+          <li><b>Only real mail to info@.</b> Mail to any other address at the domain, bounces, out-of-office replies and mailing lists are dropped. So is mail that fails the sender checks (a DMARC fail, or SPF and DKIM both failing), which is how forged senders show up.</li>
+          <li><b>Block list.</b> Each message in the inbox has <b>Block sender</b> and <b>Block all @domain</b> buttons. The <b>Blocked senders</b> list at the bottom of the page adds or removes an address or domain by hand. Blocking all of gmail.com and similar is refused. A domain block covers its subdomains too.</li>
+          <li><b>Automatic blocking.</b> Anyone who isn't a member and sends more than 5 messages in an hour, or 10 in a day, by email or the website form, is blocked automatically. Members are never blocked: their extra messages are held back until the day is out. The limits are <code>INBOUND_MAX_PER_HOUR</code> and <code>INBOUND_MAX_PER_DAY</code>.</li>
+          <li><b>Silent.</b> A blocked sender is never told. The form still says "sent", and Resend still gets an OK, so a spammer learns nothing. <b>Recently held back</b> on the same page shows each sender and subject, and why it was held, so a mistake can be unblocked. The text of a dropped message is never kept.</li>
+          <li><b>Text only.</b> Attachments and HTML are never stored or shown; the message notes how many attachments there were.</li>
+        </ul>
       </div>
-      <div class="callout warn"><p><b>Pick the exact spelling once:</b> <code>noreply@</code> or <code>no-reply@</code>. The app's built-in fallback is <code>no-reply@eaa1699.org</code>, but either works as long as <code>MAIL_FROM</code> and <code>SMTP_USER</code> use the same address. This guide uses <code>noreply@</code>.</p></div>
+
+      <div class="callout warn"><p><b>Cost: plan on Resend Pro, $20 a month.</b> The free plan allows 100 emails a day and 3,000 a month, and <b>received mail counts too</b>. The site sends one email per member, so one meeting notice to the roughly 80 members is about 80. A notice and a reminder on the same day, plus any spam that arrives, goes past 100. Mail over the limit waits in the site's queue, is retried for about five hours, then shows as failed in the activity log. Free is fine for setting up and testing. Switch to Pro before the first all-members notice. Check the current prices on resend.com/pricing before you pay.</p></div>
+      <div class="callout danger"><p><b>Before Bill changes the MX records:</b> the five Google MX records go, so any mailbox anyone still has at Google for @eaa1699.org stops receiving. You've been told Google was never made to work, and info@ bounces today ("info wasn't found"), so this is very likely nobody. <b>Ask the board once</b> whether anyone gets mail at an @eaa1699.org address, and screenshot the five MX records first so they can go back (see <a href="#rollback">Rollback</a>).</p></div>
 
       <h3>Steps</h3>
       <ol class="steps">
-        <li><strong>Find where Workspace is managed <span class="where gd">GoDaddy</span><span class="who gary">Gary</span></strong>
-          The DNS hints that the chapter's Google Workspace may have been bought <b>through GoDaddy</b>. The SPF record uses GoDaddy's managed include (<code>dc-…._spfm</code>), and DMARC reports go to <code>onsecureserver.net</code>, a GoDaddy address. In GoDaddy, open <b>My Products</b> and look for a <b>Google Workspace</b> (or "Email &amp; Office") section.
+        <li><strong>Create the Resend account and add the domain <span class="where gd" style="background:#eef;color:#333">resend.com</span><span class="who gary">Gary</span></strong>
+          Sign up with a chapter address you'll keep (not hawthorncs). Then <b>Domains → Add domain</b>: <code>eaa1699.org</code>. Choose the US East (<code>us-east-1</code>) region, nearest to the members and to Fly. Turn on <b>Receiving</b> for the domain. Resend then lists the DNS records to add. Copy them exactly; the values below show only their shape.</li>
+        <li><strong>Add the records at GoDaddy <span class="where gd">GoDaddy</span><span class="who bill">Bill</span></strong>
+          GoDaddy wants the name <i>without</i> <code>.eaa1699.org</code> on the end.
+          <div class="card" style="overflow-x:auto;margin-top:8px">
+            <table class="values">
+              <thead><tr><th>Type</th><th>Name</th><th>Value</th><th>Note</th></tr></thead>
+              <tbody>
+                <tr><td>TXT</td><td>resend._domainkey</td><td>p=MIGfMA0… (from Resend)</td><td style="font-family:inherit">DKIM: signs the site's mail as eaa1699.org, which is what passes DMARC</td></tr>
+                <tr><td>MX</td><td>send</td><td>feedback-smtp.us-east-1.amazonses.com, priority 10</td><td style="font-family:inherit">Bounces for outgoing mail. On <code>send</code>, not @</td></tr>
+                <tr><td>TXT</td><td>send</td><td>v=spf1 include:amazonses.com ~all</td><td style="font-family:inherit">SPF for <code>send</code> only. <b>The SPF record on @ stays as it is</b></td></tr>
+                <tr><td>MX</td><td>@</td><td>the receiving value from Resend, priority 10</td><td style="font-family:inherit">Replaces the 5 Google MX records. <b>Do this one last</b>, once the webhook and secrets (steps 4 and 5) are live, and only after the warning above.</td></tr>
+              </tbody>
+            </table>
+          </div>
+          The first three can go in straight away. Resend sending works with just those. When the MX change comes, delete the five Google MX records (aspmx.l.google.com and alt1 to alt4) and add Resend's in their place; Resend must be the only MX. Leave SPF on @, <code>_dmarc</code>, google-site-verification, <code>pay</code>, <code>_domainconnect</code>, the Fly records and NS alone. Back in Resend, click <b>Verify</b>; it usually goes green within the hour.</li>
+        <li><strong>Make two API keys <span class="where gd" style="background:#eef;color:#333">resend.com</span><span class="who gary">Gary</span></strong>
+          <b>API Keys → Create</b>, twice. Each is shown <b>once</b>, so paste it straight into the Fly dashboard in step 5.
           <ul>
-            <li><b>If it's there:</b> seats are bought and billed in GoDaddy. Add the noreply@ user there (often <b>Manage → Add user / Add account</b>), which may cost a seat at GoDaddy's price. Its <b>Admin Console</b> link opens admin.google.com for steps 3 and 4.</li>
-            <li><b>If it's not:</b> the chapter has Google Workspace directly with Google. Sign in at admin.google.com with a super-admin account. Billing is under <b>Billing → Subscriptions</b>, which also shows whether it's the free Nonprofits edition.</li>
-          </ul>
-          Either way, note how many users exist and whether <code>info@</code> is a user, an alias or a group (<b>Directory → Users</b>, and <b>Directory → Groups</b>).</li>
-        <li><strong>Create the account <span class="where gd" style="background:#e8f0fe;color:#1a56b8">Google Admin</span><span class="who gadmin">Workspace admin</span></strong>
-          admin.google.com → <b>Directory → Users → Add new user</b>: first name <i>EAA 1699</i>, last name <i>Website</i>, email <code>noreply@eaa1699.org</code>. Give it a long random password and store it in the chapter's password manager; nobody needs to sign in to it day to day.</li>
-        <li><strong>Turn on 2-Step Verification and make an app password <span class="where gd" style="background:#e8f0fe;color:#1a56b8">Google</span><span class="who gadmin">Workspace admin</span></strong>
-          App passwords need 2-Step Verification on the account. If the option is missing, the admin must allow it under <b>Security → Authentication → 2-step verification</b> ("Allow users to turn on"). Sign in as noreply@, turn on 2-Step Verification (with a chapter phone or authenticator), then open <b>myaccount.google.com/apppasswords</b>, name it <i>eaa1699 website</i>, and copy the 16-character password. Google shows it <b>once</b>. Pass it to Gary privately (in person, by phone, or through a password manager share), <b>not</b> by plain email or chat.</li>
-        <li><strong>Switch on DKIM for eaa1699.org <span class="where gd" style="background:#e8f0fe;color:#1a56b8">Google Admin</span><span class="where gd">GoDaddy</span><span class="who gadmin">Workspace admin</span><span class="who bill">Bill</span></strong>
-          There's no DKIM record for the domain today (<code>google._domainkey</code> is empty), so Google-sent mail is currently passing DMARC on SPF alone. In admin.google.com → <b>Apps → Google Workspace → Gmail → Authenticate email</b>, choose eaa1699.org, <b>Generate new record</b> (2048-bit, prefix <code>google</code>). Bill adds it at GoDaddy as a <b>TXT</b> record, name <code>google._domainkey</code>, value pasted exactly. Wait up to an hour (often less), then click <b>Start authentication</b>. This also helps the chapter's ordinary email from info@.</li>
-        <li><strong>Optional: catch bounces <span class="where gd" style="background:#e8f0fe;color:#1a56b8">Gmail</span><span class="who gadmin">Workspace admin</span></strong>
-          Bounces ("address not found") come back to noreply@. Either set a Gmail filter there to forward them to info@, or glance at it monthly. The site's activity log already shows messages that fail outright.</li>
-        <li><strong>Point the site at Google <span class="where pc">PowerShell</span><span class="who gary">Gary</span></strong>
-          The non-secret mail settings first. In this app they're kept as secrets alongside the password; see RUNBOOK → Secrets.
-          <div class="codewrap"><span class="lang">PowerShell</span><button class="copy">Copy</button><pre>fly secrets set --stage -a eaa-chapter-site-lfhcfw `
-  SMTP_HOST=smtp.gmail.com `
-  SMTP_PORT=587 `
-  SMTP_SECURE=0 `
-  SMTP_REQUIRE_TLS=1 `
-  SMTP_USER=noreply@eaa1699.org `
-  'MAIL_FROM=EAA Chapter 1699 &lt;noreply@eaa1699.org&gt;' `
-  MAIL_REPLY_TO=info@eaa1699.org</pre></div>
-          Then the app password, typed at a hidden prompt so it never lands in PowerShell history or on screen. The spaces Google shows are stripped:
-          <div class="codewrap"><span class="lang">PowerShell 5.1 or 7</span><button class="copy">Copy</button><pre>$s = Read-Host 'Google app password' -AsSecureString
-$p = [Runtime.InteropServices.Marshal]::PtrToStringAuto([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) -replace '\s',''
-"SMTP_PASS=$p" | fly secrets import --stage -a eaa-chapter-site-lfhcfw
-Remove-Variable s, p
-fly secrets deploy -a eaa-chapter-site-lfhcfw</pre></div>
-          <code>--stage</code> holds every change until <code>fly secrets deploy</code>, so there's one restart. If it's done together with Phase D, the <code>fly.toml</code> deploy applies the staged secrets too, so skip <code>fly secrets deploy</code>. The <code>MAIL_FROM</code> pair is in single quotes because of the <code>&lt; &gt;</code>.
-          <span class="donenote" style="background:var(--sky)"><b>Or in the Fly dashboard</b> (fly.io → eaa-chapter-site-lfhcfw → <b>Secrets</b>): edit or add each name above with its value. Type the app password straight into the value box; it never touches a command line. The dashboard can't show existing values, only names. If it lists the changes as pending, apply them with its deploy button, which gives one restart for the lot. Leave every other secret alone.</span></li>
+            <li><i>eaa1699 site sending</i>: permission <b>Sending access</b>, domain eaa1699.org. This is the SMTP password.</li>
+            <li><i>eaa1699 site receiving</i>: permission <b>Full access</b>. The site needs it to read received mail. It never leaves the Fly secrets.</li>
+          </ul></li>
+        <li><strong>Create the webhook <span class="where gd" style="background:#eef;color:#333">resend.com</span><span class="who gary">Gary</span></strong>
+          <b>Webhooks → Add endpoint</b>: URL <code>https://eaa1699.org/hooks/resend</code>, event <b>email.received</b> only. Open it and copy the <b>signing secret</b> (it starts <code>whsec_</code>).</li>
+        <li><strong>Set the Fly secrets <span class="where fly">Fly dashboard</span><span class="who gary">Gary</span></strong>
+          <b>Deploy the new code first</b> (it changes nothing until these are set). Then fly.io → eaa-chapter-site-lfhcfw → <b>Secrets</b>. Set each of these, typing values straight into the box. If the dashboard holds them as pending, deploy them together for one restart.
+          <div class="card" style="overflow-x:auto;margin-top:8px">
+            <table class="values">
+              <thead><tr><th>Name</th><th>Value</th></tr></thead>
+              <tbody>
+                <tr><td>SMTP_HOST</td><td>smtp.resend.com</td></tr>
+                <tr><td>SMTP_PORT</td><td>587</td></tr>
+                <tr><td>SMTP_SECURE</td><td>0</td></tr>
+                <tr><td>SMTP_USER</td><td>resend</td></tr>
+                <tr><td>SMTP_PASS</td><td>the <i>sending</i> key</td></tr>
+                <tr><td>MAIL_FROM</td><td>EAA Chapter 1699 &lt;noreply@eaa1699.org&gt;</td></tr>
+                <tr><td>MAIL_REPLY_TO</td><td>info@eaa1699.org</td></tr>
+                <tr><td>RESEND_API_KEY</td><td>the <i>full-access</i> key</td></tr>
+                <tr><td>RESEND_WEBHOOK_SECRET</td><td>the whsec_… signing secret</td></tr>
+                <tr><td>CONTACT_EMAIL</td><td>a real address that should be told about new messages, <b>not</b> info@</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <code>INBOUND_ADDRESSES=info@eaa1699.org</code> is already in <code>fly.toml</code> (a setting, not a secret), so it comes with the code deploy. Inbound mail switches on only when the address, the key and the webhook secret are all there. Until then <code>/hooks/resend</code> answers 404.
+          <span class="donenote" style="background:var(--sky)"><b>About <code>CONTACT_EMAIL</code>:</b> the site emails a "new message" notice there, and to anyone switched on under <b>Copied on → Contact</b> on the People page. If it were info@, the notice would come straight back in. The site refuses to do that, so with <code>CONTACT_EMAIL</code> left as info@ only the Copied-on people are told. Either way works; just make sure someone is told.</span></li>
         <li><strong>Prove it <span class="where pc">PowerShell</span><span class="who gary">Gary</span></strong>
-          <div class="codewrap"><span class="lang">PowerShell</span><button class="copy">Copy</button><pre>fly logs -a eaa-chapter-site-lfhcfw     <span class="c"># expect "Mail: SMTP via smtp.gmail.com:587"</span>
+          <div class="codewrap"><span class="lang">PowerShell</span><button class="copy">Copy</button><pre>fly logs -a eaa-chapter-site-lfhcfw     <span class="c"># expect "Mail: SMTP via smtp.resend.com:587"</span>
 fly ssh console -a eaa-chapter-site-lfhcfw -C "/app/scripts/start.sh npm run mail:check -- you@your-address"</pre></div>
-          Replace <code>you@your-address</code> with an outside address you can read (not @eaa1699.org, so the test leaves Google). In the message, "Show original" should read <b>From: noreply@eaa1699.org</b>, <b>SPF: PASS</b> and <b>DMARC: PASS</b>, plus <b>DKIM: PASS</b> once step 3 is live. Then do a real one: request a password reset for your own account and check the link and sender.</li>
+          <ul>
+            <li><b>Out:</b> in the test message, "Show original" reads <b>From: noreply@eaa1699.org</b> with <b>DKIM: PASS</b> and <b>DMARC: PASS</b>. Then request a password reset for your own account.</li>
+            <li><b>In:</b> from a personal Gmail or Outlook account, write to info@eaa1699.org. Within a minute it appears in <b>Contact messages</b> with a blue <b>Email</b> tag. Reply from the site; the reply arrives From noreply@ and your reply-to-it comes back into the inbox.</li>
+            <li><b>Not in:</b> mail to <code>sales@eaa1699.org</code> doesn't appear, and shows under <b>Recently held back</b> as "Sent to an address we do not use".</li>
+            <li>In Resend → <b>Webhooks</b>, deliveries show <b>200</b>. A 401 means the webhook secret doesn't match; a 404 means one of the three settings is missing.</li>
+          </ul></li>
       </ol>
 
-      <div class="callout danger"><p><b>Careful:</b> if Google refuses the login, <code>mail:check</code> reports an authentication error and queued mail waits. The site keeps working and retries for about five hours. Fix it or roll back (<a href="#rollback">Rollback</a>) within that window. <b>Keep the IONOS mailbox for at least two weeks</b>, so going back is just re-setting the old values.</p></div>
-      <div class="callout info"><p><b>Limits:</b> a Workspace account can send about 2,000 messages a day, far more than the chapter's invitations, resets and notices. Member-to-member messages still set Reply-To to the sender, so replies go to the right person.</p></div>
+      <div class="callout danger"><p><b>Careful:</b> if Resend refuses the login, <code>mail:check</code> reports an authentication error and queued mail waits. The site keeps working and retries for about five hours. Fix it or roll back within that window. <b>Keep the IONOS mailbox for at least two weeks</b>, so going back is just re-setting the old values.</p></div>
     </section>
 
     <!-- 8 -->
@@ -613,13 +634,13 @@ fly secrets deploy -a eaa-chapter-site-lfhcfw</pre></div>
       </div>
 
       <div class="card">
-        <h3 style="margin-top:0">Chapter mail (Google Workspace) <span class="risk h">DNS</span></h3>
+        <h3 style="margin-top:0">Chapter mail (after Phase E) <span class="risk h">DNS</span></h3>
         <ul class="checks">
-          <li><label><input type="checkbox" data-k="g1"><span><b>Mail <i>to</i> info@eaa1699.org arrives</b><span class="why">Send from a personal Gmail or Outlook account. This proves the MX records survived.</span></span></label></li>
+          <li><label><input type="checkbox" data-k="g1"><span><b>Mail <i>to</i> info@eaa1699.org arrives in Contact messages</b><span class="why">Send from a personal Gmail or Outlook account. It shows with a blue Email tag within a minute, and whoever is told about new messages gets the notice.</span></span></label></li>
+          <li><label><input type="checkbox" data-k="g6"><span><b>Blocking works</b><span class="why">Block your personal address from that message, send again: nothing new in the inbox, and it shows under Recently held back. Then Unblock it.</span></span></label></li>
           <li><label><input type="checkbox" data-k="g3"><span><b>Site mail comes From noreply@eaa1699.org</b> (after Phase E)<span class="why">An invitation or reset shows "EAA Chapter 1699 &lt;noreply@eaa1699.org&gt;", Reply-To info@eaa1699.org, and SPF, DKIM and DMARC all PASS under "Show original".</span></span></label></li>
-          <li><label><input type="checkbox" data-k="g4"><span><b>Replying to a site email reaches info@</b> (after Phase E)<span class="why">Reply to the test message and check it lands in info@, not noreply@.</span></span></label></li>
+          <li><label><input type="checkbox" data-k="g4"><span><b>Replying to a site email reaches info@</b> (after Phase E)<span class="why">Reply to the test message: it lands in the site's Contact messages, not anywhere called noreply@.</span></span></label></li>
           <li><label><input type="checkbox" data-k="g5"><span><b>Backup report reaches the new address</b> (after Phase F)<span class="why">With <code>BACKUP_REPORT_WHEN=problem</code> it's only sent when something's wrong. To test once, set it to <code>always</code> for a day.</span></span></label></li>
-          <li><label><input type="checkbox" data-k="g2"><span><b>Mail <i>from</i> an @eaa1699.org address isn't in spam</b><span class="why">Proves SPF and DMARC survived. In Gmail, "Show original" should show SPF and DMARC as PASS.</span></span></label></li>
         </ul>
       </div>
 
@@ -643,8 +664,8 @@ fly secrets deploy -a eaa-chapter-site-lfhcfw</pre></div>
       <h2><span class="num">10</span>Rollback</h2>
       <p class="sub">If something is wrong and can't be fixed quickly, undo in the reverse order. The fly.dev address works throughout.</p>
       <div class="grid2">
-        <div class="card"><b>After Phase E (mail through Google)</b>
-          <p style="margin:6px 0 0">Re-set the old IONOS values (<code>SMTP_HOST=smtp.ionos.com</code>, the IONOS <code>SMTP_USER</code>, its password, and <code>MAIL_FROM</code> equal to that mailbox) in the same staged way, then <code>fly secrets deploy</code>. Queued mail retries on its own. This only works while the IONOS mailbox still exists.</p></div>
+        <div class="card"><b>After Phase E (mail through Resend)</b>
+          <p style="margin:6px 0 0"><b>Sending:</b> re-set the old IONOS values (<code>SMTP_HOST=smtp.ionos.com</code>, the IONOS <code>SMTP_USER</code>, its password, and <code>MAIL_FROM</code> equal to that mailbox) and deploy them. Queued mail retries on its own. This only works while the IONOS mailbox still exists. <b>Receiving:</b> unset <code>RESEND_WEBHOOK_SECRET</code> to switch it off in the site (the webhook then gets 404), and if wanted put the five Google MX records back from the screenshot.</p></div>
         <div class="card"><b>After Phase D (BASE_URL changed)</b>
           <p style="margin:6px 0 0">Set <code>BASE_URL</code> back to <code>https://eaa-chapter-site-lfhcfw.fly.dev</code> in <code>fly.toml</code> and deploy. Emails go back to fly.dev links.</p></div>
         <div class="card"><b>After Phase C (DNS switched)</b>

@@ -337,6 +337,32 @@ export const config = {
   },
 
   /**
+   * Email to the chapter's own address (info@), received by the mail provider
+   * and posted to the site, where it lands in the contact inbox like a form
+   * message. Off unless INBOUND_ADDRESSES and the provider secrets are set.
+   * See src/lib/inbound.js and docs/custom-domain-guide.html.
+   */
+  inbound: {
+    // The addresses we answer for, comma separated. Mail to any other address
+    // at the domain (the provider accepts them all) is dropped.
+    addresses: (process.env.INBOUND_ADDRESSES || '')
+      .split(',')
+      .map((a) => a.trim().toLowerCase())
+      .filter(Boolean),
+    // Resend: the webhook's signing secret, and an API key allowed to read
+    // received email. Secrets: set with `fly secrets set`, never in fly.toml.
+    webhookSecret: (process.env.RESEND_WEBHOOK_SECRET || '').trim(),
+    apiKey: (process.env.RESEND_API_KEY || '').trim(),
+    apiBase: (process.env.RESEND_API_BASE || 'https://api.resend.com').replace(/\/+$/, ''),
+    // A sender who goes past either of these, by form or by email, is blocked
+    // automatically (members are slowed down instead, never blocked).
+    maxPerHour: int('INBOUND_MAX_PER_HOUR', 5),
+    maxPerDay: int('INBOUND_MAX_PER_DAY', 10),
+    // Longest message kept, in characters; the rest is cut with a note.
+    maxChars: int('INBOUND_MAX_CHARS', 20000),
+  },
+
+  /**
    * Origins allowed to submit forms.
    *
    * The origin check compares the browser's `Origin` header against the host

@@ -6,8 +6,10 @@
     <span class="eyebrow">Editors</span>
     <h1>Contact messages</h1>
     <p class="muted" style="max-width:65ch">
-      Everything sent through the public contact form. Reply from here and it goes
+      Everything sent through the public contact form{% if inboundOn %}, and email to
+      {{ inboundAddresses | join(' or ') }}{% endif %}. Reply from here and it goes
       out from the chapter's address, so nobody's personal email is shared in either direction.
+      Spam? Block the sender; the list is <a href="#blocked-senders">at the bottom of the page</a>.
     </p>
 
     {% if counts.waiting %}
@@ -32,6 +34,7 @@
           <article class="card" id="message-{{ m.id }}">
             <div class="card-body">
               <div class="pill-row" style="margin-bottom:.6rem">
+                {% if m.source == 'email' %}<span class="pill pill-blue" title="Arrived by email, not through the website form">Email</span>{% endif %}
                 <span class="pill">{{ m.topic or 'General' }}</span>
                 {% if m.handled_at %}
                   <span class="pill pill-green">
@@ -104,6 +107,20 @@
                     <button type="submit" class="btn btn-outline btn-sm">Reopen</button>
                   </form>
                 {% endif %}
+                <form method="post" action="{{ '' | url }}/members/admin/messages/{{ m.id }}/block"
+                      data-confirm="Block {{ m.email_masked }}? Nothing more from this address reaches the inbox, and this message is removed from the list.">
+                  <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                  <input type="hidden" name="scope" value="address">
+                  <button type="submit" class="btn btn-outline btn-sm">Block sender</button>
+                </form>
+                {% if m.domainBlockable %}
+                  <form method="post" action="{{ '' | url }}/members/admin/messages/{{ m.id }}/block"
+                        data-confirm="Block everyone at @{{ m.domain }}? Nothing more from that domain reaches the inbox.">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                    <input type="hidden" name="scope" value="domain">
+                    <button type="submit" class="btn btn-outline btn-sm">Block all @{{ m.domain }}</button>
+                  </form>
+                {% endif %}
               </div>
             </div>
           </article>
@@ -115,6 +132,83 @@
         <h3>{{ 'No messages' if filter == 'all' else 'Nothing here' }}</h3>
         <p>{{ 'Nothing has come in through the contact form yet.' if filter == 'all' else 'No messages match this filter.' }}</p>
       </div>
+    {% endif %}
+
+    <h2 id="blocked-senders" style="margin-top:3rem">Blocked senders</h2>
+    <p class="muted" style="max-width:65ch">
+      Nothing from these reaches the inbox, by form or by email, and the sender is not told.
+      Anyone who is not a member and sends more than {{ limits.perHour }} messages in an hour, or
+      {{ limits.perDay }} in a day, is added automatically. Members are never blocked
+      automatically; their extra messages are held back until the day is out.
+    </p>
+
+    {% if blockError %}<p class="err" role="alert">{{ blockError.message }}</p>{% endif %}
+    <form method="post" action="{{ '' | url }}/members/admin/senders/block" class="inline-form" style="display:flex;flex-wrap:wrap;gap:.6rem;align-items:flex-end;margin:1rem 0">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+      <div class="field" style="margin:0;flex:1 1 16rem">
+        <label for="block-pattern">Address or domain</label>
+        <input id="block-pattern" name="pattern" maxlength="254" required placeholder="name@example.com or @example.com"
+               value="{{ blockError.value if blockError }}">
+      </div>
+      <div class="field" style="margin:0;flex:1 1 14rem">
+        <label for="block-reason">Note (optional)</label>
+        <input id="block-reason" name="reason" maxlength="200" placeholder="e.g. SEO spam">
+      </div>
+      <button type="submit" class="btn btn-outline btn-sm">Block</button>
+    </form>
+
+    {% if blocks.length %}
+      <div class="table-wrap">
+        <table class="data">
+          <thead><tr><th>Blocked</th><th>Why</th><th>Stopped</th><th></th></tr></thead>
+          <tbody>
+            {% for b in blocks %}
+              <tr>
+                <td><strong>{{ b.pattern }}</strong><br>
+                  {% if b.auto %}<span class="pill pill-red pill-flush">Automatic</span>
+                  {% else %}<span class="small muted">by {{ b.first_name or 'an editor' }} {{ b.last_name or '' }}</span>{% endif %}
+                </td>
+                <td class="small">{{ b.reason or '' }}<br><span class="muted">{{ b.created_at | relative }}</span></td>
+                <td class="small">{{ b.hits }} message{{ 's' if b.hits != 1 }}{% if b.last_hit_at %}<br><span class="muted">last {{ b.last_hit_at | relative }}</span>{% endif %}</td>
+                <td>
+                  <form method="post" action="{{ '' | url }}/members/admin/senders/{{ b.id }}/unblock"
+                        data-confirm="Unblock {{ b.pattern }}?">
+                    <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                    <button type="submit" class="btn btn-outline btn-sm">Unblock</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="small muted">Nobody is blocked.</p>
+    {% endif %}
+
+    <h2 id="dropped" style="margin-top:2.5rem">Recently held back</h2>
+    <p class="muted" style="max-width:65ch">
+      What arrived in the last 30 days and did not reach the inbox. Only the sender and subject
+      are kept, never the text. If something real is here, unblock the sender and ask them to send again.
+    </p>
+    {% if drops.length %}
+      <div class="table-wrap scroll-box" style="max-height:28rem" tabindex="0" role="region" aria-label="Recently held back, scrollable">
+        <table class="data">
+          <thead><tr><th>When</th><th>From</th><th>Subject</th><th>Why</th></tr></thead>
+          <tbody>
+            {% for d in drops %}
+              <tr>
+                <td class="small">{{ d.created_at | relative }}</td>
+                <td class="small">{{ d.sender_masked }}<br><span class="muted">{{ 'email' if d.channel == 'email' else 'web form' }}</span></td>
+                <td class="small">{{ d.subject or '' }}</td>
+                <td class="small">{{ d.reason }}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      <p class="small muted">Nothing held back lately.</p>
     {% endif %}
   </div>
 </section>

@@ -43,6 +43,11 @@ export BASE_PATH="$PREFIX" TEST_MODE=$TM SCHEDULER=0
 SESSION_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
 CSRF_SECRET=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
 export SESSION_SECRET CSRF_SECRET
+# Email to info@: a throwaway webhook secret and a stand-in for Resend's API,
+# which the suite itself serves on 3199. Notifications go to a test address.
+RESEND_WEBHOOK_SECRET="whsec_$(node -e "console.log(require('crypto').randomBytes(24).toString('base64'))")"
+export RESEND_WEBHOOK_SECRET RESEND_API_KEY=re_container_test RESEND_API_BASE=http://127.0.0.1:3199
+export INBOUND_ADDRESSES=info@eaa1699.org CONTACT_EMAIL=chapter.inbox@example.com
 
 if curl -s -o /dev/null "http://localhost:$PORT/"; then
   echo "Port $PORT is busy; stop whatever is on it first." >&2

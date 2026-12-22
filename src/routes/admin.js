@@ -36,6 +36,8 @@ import { columnChart } from '../lib/stats-chart.js';
 import { parseTime } from '../../public/js/time-text.mjs';
 import * as ApiKeys from '../models/api-keys.js';
 import { radiusMiles } from '../lib/flyin-places.js';
+import * as Senders from '../models/senders.js';
+import { inboundEnabled } from '../lib/inbound.js';
 
 const router = express.Router();
 router.use(suggestLocals({ eventLocationOptions: ['events', 'location_name'] }));
@@ -854,6 +856,8 @@ function renderMessages(req, res, { status = 200, draft = null, error = null } =
   ).map((m) => ({
     ...m,
     email_masked: maskEmail(m.email),
+    domain: String(m.email).split('@')[1] ?? '',
+    domainBlockable: !BIG_MAIL_DOMAINS.has(String(m.email).split('@')[1]?.toLowerCase()),
     replies: all(
       `SELECT r.*, u.first_name AS sender_first, u.last_name AS sender_last
          FROM contact_replies r LEFT JOIN users u ON u.id = r.sent_by
@@ -865,6 +869,13 @@ function renderMessages(req, res, { status = 200, draft = null, error = null } =
     title: 'Contact messages',
     robots: 'noindex',
     messages,
+    blocks: Senders.listBlocks(),
+    drops: Senders.recentDrops(30).map((d) => ({ ...d, sender_masked: maskEmail(d.sender), reason: Senders.OUTCOMES[d.outcome] ?? d.outcome })),
+    outcomes: Senders.OUTCOMES,
+    inboundOn: inboundEnabled(),
+    inboundAddresses: config.inbound.addresses,
+    blockError: req.blockError ?? null,
+    limits: { perHour: config.inbound.maxPerHour, perDay: config.inbound.maxPerDay },
     filter,
     counts: { total: counts.total ?? 0, waiting: counts.waiting ?? 0, handled: counts.handled ?? 0 },
     draft,
@@ -969,6 +980,69 @@ router.post('/messages/:id/archive', requireEditor, writeLimiter, (req, res, nex
   audit(req, 'contact.archived', { entity: 'contact_message', entityId: message.id });
   req.flash('success', 'Removed from this list. The record is kept.');
   return req.session.save(() => res.redirect('/members/admin/messages'));
+});
+
+/* ======================= blocked senders (editors) ======================= */
+
+// Whole-domain blocks for these would shut out most of the public.
+const BIG_MAIL_DOMAINS = new Set([
+  'gmail.com', 'googlemail.com', 'outlook.com', 'hotmail.com', 'live.com', 'msn.com', 'yahoo.com',
+  'icloud.com', 'me.com', 'mac.com', 'aol.com', 'comcast.net', 'verizon.net', 'att.net',
+  'proton.me', 'protonmail.com', 'gmx.com', 'mail.com', 'zoho.com', 'charter.net', 'spectrum.net',
+]);
+
+function blockPattern(raw) {
+  const pattern = Senders.parsePattern(raw);
+  if (!pattern) return { error: 'Enter an email address (name@example.com) or a domain (@example.com).' };
+  if (pattern.startsWith('@') && BIG_MAIL_DOMAINS.has(pattern.slice(1))) {
+    return { error: `Blocking all of ${pattern} would shut out everyone who uses it. Block the one address instead.` };
+  }
+  const own = new Set(config.inbound.addresses.map((a) => a.split('@')[1]));
+  if (pattern.startsWith('@') && own.has(pattern.slice(1))) return { error: 'That is the chapter\'s own domain.' };
+  return { pattern };
+}
+
+/** Blocks the sender of a message (or their whole domain) and clears the message from the list. */
+router.post('/messages/:id/block', requireEditor, writeLimiter, (req, res, next) => {
+  const message = openMessage(req.params.id);
+  if (!message) return next();
+  const address = Senders.normalize(message.email);
+  const raw = req.body.scope === 'domain' ? `@${address.split('@')[1] ?? ''}` : address;
+  const { pattern, error } = blockPattern(raw);
+  if (error) {
+    req.flash('error', error);
+    return req.session.save(() => res.redirect('/members/admin/messages'));
+  }
+  const row = Senders.addBlock(pattern, { reason: `From the inbox (message ${message.id})`, userId: req.user.id });
+  const ts = nowIso();
+  run(
+    `UPDATE contact_messages SET handled_at = COALESCE(handled_at, ?), handled_by = COALESCE(handled_by, ?),
+            archived_at = ?, archived_by = ? WHERE id = ?`,
+    [ts, req.user.id, ts, req.user.id, message.id]
+  );
+  audit(req, 'sender.blocked', { entity: 'sender_blocklist', entityId: row.id, detail: pattern });
+  req.flash('success', `Blocked ${pattern.startsWith('@') ? `everyone at ${pattern}` : 'that sender'}. The message is removed from the list; Unblock is at the bottom of this page.`);
+  return req.session.save(() => res.redirect('/members/admin/messages'));
+});
+
+router.post('/senders/block', requireEditor, writeLimiter, (req, res) => {
+  const { pattern, error } = blockPattern(req.body.pattern);
+  if (error) {
+    req.blockError = { message: error, value: String(req.body.pattern ?? '').slice(0, 254) };
+    return renderMessages(req, res, { status: 400 });
+  }
+  const row = Senders.addBlock(pattern, { reason: String(req.body.reason ?? '').trim() || 'Added by hand', userId: req.user.id });
+  audit(req, 'sender.blocked', { entity: 'sender_blocklist', entityId: row.id, detail: pattern });
+  req.flash('success', `Blocked ${pattern}.`);
+  return req.session.save(() => res.redirect('/members/admin/messages#blocked-senders'));
+});
+
+router.post('/senders/:id/unblock', requireEditor, writeLimiter, (req, res, next) => {
+  const row = Senders.removeBlock(req.params.id);
+  if (!row) return next();
+  audit(req, 'sender.unblocked', { entity: 'sender_blocklist', entityId: row.id, detail: row.pattern });
+  req.flash('success', `Unblocked ${row.pattern}.`);
+  return req.session.save(() => res.redirect('/members/admin/messages#blocked-senders'));
 });
 
 /* ================================ site stats ============================== */

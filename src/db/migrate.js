@@ -1161,6 +1161,50 @@ const migrations = [
     ALTER TABLE flyin_events ADD COLUMN api_key_id INTEGER REFERENCES api_keys(id) ON DELETE SET NULL;
     `,
   },
+  {
+    version: 30,
+    name: 'email to info@ lands in the contact inbox; sender blocklist',
+    sql: `
+    -- Where a contact message came from: the website form, or an email to the
+    -- chapter's address received through the mail provider (src/lib/inbound.js).
+    ALTER TABLE contact_messages ADD COLUMN source TEXT NOT NULL DEFAULT 'form'
+      CHECK (source IN ('form', 'email'));
+    -- The provider's id for an emailed message, so a retried webhook cannot
+    -- file the same email twice.
+    ALTER TABLE contact_messages ADD COLUMN provider_id TEXT;
+    CREATE UNIQUE INDEX idx_contact_provider_id ON contact_messages(provider_id)
+      WHERE provider_id IS NOT NULL;
+
+    -- Senders whose mail and form messages are dropped without a word: an
+    -- exact address (name@example.com) or a whole domain (@example.com).
+    -- Added by an editor from the inbox, or automatically for a sender who
+    -- keeps sending (auto = 1).
+    CREATE TABLE sender_blocklist (
+      id          INTEGER PRIMARY KEY,
+      pattern     TEXT NOT NULL UNIQUE,
+      reason      TEXT,
+      auto        INTEGER NOT NULL DEFAULT 0,
+      created_by  INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      created_at  TEXT NOT NULL,
+      hits        INTEGER NOT NULL DEFAULT 0,
+      last_hit_at TEXT
+    );
+
+    -- Every message that arrived, accepted or not, by sender, for the "keeps
+    -- sending" rule and so an editor can see what was dropped and why. No
+    -- message text is kept here. Pruned after 30 days.
+    CREATE TABLE inbound_events (
+      id         INTEGER PRIMARY KEY,
+      channel    TEXT NOT NULL CHECK (channel IN ('form', 'email')),
+      sender     TEXT NOT NULL,
+      subject    TEXT,
+      outcome    TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX idx_inbound_events_sender ON inbound_events(sender, created_at);
+    CREATE INDEX idx_inbound_events_created ON inbound_events(created_at);
+    `,
+  },
 ];
 
 export function migrate({ quiet = false } = {}) {

@@ -37,6 +37,11 @@ primary_region = 'iad'
   # miles is about 200 nautical. Read when the app starts: change it here and
   # deploy. Members' own trips are not limited.
   FLYIN_RADIUS_MILES = '230'
+  # Addresses whose email is filed in the site's Contact messages inbox
+  # (src/lib/inbound.js). Inbound mail only switches on when the Fly secrets
+  # RESEND_API_KEY and RESEND_WEBHOOK_SECRET are also set; until then
+  # /hooks/resend answers 404. See docs/custom-domain-guide.html, Phase E.
+  INBOUND_ADDRESSES = 'info@eaa1699.org'
 
 # The persistent disk. Create it once with:
 #   fly volumes create eaa_data --region iad --size 1

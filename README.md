@@ -140,7 +140,12 @@ previews and a mobile menu.
   reads them the same way in the browser (a live "✓ 7:00 PM" or a question such
   as "Morning or evening?") and on the server (`f.time()` in `lib/validate.js`).
   The fly-out trip form uses the same field.
-- Contact-form inbox
+- **Contact inbox** — contact-form messages and, when set up, email to
+  info@ (received by Resend, `src/lib/inbound.js`), answered from the site.
+  Block a sender or a whole domain from any message; non-members who keep
+  sending are blocked automatically, members are only held back. The blocked
+  list and a log of what was held back (sender and subject, never the text)
+  are at the bottom of the page.
 - **Membership requests** — review queue for the public `/join` form; approving
   creates the account and sends an invitation, declining can optionally notify
   the applicant
@@ -441,6 +446,13 @@ configuration unless passed `--allow-live-mail`, since it triggers a password
 reset and submits the contact form on every run.
 
 See **DEPLOY.md** for provider settings and the SPF/DKIM/DMARC records.
+
+**Incoming email.** With `INBOUND_ADDRESSES`, `RESEND_API_KEY` and
+`RESEND_WEBHOOK_SECRET` set, `POST /hooks/resend` takes Resend's
+`email.received` webhook. It sits before sessions and CSRF; the Svix signature
+over the raw body is its only credential, and the email itself is then fetched
+from Resend's API rather than trusted from the caller. Without all three the
+route answers 404. Setup: Phase E of `docs/custom-domain-guide.html`.
 
 ---
 

@@ -40,6 +40,7 @@ import mediaRoutes from './routes/media.js';
 import flyinsRoutes from './routes/flyins.js';
 import memberImportRoutes from './member-import/routes.js'; // member-import: one-off, remove after the take-on
 import apiRoutes, { apiErrors } from './routes/api.js';
+import hookRoutes from './routes/hooks.js';
 
 export function createApp() {
   migrate({ quiet: true });
@@ -110,6 +111,11 @@ export function createApp() {
       setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
     })
   );
+
+  /* ------------------------------------------------------------- webhooks */
+  // Signed by the sender and verified over the raw body, so they come before
+  // the body parsers (src/routes/hooks.js). Email to info@ arrives here.
+  app.use('/hooks', hookRoutes);
 
   /* ---------------------------------------------------------------- input */
   app.use(express.urlencoded({ extended: false, limit: bodyLimits.urlencoded }));

@@ -28,6 +28,8 @@ import { checkList } from '../src/lib/flyin-import.js';
 import * as Events from '../src/models/events.js';
 import { parseTime } from '../public/js/time-text.mjs';
 import * as FlyinFeeds from '../src/lib/flyin-feeds.js';
+import { signForTest } from '../src/lib/inbound.js';
+import http from 'node:http';
 
 /**
  * This suite submits the contact form, requests an account, and triggers a
@@ -2606,6 +2608,139 @@ console.log('\nFly-outs: weather, add to calendar, dashboard, API');
 
   run('DELETE FROM flyin_events WHERE title LIKE ?', [`%${stamp}%`]);
   run('DELETE FROM api_keys WHERE name = ?', [`Smoke assistant ${stamp}`]);
+}
+
+console.log('\nEmail to info@ and blocked senders');
+if (!config.inbound.webhookSecret || !config.inbound.apiBase.startsWith('http://127.0.0.1')) {
+  console.log('  (skipped: run through scripts/container-test.sh, which sets up a stand-in for Resend)');
+} else {
+  const stamp = Date.now().toString(36);
+  const own = config.inbound.addresses[0];
+  // A stand-in for Resend's API: GET /emails/receiving/:id answers from this table.
+  const mailbox = new Map();
+  const stub = http.createServer((rq, rs) => {
+    const id = decodeURIComponent(rq.url.split('/').pop());
+    const auth = rq.headers.authorization === `Bearer ${config.inbound.apiKey}`;
+    const email = rq.url.startsWith('/emails/receiving/') && auth ? mailbox.get(id) : null;
+    rs.writeHead(email ? 200 : 404, { 'content-type': 'application/json' });
+    rs.end(JSON.stringify(email ?? { message: 'not found' }));
+  });
+  await new Promise((ok) => stub.listen(Number(new URL(config.inbound.apiBase).port), '127.0.0.1', ok));
+
+  let n = 0;
+  const mail = (fromAddr, extra = {}) => {
+    const id = `smoke-${stamp}-${(n += 1).toString().padStart(3, '0')}`;
+    mailbox.set(id, {
+      id,
+      from: fromAddr,
+      to: [own],
+      subject: `Hangar question ${stamp} #${n}`,
+      headers: { from: `Pat Sender <${fromAddr}>` },
+      text: `Hello, this is test email ${n}.`,
+      authentication: { spf: 'pass', dkim: 'pass', dmarc: 'pass' },
+      attachments: [],
+      ...extra,
+    });
+    return id;
+  };
+  const deliver = async (id, { sign = true, secret = config.inbound.webhookSecret, ts } = {}) => {
+    const body = JSON.stringify({ type: 'email.received', created_at: new Date().toISOString(), data: { email_id: id } });
+    const headers = { 'content-type': 'application/json', ...(sign ? signForTest(body, secret, undefined, ts) : {}) };
+    const res = await fetch(`${BASE}/hooks/resend`, { method: 'POST', headers, body });
+    return { status: res.status, json: await res.json().catch(() => ({})) };
+  };
+  const filed = (id) => get('SELECT * FROM contact_messages WHERE provider_id = ?', [id]);
+
+  let id = mail(`pat.${stamp}@example.org`);
+  let r = await deliver(id, { sign: false });
+  record(r.status === 401 && !filed(id), 'an unsigned webhook is refused', `-> ${r.status}`);
+  r = await deliver(id, { secret: `whsec_${crypto.randomBytes(24).toString('base64')}` });
+  record(r.status === 401 && !filed(id), 'one signed with the wrong secret is refused', `-> ${r.status}`);
+  r = await deliver(id, { ts: Math.floor(Date.now() / 1000) - 600 });
+  record(r.status === 401 && !filed(id), 'a replayed one (ten minutes old) is refused', `-> ${r.status}`);
+
+  r = await deliver(id);
+  const row = filed(id);
+  record(r.status === 200 && r.json.outcome === 'accepted' && row?.source === 'email', 'a signed one is fetched and filed in the contact inbox', `-> ${r.status} ${r.json.outcome}`);
+  record(row?.name === 'Pat Sender' && row?.topic === `Email: Hangar question ${stamp} #1` && row?.message.includes('test email 1'), 'with the name from the From header, the subject as topic, and the text');
+  r = await deliver(id);
+  record(r.json.outcome === 'duplicate' && get('SELECT COUNT(*) AS n FROM contact_messages WHERE provider_id = ?', [id]).n === 1, 'a repeated notice files nothing twice', r.json.outcome);
+  record(!get("SELECT id FROM email_outbox WHERE to_addr = ? AND subject LIKE ?", [own, `%${stamp}%`]), 'the notification never goes to the address that receives it (no loop)');
+
+  r = await deliver(mail(`html.${stamp}@example.org`, { text: '', html: '<p>Line one &amp; more</p><script>alert(1)</script><p>Line <b>two</b></p>' }));
+  const htmlRow = get('SELECT message FROM contact_messages WHERE email = ?', [`html.${stamp}@example.org`]);
+  record(htmlRow && htmlRow.message === 'Line one & more\nLine two', 'an HTML-only email is kept as plain text, scripts and tags gone', JSON.stringify(htmlRow?.message));
+
+  const drops = [
+    ['not_ours', mail(`x.${stamp}@example.org`, { to: [`sales@${own.split('@')[1]}`] }), 'mail to an address we do not use'],
+    ['automated', mail(`ooo.${stamp}@example.org`, { headers: { from: `ooo.${stamp}@example.org`, 'auto-submitted': 'auto-replied' } }), 'an out-of-office reply'],
+    ['automated', mail(`mailer-daemon@example.org`), 'a bounce'],
+    ['failed_checks', mail(`forged.${stamp}@example.org`, { authentication: { spf: 'pass', dkim: 'fail', dmarc: 'fail' } }), 'a sender that fails DMARC'],
+    ['empty', mail(`blank.${stamp}@example.org`, { text: '   ' }), 'an empty email'],
+  ];
+  for (const [want, did, label] of drops) {
+    r = await deliver(did);
+    record(r.status === 200 && r.json.outcome === want && !filed(did), `${label} is dropped (${want})`, r.json.outcome);
+  }
+
+  // Keeps sending: blocked automatically on the one past the hourly limit.
+  const flood = `flood.${stamp}@spam.example`;
+  const outcomes = [];
+  for (let i = 0; i <= config.inbound.maxPerHour; i += 1) outcomes.push((await deliver(mail(flood))).json.outcome);
+  const auto = get('SELECT * FROM sender_blocklist WHERE pattern = ?', [flood]);
+  record(outcomes.slice(0, -1).every((o) => o === 'accepted') && outcomes.at(-1) === 'auto_blocked' && auto?.auto === 1,
+    `a stranger sending more than ${config.inbound.maxPerHour} in an hour is blocked automatically`, outcomes.join(','));
+  r = await deliver(mail(flood));
+  record(r.json.outcome === 'blocked', 'and stays blocked', r.json.outcome);
+
+  // A member is slowed, never blocked.
+  const member = Users.findByEmail(EMAIL);
+  const memberOut = [];
+  for (let i = 0; i <= config.inbound.maxPerHour; i += 1) memberOut.push((await deliver(mail(member.email))).json.outcome);
+  record(memberOut.at(-1) === 'slowed' && !get('SELECT id FROM sender_blocklist WHERE pattern = ?', [member.email]),
+    'a member who sends too often is held back but not blocked', memberOut.join(','));
+
+  // The website form obeys the same list, and says "sent" either way.
+  let page = await req('/contact');
+  const before = get('SELECT COUNT(*) AS n FROM contact_messages').n;
+  r = await req('/contact', { method: 'POST', body: { _csrf: csrfFrom(page.text), name: 'Flood', email: flood, topic: 'General question', message: 'Trying the website form instead of email.', rendered_at: String(Date.now() - 9000) } });
+  record(r.status === 302 && /sent=1/.test(r.res.headers.get('location') ?? '') && get('SELECT COUNT(*) AS n FROM contact_messages').n === before,
+    'a blocked sender using the contact form is told it was sent, and nothing is filed', `-> ${r.status}`);
+
+  // The editor's page.
+  page = await req('/members/admin/messages');
+  record(page.status === 200 && page.text.includes('title="Arrived by email, not through the website form"') && page.text.includes('id="blocked-senders"') && page.text.includes(flood),
+    'the inbox marks email, and lists blocked senders');
+  record(page.text.includes('Kept sending; blocked automatically') && page.text.includes('Failed sender checks'), 'and says why recent mail was held back');
+  const gmail = Number(run(`INSERT INTO contact_messages (name, email, message, created_at) VALUES ('G', ?, 'hi', ?)`, [`g.${stamp}@gmail.com`, new Date().toISOString()]).lastInsertRowid);
+  page = await req('/members/admin/messages');
+  record(!page.text.includes('Block all @gmail.com') && page.text.includes(`Block all @example.org`), 'there is no button to block all of gmail.com');
+  r = await req(`/members/admin/messages/${gmail}/block`, { method: 'POST', body: { _csrf: csrfFrom(page.text), scope: 'domain' } });
+  record(r.status === 302 && !get("SELECT id FROM sender_blocklist WHERE pattern = '@gmail.com'"), 'and a forged request for it is refused');
+
+  r = await req(`/members/admin/messages/${row.id}/block`, { method: 'POST', body: { _csrf: csrfFrom(page.text), scope: 'domain' } });
+  const domainBlock = get("SELECT * FROM sender_blocklist WHERE pattern = '@example.org'");
+  record(r.status === 302 && domainBlock && !domainBlock.auto && get('SELECT archived_at FROM contact_messages WHERE id = ?', [row.id]).archived_at,
+    'Block all @domain from a message blocks the domain and clears the message');
+  r = await deliver(mail(`someone.else.${stamp}@mail.example.org`));
+  record(r.json.outcome === 'blocked', 'a domain block covers its subdomains too', r.json.outcome);
+
+  page = await req('/members/admin/messages');
+  r = await req('/members/admin/senders/block', { method: 'POST', body: { _csrf: csrfFrom(page.text), pattern: 'not an address' } });
+  record(r.status === 400 && r.text.includes('Enter an email address'), 'a nonsense entry is refused with a reason', `-> ${r.status}`);
+  r = await req('/members/admin/senders/block', { method: 'POST', body: { _csrf: csrfFrom(page.text), pattern: `Seo.${stamp}@Spam.Example`, reason: 'SEO spam' } });
+  record(r.status === 302 && get('SELECT id FROM sender_blocklist WHERE pattern = ?', [`seo.${stamp}@spam.example`]), 'an editor can block an address by hand (case does not matter)');
+
+  r = await req(`/members/admin/senders/${auto.id}/unblock`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  record(r.status === 302 && !get('SELECT id FROM sender_blocklist WHERE id = ?', [auto.id]), 'Unblock removes an entry');
+  r = await deliver(mail(flood));
+  record(r.json.outcome === 'accepted', 'and the unblocked sender starts with a clean slate, not straight back on the list', r.json.outcome);
+  record(get("SELECT COUNT(*) AS n FROM audit_log WHERE action IN ('sender.blocked', 'sender.blocked.auto', 'sender.unblocked')").n >= 4, 'blocking and unblocking are in the activity log');
+
+  stub.close();
+  run('DELETE FROM sender_blocklist');
+  run('DELETE FROM inbound_events');
+  run("DELETE FROM contact_messages WHERE provider_id LIKE ? OR id = ?", [`smoke-${stamp}-%`, gmail]);
 }
 
 console.log('\nCleanup');

@@ -18,6 +18,8 @@ import {
 } from '../lib/mailer.js';
 import { hashIp } from '../lib/tokens.js';
 import { audit } from '../lib/audit.js';
+import * as Senders from '../models/senders.js';
+import { notificationRecipients } from '../lib/inbound.js';
 import { recordEvent, humanRequest, markAction } from '../lib/stats.js';
 import { mapUrl } from '../views/filters.js';
 import * as Seo from '../lib/seo.js';
@@ -193,6 +195,14 @@ router.post(
       throw err;
     }
 
+    // Blocked senders, and anyone who keeps sending, are dropped without a word
+    // (src/models/senders.js). Same list as email to info@.
+    const screened = Senders.screen({ channel: 'form', sender: data.email, subject: data.topic });
+    if (!screened.ok) {
+      audit(req, 'contact.dropped', { detail: screened.outcome });
+      return res.redirect('/contact?sent=1');
+    }
+
     run(
       `INSERT INTO contact_messages (name, email, topic, message, ip_hash, user_agent, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?)`,
@@ -207,17 +217,23 @@ router.post(
       ]
     );
 
+    Senders.recordEvent({ channel: 'form', sender: data.email, subject: data.topic, outcome: 'accepted' });
+
     markAction(req); // sending a message is what we hope people do
-    await sendMail({
-      to: config.site.contactEmail,
-      // Members an administrator has switched on (People tab) are copied.
-      cc: Users.ccRecipients('contact'),
-      // So an officer can just hit reply. Safe to expose here in a way it is
-      // not in the Tool Locker: the sender gave this address for the express
-      // purpose of being replied to.
-      replyTo: data.email,
-      ...contactNotificationEmail(data),
-    });
+    // The chapter address plus members an administrator has switched on (People
+    // tab). Never an address the site itself receives for: that would file the
+    // notification back into the inbox.
+    const notify = notificationRecipients('contact');
+    if (notify) {
+      await sendMail({
+        ...notify,
+        // So an officer can just hit reply. Safe to expose here in a way it is
+        // not in the Tool Locker: the sender gave this address for the express
+        // purpose of being replied to.
+        replyTo: data.email,
+        ...contactNotificationEmail(data),
+      });
+    }
 
     audit(req, 'contact.received', { entity: 'contact_message' });
     return res.redirect('/contact?sent=1');
@@ -307,9 +323,9 @@ router.post(
         to: data.email,
         ...applicationReceivedEmail({ name: data.first_name }),
       });
-      await sendMail({
-        to: config.site.contactEmail,
-        cc: Users.ccRecipients('membership'),
+      const notify = notificationRecipients('membership');
+      if (notify) await sendMail({
+        ...notify,
         replyTo: data.email,
         ...applicationNotificationEmail({
           name: `${data.first_name} ${data.last_name}`,
