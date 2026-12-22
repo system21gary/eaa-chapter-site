@@ -147,14 +147,14 @@
       <input type="hidden" name="_csrf" value="{{ csrfToken }}">
       <div class="field" style="margin:0;flex:1 1 16rem">
         <label for="block-pattern">Address or domain</label>
-        <input id="block-pattern" name="pattern" maxlength="254" required placeholder="name@example.com or @example.com"
+        <input type="text" id="block-pattern" name="pattern" autocomplete="off" spellcheck="false" autocapitalize="off" maxlength="254" required placeholder="name@example.com or @example.com"
                value="{{ blockError.value if blockError }}">
       </div>
       <div class="field" style="margin:0;flex:1 1 14rem">
         <label for="block-reason">Note (optional)</label>
-        <input id="block-reason" name="reason" maxlength="200" placeholder="e.g. SEO spam">
+        <input type="text" id="block-reason" name="reason" autocomplete="off" maxlength="200" placeholder="e.g. SEO spam">
       </div>
-      <button type="submit" class="btn btn-outline btn-sm">Block</button>
+      <button type="submit" class="btn btn-outline">Block</button>
     </form>
 
     {% if blocks.length %}
