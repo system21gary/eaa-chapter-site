@@ -1255,6 +1255,72 @@
       .then(function () { control.disabled = false; });
   }
 
+  /* ----------------------------------------------- People → Re-invite */
+  // Sends in the background instead of reloading the page, so you keep your
+  // place (and any search) in a long list. The button then reads "Invited ✓"
+  // and the row shows how many days the link has left; pressing it again asks
+  // first, so nobody gets two invitations by accident.
+  function inviteDaysText(days) { return days + ' day' + (days === 1 ? '' : 's') + ' left'; }
+  document.querySelectorAll('form[data-resend]').forEach(function (form) {
+    form.addEventListener('submit', function (e) {
+      if (!window.fetch) return; // plain form post; the server sends you back to this row
+      e.preventDefault();
+      var button = form.querySelector('button[type="submit"]');
+      if (!button || button.disabled) return;
+      var name = form.getAttribute('data-resend-name') || 'this member';
+      var days = form.getAttribute('data-resend-days');
+      if (days) {
+        var sent = form.getAttribute('data-resend-sent') || 'already';
+        var ask = name + ' was sent an invitation ' + sent + ' and it is still good for ' + days + ' day' +
+          (days === '1' ? '' : 's') + '.\n\nSend another to ' + (form.getAttribute('data-resend-email') || 'them') + '?';
+        if (!window.confirm(ask)) return;
+      }
+      var body = new URLSearchParams(new FormData(form)).toString();
+      var label = button.textContent;
+      button.disabled = true;
+      button.textContent = 'Sending…';
+      window.fetch(form.action, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'X-Requested-With': 'fetch',
+          Accept: 'application/json',
+          'Content-Type': 'application/x-www-form-urlencoded'
+        },
+        body: body
+      })
+        .then(function (res) {
+          return res.json().then(
+            function (data) { return { ok: res.ok && data.ok, data: data }; },
+            function () { return { ok: false, data: {} }; }
+          );
+        })
+        .then(function (result) {
+          if (!result.ok) {
+            button.textContent = label;
+            showToast(result.data.message || 'The invitation was not sent. Reload the page and try again.', 'error');
+            return;
+          }
+          var left = Number(result.data.daysLeft) || 14;
+          button.textContent = 'Invited ✓';
+          button.className = button.className.replace('btn-outline', 'btn-sent');
+          button.setAttribute('aria-label', 'Invitation sent to ' + name + ', ' + left + ' days left. Send another');
+          button.title = 'Sent just now. Click to send another.';
+          form.setAttribute('data-resend-days', String(left));
+          form.setAttribute('data-resend-sent', 'just now');
+          var row = form.closest('tr');
+          var pill = row && row.querySelector('[data-invite-left]');
+          if (pill) { pill.textContent = inviteDaysText(left); pill.title = 'Invitation link works for ' + inviteDaysText(left).replace(' left', ''); pill.hidden = false; }
+          showToast(result.data.message || 'Invitation sent.', 'success');
+        })
+        .catch(function () {
+          button.textContent = label;
+          showToast('Could not send. Check your connection and try again.', 'error');
+        })
+        .then(function () { button.disabled = false; });
+    });
+  });
+
   document.querySelectorAll('form[data-autosubmit] select, form[data-autosubmit] input[type="checkbox"]').forEach(function (control) {
     control.addEventListener('change', function () {
       var form = control.form;

@@ -352,15 +352,43 @@ router.post('/events/photos/:photoId/delete', requireEditor, writeLimiter, async
 
 /* ============================= people (admin) ============================ */
 
-router.get('/members', requireAdmin, (req, res) => {
-  res.render('admin/members.njk', {
+/** Whole days left on an invitation, counting part of a day as a day. */
+function inviteDaysLeft(expiresAt) {
+  return Math.max(1, Math.ceil((new Date(expiresAt).getTime() - Date.now()) / 86400000));
+}
+
+/**
+ * Open invitations for members who have not set a password yet, keyed by
+ * member id, so the People tab can show "Invited · 13 days left" on the row
+ * instead of a bare Re-invite button that gives no sign it was ever pressed.
+ */
+function openInvitesFor(members) {
+  const open = Users.openInvitesByEmail();
+  const out = {};
+  for (const m of members) {
+    if (m.password_set_at) continue;
+    const row = open.get(String(m.email).toLowerCase());
+    if (row) out[m.id] = { sentAt: row.sent_at, expiresAt: row.expires_at, daysLeft: inviteDaysLeft(row.expires_at) };
+  }
+  return out;
+}
+
+function peoplePage(extra = {}) {
+  const members = Users.listMembers({});
+  return {
     title: 'Manage members',
     robots: 'noindex',
-    members: Users.listMembers({}),
+    members,
+    openInvites: openInvitesFor(members),
     invites: Users.pendingInvites(),
     errors: {},
     form: {},
-  });
+    ...extra,
+  };
+}
+
+router.get('/members', requireAdmin, (req, res) => {
+  res.render('admin/members.njk', peoplePage());
 });
 
 router.post(
@@ -379,14 +407,7 @@ router.post(
       });
     } catch (err) {
       if (err instanceof ValidationError) {
-        return res.status(400).render('admin/members.njk', {
-          title: 'Manage members',
-          robots: 'noindex',
-          members: Users.listMembers({}),
-          invites: Users.pendingInvites(),
-          errors: err.errors,
-          form: req.body,
-        });
+        return res.status(400).render('admin/members.njk', peoplePage({ errors: err.errors, form: req.body }));
       }
       throw err;
     }
@@ -651,8 +672,15 @@ router.post(
       }),
     });
     audit(req, 'admin.invite.resent', { entity: 'user', entityId: target.id });
-    req.flash('success', `New invitation sent to ${target.email}.`);
-    return req.session.save(() => res.redirect('/members/admin/members'));
+    const message = `New invitation sent to ${target.email}.`;
+    // The People tab sends this in the background and marks the row, so the
+    // page does not reload and you do not lose your place in the list.
+    if (req.get('x-requested-with') === 'fetch') {
+      return res.json({ ok: true, message, daysLeft: config.auth.inviteTtlDays });
+    }
+    req.flash('success', message);
+    // Without JavaScript, land back on the same row.
+    return req.session.save(() => res.redirect(`/members/admin/members#member-${target.id}`));
   })
 );
 

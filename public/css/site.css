@@ -273,6 +273,9 @@ a:hover { color: var(--navy-800); }
 .btn-danger { background: var(--red-bg); color: var(--red); border-color: color-mix(in srgb, var(--red) 25%, transparent); }
 .btn-danger:hover { background: var(--red); color: #fff; }
 .btn-sm { padding: .42rem .9rem; font-size: .85rem; }
+/* A button that has done its job (People → Re-invite once sent). Still clickable. */
+.btn-sent { background: var(--green-bg); border-color: color-mix(in srgb, var(--green) 35%, transparent); color: var(--green); }
+.btn-sent:hover { border-color: var(--green); color: var(--green); }
 .btn-block { width: 100%; }
 .btn[disabled] { opacity: .5; cursor: not-allowed; }
 
@@ -1118,6 +1121,8 @@ table.data td.member-status { vertical-align: top; }
 .row-actions.member-actions { max-width: 18rem; margin-top: .55rem; }
 .row-actions.member-actions > * { flex: 1 1 5.4rem; }
 .row-actions.member-actions form .btn { width: 100%; }
+.invite-left { white-space: nowrap; }
+.invite-left[hidden] { display: none; }
 /* Once a split is one column (phones), let it shrink below its content: a wide
    table then scrolls inside its .table-wrap instead of pushing the page
    sideways. Side by side, the main column still grows to fit the table. */

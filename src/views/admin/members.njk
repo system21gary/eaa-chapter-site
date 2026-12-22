@@ -55,7 +55,7 @@
             </thead>
             <tbody data-filter-list>
               {% for m in members %}
-                <tr data-filter-item
+                <tr id="member-{{ m.id }}" data-filter-item
                     data-filter-role="{{ m.role }}"
                     data-filter-board="{{ ('board ' ~ m.board_role) if m.board_role else 'none' }}"
                     data-filter-text="{{ [displayName(m), m.first_name, m.last_name, m.email, m.role, ('board ' ~ boardRoles[m.board_role]) if m.board_role, m.status, 'no password' if not m.password_set_at] | join(' ') | lower }}">
@@ -107,13 +107,28 @@
                     <div class="member-status-line">
                       <span class="pill pill-{{ 'green' if m.status == 'active' else ('red' if m.status == 'suspended' else 'grey') }}">{{ m.status }}</span>
                       <span class="small muted">Last seen {% if m.last_login_at %}{{ m.last_login_at | relative }}{% else %}never{% endif %}</span>
+                      <span class="pill pill-amber invite-left" data-invite-left {% if openInvites[m.id] %}title="Invitation link works until {{ openInvites[m.id].expiresAt | datetime }}"{% else %}hidden{% endif %}>
+                        {%- if openInvites[m.id] %}{{ openInvites[m.id].daysLeft }} day{{ 's' if openInvites[m.id].daysLeft != 1 }} left{% endif -%}
+                      </span>
                     </div>
                     <div class="row-actions member-actions">
                       <a class="btn btn-outline btn-sm" href="{{ ('/members/admin/members/' ~ m.id ~ '/edit') | url }}"
                          aria-label="Edit or remove {{ displayName(m) }}">Edit</a>
-                      <form method="post" action="{{ '' | url }}/members/admin/members/{{ m.id }}/resend" data-keep-scroll>
+                      {# Sends in the background (site.js, data-resend) and marks the button, so you
+                         keep your place in the list and can see who has already been sent one. An
+                         open invitation asks before sending another. #}
+                      {% set inv = openInvites[m.id] %}
+                      <form method="post" action="{{ '' | url }}/members/admin/members/{{ m.id }}/resend" data-resend
+                            data-resend-name="{{ displayName(m) }}" data-resend-email="{{ m.email }}"
+                            {% if inv %}data-resend-days="{{ inv.daysLeft }}" data-resend-sent="{{ inv.sentAt | relative }}"{% endif %}>
                         <input type="hidden" name="_csrf" value="{{ csrfToken }}">
-                        <button type="submit" class="btn btn-outline btn-sm">Re-invite</button>
+                        {% if inv %}
+                          <button type="submit" class="btn btn-sent btn-sm"
+                                  title="Sent {{ inv.sentAt | datetime }}; the link works until {{ inv.expiresAt | datetime }}. Click to send another."
+                                  aria-label="Invitation sent to {{ displayName(m) }}, {{ inv.daysLeft }} day{{ 's' if inv.daysLeft != 1 }} left. Send another">Invited ✓</button>
+                        {% else %}
+                          <button type="submit" class="btn btn-outline btn-sm">Re-invite</button>
+                        {% endif %}
                       </form>
                       <form method="post" action="{{ '' | url }}/members/admin/members/{{ m.id }}/status" data-keep-scroll
                             data-confirm="{{ 'Reactivate' if m.status != 'active' else 'Suspend' }} {{ displayName(m) }}?">

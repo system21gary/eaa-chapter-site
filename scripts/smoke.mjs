@@ -707,6 +707,29 @@ console.log('\nMember administration');
   });
   record(res.status === 400 && /already uses that address/.test(res.text), "another member's email is refused", `-> ${res.status}`);
 
+  // Re-invite from the People tab: sent in the background (no reload, so the
+  // admin keeps their place), then the row shows it was sent and how long the
+  // link lasts, so nobody is invited twice by mistake.
+  {
+    const rowOf = (html) => (html.match(new RegExp(`<tr id="member-${temp.id}"[\\s\\S]*?</tr>`)) || [''])[0];
+    let people = await req('/members/admin/members');
+    let row = rowOf(people.text);
+    record(/>Re-invite</.test(row) && !/Invited ✓/.test(row) && /data-invite-left\s+hidden/.test(row), 'Re-invite: a member with no open invitation shows a plain Re-invite button');
+    const resendPath = `/members/admin/members/${temp.id}/resend`;
+    const bg = await fetch(`${BASE}${resendPath}`, {
+      method: 'POST',
+      headers: { cookie, origin: BASE, 'x-requested-with': 'fetch', accept: 'application/json', 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ _csrf: csrfFrom(people.text) }).toString(),
+    });
+    const data = await bg.json().catch(() => ({}));
+    record(bg.status === 200 && data.ok === true && Number(data.daysLeft) > 0 && /New invitation sent/.test(data.message || ''), 'Re-invite: sent in the background, answered in JSON with the days left', `-> ${bg.status}`);
+    people = await req('/members/admin/members');
+    row = rowOf(people.text);
+    record(/Invited ✓/.test(row) && /btn-sent/.test(row) && />\d+ days? left</.test(row) && /data-resend-days="\d+"/.test(row), 'Re-invite: after sending, the row says Invited ✓ with the days left (and asks before another)');
+    const plain = await req(resendPath, { method: 'POST', body: { _csrf: csrfFrom(people.text) } });
+    record(plain.status === 302 && (plain.res.headers.get('location') || '').endsWith(`#member-${temp.id}`), 'Re-invite without JavaScript returns to the same row', `-> ${plain.status} ${plain.res.headers.get('location')}`);
+  }
+
   const deletePath = `/members/admin/members/${temp.id}/delete`;
   await req(deletePath, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
   record(Boolean(Users.findById(temp.id)), 'removal needs the confirmation box');
@@ -726,7 +749,7 @@ console.log('\nOffices and email preferences');
   const page = await req('/members/admin/members');
   const token = csrfFrom(page.text);
   // The People list can be filtered as you type (site.js, shared with the directory).
-  const oneRow = new RegExp(`<tr data-filter-item\\s+data-filter-role="member"\\s+data-filter-board="none"\\s+data-filter-text="[^"]*${one.email.replace(/[.]/g, '\\.')}[^"]*"`);
+  const oneRow = new RegExp(`<tr id="member-${one.id}" data-filter-item\\s+data-filter-role="member"\\s+data-filter-board="none"\\s+data-filter-text="[^"]*${one.email.replace(/[.]/g, '\\.')}[^"]*"`);
   record(/id="member-filter"[^>]*data-filter-input/.test(page.text) && /<tbody data-filter-list>/.test(page.text) && oneRow.test(page.text), 'People has a find-as-you-type box that matches names and emails');
   record(/data-filter-select="role"/.test(page.text) && /data-filter-select="board"[\s\S]*?<option value="board_member">/.test(page.text) && /data-filter-board="board president"/.test(page.text) === Boolean(Users.listBoard().find((u) => u.board_role === 'president')), 'and Role and Board dropdowns that filter by each row\'s role and seat');
   // Office is set on the member's edit form, along with their details.

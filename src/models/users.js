@@ -457,6 +457,21 @@ export function pendingInvites() {
   );
 }
 
+/**
+ * The newest invitation still open for each address: not accepted and not
+ * expired. Keyed by lower-case email, for the People tab's Re-invite button.
+ */
+export function openInvitesByEmail() {
+  const rows = all(
+    `SELECT email, MAX(created_at) AS sent_at, MAX(expires_at) AS expires_at
+       FROM invites
+      WHERE accepted_at IS NULL AND expires_at > ?
+      GROUP BY email`,
+    [nowIso()]
+  );
+  return new Map(rows.map((r) => [String(r.email).toLowerCase(), r]));
+}
+
 export function countAdmins() {
   return get("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND status = 'active'").n;
 }

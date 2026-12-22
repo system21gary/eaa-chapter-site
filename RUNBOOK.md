@@ -598,6 +598,7 @@ the server goes through `/app/scripts/start.sh`.
 | Invite someone | Members Corner → People → Invite a member |
 | Approve a request | Members Corner → Requests |
 | Fix a member's name/email | People → the member → Edit. Changing the email voids links sent to the old one; press Re-invite afterwards if they have no password yet |
+| Invite members who have not set a password | People → **Re-invite** on each row. It sends without reloading the page, then the button reads **Invited ✓** and the row shows how many days the link has left (14 by default, `INVITE_TTL_DAYS`). Pressing it again asks before sending a second one |
 | Remove a member | People → Edit → Remove (tick the box). Takes their tools, builds, borrow requests and comments; blog posts stay. Use Suspend to keep everything |
 | Mail check | `fly ssh console -C "/app/scripts/start.sh npm run mail:check -- you@example.org"` |
 | Backup check | `fly ssh console -C "/app/scripts/start.sh npm run backup:report -- --send"` |
