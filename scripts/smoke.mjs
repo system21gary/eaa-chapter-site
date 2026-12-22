@@ -745,6 +745,7 @@ console.log('\nOffices and email preferences');
   const one = mk('one');
   const two = mk('two');
   const idle = mk('idle', 'pending');
+  const benched = mk('benched', 'suspended');
   const heldBefore = Users.listBoard().find((u) => u.board_role === 'president');
   const page = await req('/members/admin/members');
   const token = csrfFrom(page.text);
@@ -778,8 +779,13 @@ console.log('\nOffices and email preferences');
   res = await setOffice(one.id, 'emperor');
   record(res.status === 400 && Users.findById(one.id).board_role === null, 'an unknown office is refused', `-> ${res.status}`);
 
-  await setOffice(idle.id, 'secretary');
-  record(Users.findById(idle.id).board_role === null, 'a member who is not active cannot hold an office');
+  // The board is set up before everyone has accepted their invitation.
+  res = await setOffice(idle.id, 'board_member');
+  record(res.status === 302 && Users.findById(idle.id).board_role === 'board_member', 'a member who has not signed up yet can be given a board seat', `-> ${res.status}`);
+  record(!Users.listBoard().some((u) => u.id === idle.id), 'but is not listed with the active board until they sign in');
+  await setOffice(idle.id, '');
+  res = await setOffice(benched.id, 'board_member');
+  record(res.status === 400 && Users.findById(benched.id).board_role === null && /suspended member cannot take a board seat/.test(res.text), 'a suspended member cannot take a board seat', `-> ${res.status}`);
 
   await setOffice(two.id, '');
   record(Users.findById(two.id).board_role === null, 'an office can be cleared');
@@ -792,7 +798,7 @@ console.log('\nOffices and email preferences');
   record(!Users.mailRecipients('mail_reminders').some((r) => r.email === EMAIL) && Users.mailRecipients('mail_newsletter').some((r) => r.email === EMAIL), 'opted-out members drop out of that category only');
   await req('/members/account/mail', { method: 'POST', body: { _csrf: csrfFrom(acct.text), mail_newsletter: '1', mail_meeting_notices: '1', mail_reminders: '1' } });
 
-  for (const u of [one, two, idle]) run('DELETE FROM users WHERE id = ?', [u.id]);
+  for (const u of [one, two, idle, benched]) run('DELETE FROM users WHERE id = ?', [u.id]);
   if (heldBefore) Users.setBoardRole(heldBefore.id, 'president');
 }
 

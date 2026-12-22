@@ -562,9 +562,12 @@ router.post('/members/:id/edit', requireAdmin, writeLimiter, (req, res, next) =>
   if (office && !Users.BOARD_ROLES[office]) {
     return renderMemberEdit(res, target, { errors: { office: 'Choose one of the listed offices.' }, form: req.body, status: 400 });
   }
-  if (office && office !== target.board_role && target.status !== 'active') {
+  // Someone invited but not signed up yet (pending) can be given their seat now, so
+  // the board can be set up before everyone has responded; the seat's access starts
+  // when they set their password. A suspended member cannot take a new seat.
+  if (office && office !== target.board_role && target.status === 'suspended') {
     return renderMemberEdit(res, target, {
-      errors: { office: 'Only an active member can hold an office. Reactivate them first.' },
+      errors: { office: 'A suspended member cannot take a board seat. Reactivate them first.' },
       form: req.body,
       status: 400,
     });
