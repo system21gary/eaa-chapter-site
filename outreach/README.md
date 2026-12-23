@@ -9,6 +9,7 @@ one directory to drop.
 |---|---|
 | `website-marketing-collateral/` | The demo-night slide deck and the hosting-cost explorer behind its cost slide. |
 | `meetings/` | Meeting notes: talking points and action items, PDF plus the HTML it was printed from. |
+| `ideas/` | Ideas for discussion with chapter officers: nothing in them is built. |
 
 ## Website marketing collateral
 
@@ -57,3 +58,17 @@ choose Save as PDF, Letter, with **Background graphics** switched on.
 **This repository is public.** Meeting notes name members and mention chapter
 finances; keep anything that shouldn't be public in the site's members-only
 Documents section instead.
+
+## Ideas
+
+### `ideas/2026-12-member-involvement-ideas.html`
+
+Ten ideas for after the 1 January 2027 launch, written to share with a chapter
+officer for their view on what to do next: things the site can run by itself so
+members get involved without it becoming work for anyone (build milestones,
+Tool Locker "wanted" posts, empty seats on fly-outs, Ask a Tech Counselor, a
+newsletter the site drafts, event photo uploads, an airport passport, photo of
+the month, build updates by email, a minutes helper). Each idea has
+Yes / Maybe / Not now buttons, and a box at the end turns the picks into a
+reply to paste into an email. One self-contained file (the chapter badge is
+embedded); open it in any modern browser. Ctrl+P prints it without the buttons.

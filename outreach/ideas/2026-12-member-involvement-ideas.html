@@ -1,0 +1,500 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EAA 1699 website: getting everyone involved</title>
+<style>
+:root {
+  --navy-900: #021f33; --navy-800: #03283f; --navy-700: #064670;
+  --blue-600: #0077c0; --blue-band: #005b94; --blue-500: #2d92d6; --blue-100: #dceefa;
+  --amber-600: #d98315; --amber-500: #fcb040; --amber-100: #fdeed6;
+  --cream: #fdf9f2; --paper: #fff; --ink: #17252f; --ink-soft: #4a5b6b; --ink-faint: #7d8b98;
+  --line: #e3e8ee; --green: #1f7a4d; --green-bg: #e6f4ec;
+  --band-bg:
+    radial-gradient(1100px 480px at 12% -10%, #2d92d6 0%, transparent 60%),
+    linear-gradient(160deg, var(--blue-band) 0%, var(--navy-700) 45%, var(--navy-800) 100%);
+  --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --display: "Avenir Next", "Segoe UI", ui-sans-serif, system-ui, sans-serif;
+  --shadow-md: 0 4px 12px rgba(3,40,63,.08), 0 12px 32px rgba(3,40,63,.07);
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body { margin: 0; background: var(--cream); color: var(--ink); font: 16px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+a { color: var(--blue-600); }
+.wrap { max-width: 980px; margin: 0 auto; padding: 0 24px; }
+
+/* Header band, as on the site */
+header.band { background: var(--band-bg); color: #fff; padding: 44px 0 56px; }
+header.band .top { display: flex; align-items: center; gap: 14px; font-size: 14px; letter-spacing: .04em; text-transform: uppercase; opacity: .9; }
+header.band img { width: 44px; height: 44px; border-radius: 8px; background: #fff; padding: 3px; }
+header.band h1 { font-family: var(--display); font-size: clamp(30px, 5vw, 46px); line-height: 1.15; margin: 22px 0 12px; font-weight: 700; }
+header.band h1 em { font-style: normal; color: var(--amber-500); }
+header.band p.lede { font-size: 19px; max-width: 720px; margin: 0; color: #e6f1fa; }
+
+main { padding: 8px 0 64px; }
+section { margin-top: 48px; }
+h2 { font-family: var(--display); font-size: 26px; margin: 0 0 6px; color: var(--navy-800); }
+h2 .kicker { display: block; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--amber-600); font-weight: 700; margin-bottom: 4px; }
+h3 { font-family: var(--display); font-size: 20px; margin: 0; color: var(--navy-800); }
+p.sub { color: var(--ink-soft); margin: 0 0 20px; max-width: 760px; }
+
+.card { background: var(--paper); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow-md); padding: 22px 24px; }
+
+/* Note from Gary */
+.note { margin-top: -28px; position: relative; border-left: 5px solid var(--amber-500); }
+.note p { margin: 0 0 10px; }
+.note p:last-child { margin-bottom: 0; }
+
+/* Three rules */
+.rules { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.rule .num { display: inline-grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; background: var(--amber-100); color: var(--amber-600); font-weight: 800; margin-bottom: 10px; }
+.rule h3 { font-size: 18px; margin-bottom: 6px; }
+.rule p { margin: 0; color: var(--ink-soft); font-size: 15px; }
+
+/* Already there */
+.have { display: grid; grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)); gap: 12px; }
+.have div { background: var(--green-bg); border-radius: 10px; padding: 12px 14px; font-size: 14.5px; }
+.have b { display: block; color: var(--green); font-size: 15px; }
+
+/* Batches and ideas */
+.batch { margin-top: 30px; }
+.batch-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.batch-head .tag { background: var(--navy-800); color: #fff; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 4px 10px; border-radius: 999px; }
+.batch-head h3 { font-size: 21px; }
+.batch-head span.why { color: var(--ink-soft); font-size: 15px; }
+.ideas { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+.idea { display: flex; flex-direction: column; }
+.idea h3 { margin-bottom: 4px; }
+.idea .pitch { margin: 0 0 12px; color: var(--ink-soft); }
+.idea dl { margin: 0 0 14px; display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14.5px; }
+.idea dt { font-weight: 700; color: var(--navy-700); white-space: nowrap; }
+.idea dd { margin: 0; }
+.pills { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 14px; }
+.pill { font-size: 12.5px; font-weight: 600; padding: 3px 9px; border-radius: 999px; background: var(--blue-100); color: var(--navy-700); }
+.pill.small { background: var(--green-bg); color: var(--green); }
+.pill.medium { background: var(--amber-100); color: #8a5208; }
+.vote { margin-top: auto; display: flex; gap: 6px; flex-wrap: wrap; border-top: 1px dashed var(--line); padding-top: 12px; }
+.vote label { cursor: pointer; font-size: 13.5px; border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; user-select: none; background: #fafcfd; }
+.vote input { position: absolute; opacity: 0; pointer-events: none; }
+.vote input:focus-visible + span { outline: 2px solid var(--blue-500); outline-offset: 3px; border-radius: 4px; }
+.vote label:has(input:checked) { background: var(--navy-800); border-color: var(--navy-800); color: #fff; }
+
+/* Mock-ups */
+.mock { background: #f6f8fa; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 0 0 14px; font-size: 13.5px; }
+.mock .label { font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-faint); font-weight: 700; margin-bottom: 6px; }
+.stamps { display: flex; gap: 8px; flex-wrap: wrap; }
+.stamp { width: 58px; height: 58px; border-radius: 50%; border: 2.5px dashed var(--blue-600); display: grid; place-items: center; font-weight: 800; color: var(--blue-600); font-size: 13px; transform: rotate(-8deg); background: #fff; }
+.stamp:nth-child(2) { transform: rotate(6deg); border-color: var(--amber-600); color: var(--amber-600); }
+.stamp:nth-child(3) { transform: rotate(-3deg); border-color: var(--green); color: var(--green); }
+.stamp.empty { border-color: var(--line); color: var(--ink-faint); font-weight: 600; }
+.badges { display: flex; gap: 8px; flex-wrap: wrap; }
+.badge { background: #fff; border: 1px solid var(--line); border-radius: 999px; padding: 4px 10px; font-weight: 600; }
+.badge.got { background: var(--amber-100); border-color: var(--amber-500); }
+.meter { height: 10px; background: var(--line); border-radius: 999px; overflow: hidden; margin-top: 8px; }
+.meter i { display: block; height: 100%; width: 62%; background: linear-gradient(90deg, var(--blue-600), var(--blue-500)); }
+.newsletter { background: #fff; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+.newsletter .nh { background: var(--band-bg); color: #fff; padding: 8px 12px; font-weight: 700; }
+.newsletter ul { margin: 0; padding: 8px 12px 10px 28px; }
+.newsletter li { margin: 2px 0; }
+
+/* Summary table */
+table { width: 100%; border-collapse: collapse; background: var(--paper); border-radius: 14px; overflow: hidden; box-shadow: var(--shadow-md); font-size: 15px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { background: var(--navy-800); color: #fff; font-weight: 600; font-size: 14px; }
+tr:last-child td { border-bottom: 0; }
+td.n { white-space: nowrap; }
+
+/* Timeline */
+.timeline { list-style: none; margin: 0; padding: 0; border-left: 3px solid var(--amber-500); }
+.timeline li { position: relative; padding: 0 0 18px 22px; }
+.timeline li::before { content: ""; position: absolute; left: -9px; top: 6px; width: 15px; height: 15px; border-radius: 50%; background: var(--amber-500); border: 3px solid var(--cream); }
+.timeline b { color: var(--navy-800); }
+
+.parked { border-left: 5px solid var(--ink-faint); }
+.parked ul { margin: 8px 0 0; padding-left: 20px; }
+
+ol.questions { margin: 0; padding-left: 22px; }
+ol.questions li { margin-bottom: 8px; }
+
+/* Reply builder */
+.reply textarea { width: 100%; min-height: 200px; font: 14px/1.5 ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fbfcfd; color: var(--ink); resize: vertical; }
+.reply .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+button { font: 600 15px var(--sans); background: var(--amber-500); color: var(--navy-900); border: 0; border-radius: 10px; padding: 10px 18px; cursor: pointer; }
+button:hover { background: #f5a224; }
+.copied { color: var(--green); font-weight: 600; font-size: 14px; }
+.comments { width: 100%; min-height: 70px; font: 15px/1.5 var(--sans); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; margin-bottom: 10px; }
+
+footer { color: var(--ink-faint); font-size: 13px; padding: 24px 0 40px; border-top: 1px solid var(--line); }
+
+@media (max-width: 760px) {
+  .rules, .ideas { grid-template-columns: 1fr; }
+  table { font-size: 14px; }
+  th:nth-child(4), td:nth-child(4) { display: none; }
+}
+@media print {
+  body { background: #fff; }
+  header.band { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .card, table { box-shadow: none; }
+  .idea, .card { break-inside: avoid; }
+  .vote, .reply { display: none; }
+}
+</style>
+</head>
+<body>
+
+<header class="band">
+  <div class="wrap">
+    <div class="top"><img src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAABR1BMVEVMaXEBdb8AecQAe8QCesMBesYBecMAdMkAg8oAbbsAeMIAeMMBecMAeMAAecYCecMAd8IAesMAesMBecMAd8D///8DecECd78BeMAAcb0Ac78Abbz8sEAAdsQAb7wAdb8Ne8IAdMj/szsCgM0BfcmNweL5r0Hy+PyYx+X8/v8GesK+3O8tjstEmdAlick1ks16t97d7ffq9Po9ls4Tf8Sr0erk8PmhzOeCu+DT5/QHd7/M5PMag8ZJnNIghcdPoNMVe7j/tjMAcc+32O1Uo9UrgKxystxdp9djqtjeqk/4+/3PplXF4PEgfbHBpF5nrdkAZ7lDhZ9sr9pwkIjqrkk0gqeun2fzrkNYpdWinGxYi5SLl3l8k4JMiJuXmXSz1Ohmjo78rDRAhqX78+H8xGvz3bX7z4v++vH9uExxo7V2rM61sYsJfsggIHwzAAAAFHRSTlMA/Gwh8v7RAQT9XqO4DlHiRil1kmrZcBIAAAAJcEhZcwAACxIAAAsSAdLdfvwAABFISURBVGjevVr3e9NYs05IIQYW+HZ1JJ2jqNlx3JssN7nXuMeOkzg9obP3/v+/3zlHkh07wAL7PVfwhGBL0+edOTPa2Pjxtbf3nP7cevvsr1e7b7Ytnre23+y++uvZ2609+OL53t7Gv7ko9edbL17ubh/4fAc7BCuSpGCyQ/+3vfvyxRb9/rdZPKfkt/58te3zydjj2dTiiXK11aqWE3Ft0+PBss+3/erPLefG3yK/9xqoH2DPZrzlj2RDaHGFshF/K77pwQfA4/Xe77CAJ/54tkupa+VgFqF+IZPvltNRuNLlbj5T6COUDZY1ymP32R+/aii4/Y9nb3w7ns10LoACzZOoRs2PnYs6QoueNOGrXHrTs+N7Ayx+QQmq8OtdIK8dp4BETFMkrHI8z4d5ES72C6diSdFiwD51rAGL3dc/bycQf+vlAZDvGKh4pEmKyvNAlQOahKOXqgrwEz5SFUk7KiKjAywOXm79pBJw14ttH8ZHWRRJY0YdyGFJ5bREXKUMSqbIGIEqwAOnIyh7hLFv+8VPeQKs/9IX9kSHqJjGmNqDoxwugtHJCcopYBszFRiWiMiJWKE8RIzTRTSMesK+l+CJf6b/n13fJk4iA4QSKRWJw4QnTXQxaaEhEXnpCIVQGgPhVpVIqshRFkcGSuJN3+5//onD3sbb7QNPJYJypiSC2UUczaTuK6rkR8lJFKU0lSeRAHCTeC5cQKlkCZSEP5KZQ5GK52D77Y857G282NnxxIz+haTy1Mq4HDJSaBiWOignRQOhCiFRlEmipBTGZZQdIiMBYQssVOmib8Q8OzsvfsRhb+PZQdhzjIpxiXkWFIigmJbKmFIVGQakcpooflRtgTPCOIP8Ez8KSicJiQNHSfEiOvaED559nwOlzyt5lLEwz9kXGaKyZGIB5A7dJ4uoK5WMvpkGZ5BKIBQFBn4z0E+q8ACPrQzKK/z3OYB9gD48ggWXPq8EUVARRELploBcfnKMQoEsSplgtFAuGUBVhcWQBDcLGB4GDt+xEvh3h9LPSxzNV2YiHsdQ1lS5aJUUUIzGqTREwWCk36+QIooEEMqootJEoZCfJjkn5SmHnW96GuJze8eTp0pyIiGYs7UQiuhkEu1nuQzqTqqQeqiAJVxA0QTKalq1bHFKB6VixSHBEBbUwHnPzvY3ohXAc/cA/AsCiCI2I3nbD7x0ggoazobCEKdSPNeNJsuE+vciCLdyisKTaABYm5qZq9BoAhMcew52AV6fMHjp88RQBoN9SKmAII9ZpKpaATX9KILjaVNVAU8lLEIyRys5lmxwcxMeChMrggqUAwfMYx7fy3UG4GDfZsUoaJCZwMDoF1HIrzFtEinwZklVAVBtIBUZ7JFKmGl4jIw44bQISgVSFch9kMiobPrWHP18Y2ub34z0445dOijZCaFUFeBTBOQ3FVUUwxSjCVyA3OGwyFFkFUncQCeKaDVRNproZ0sE4iLej2zy21srOjADJdGRZHtWNbMBM5pCCCTnRBCXQjPgP2eWKpWSydH6QPEbuAdRk6jWPYKkk2IZk2XcEUquGWlv4/UBBghw84uHyAjG+ikDHKxSWAbI09LJTMEIhPqBbCGTTGsSizO1FEwokGCpCEqqEHoAkKBDBkXxweulkVgE4UiAYjDP4B8gGdxsJpoxCss8JglalyHcv3z48IWV/WwwQahPITrDGWTEgGhCFZRuBz4kpUAEP44kgAif5wgdUwMRBezNU3BLaZhgTJMNlyNAvBBs/X36dX/+9evHz7ki8IiUbZgzC4C0nFYNS6UM6icAXsHzRx7fAjJAgTc7WrYIjlStTK5sYolQFWKYqgMg1kTIyEctqT3w9q6su/r83eAs6jcQalJQFIlZBMAIS7QoGP2hSukUs9rOG1cFpkAHlRWeh0ITQkbmOC5MupBIIsWXkwD68ql0Nm3I59798d37xmX90Hs6ksykgQInWBB5Yg5RaxIHTw/jFxBUPK+UUWehAvRXuzuaEQH3cCSChhnoePrDTtUP/uWJlUOhT1/fDU5P7waH+/Pb8/qNdXO4PxjJqlTJhFDOIjTz79PdAAr1o5MjyEmewryh7ezuMRVoCAFGlOnnpJRCJ+ZxFvQoQryD9hHU//xuf98Lf+Gaju56vVrjvP7QAMn16ecvKGJCEAtSEKH7aiB136dgQwsVRQw7kJ5vvDrYLBRUu8DEs+jYDN1Xm+ABUQXdP3wE+vuH8Od0NtVvZ6PBmT7q3egCJ4jy5ccPaGhCVOCjwDGeFPr9UFCjpZZTC4XNg1dUg+eAojiNTiTWPfBKItDPGvEJa4EgQT/0rk9BfGDhvW7o8tjbHk9lzqoxpJX1Qe8DalqQjJY50fwoU4piohCegWQaA6qCAzb+9HlyoRJhbQgXVmIBlJtQxOEhTbPvR1rPZXA74gbegfccGMk2g+ltbWygIKtngFkABQSXynFMATOU8/j+3NhjFtICGcA1fHShcoSXWiF0TFNOuUChsqTXbAZw1c+n3sP9und8Y3G0txP0s/ls9jGELmjgHKFCFFoBcHa/BQGuZAKabaOtbfDIBe2oUkPMl1jj0yRUhiyUAF4Asxwy+l7v6cPcO7+8uqpPdYFhinV3/n7+GWUpBqgd7SKvVAKoaEARpOKVMUDeBuC0JxgyCegIjoj3T5SwlqTpCOU4QqiY5zYD7/iy3jv1Ht6MRudt2WbAyY1r7+EHqNtgJKiohnaEhlIMtaAQmaGgB1B7A3B0E0QHwfMoDukVI2ohp0BcRPu0pAicOHA0uHk/BWVO5973jvzMDTf77z6ifpTGXATlVT/qgOtAcxEPU5uAqRvPd+U4FHoIrQIqJIspZcL+SxWgnaggnzke2D98mLV79UH7Vl7QBw7tQW/8iaoggtU9UhGVS6yzZALLu7TS4BaFHVXLGRQngokkgC0PbQ+9DSx04yiwP6eqjK94/RF9Th7UZ/rfKFAhvFJFuRz8hvNVTJtasBR1wtsDjx9RJ3HYrFJQhiRWWRxH6IcLF1AvHHrPdV14TB8i9bomA8LQPFKhf4EemKdFgaIC8nsO3lKga2btNFYVRSv7C9RCtJbTZ4DCeZ0xgFw+PPTe6ha3ckGonl+CNDTuVO0knwaAt3sqTs02KeD9BT5uYrsThTKIpXAM1IWaAYaiGsjtHlPBS8HoesU8TIPRvH46iiNaraDxkhZNJ9ioCV7+i6YZNLDux4wHoBfgbcEVceplDpjfXIMCTxjUTvf3T6+KFO3ZmWfxFQ8ASFONBlFS4h89BJLQviLnCCPod945GH+k6727dQYcy0Pv6T3qrNBgDJI0jDbekAT0zOtfKsEFVxCyt++90+GXu6unGrTnAFM9P8u1NQZdlCBvNrYhnKpPvsTNJVdBn1Hry/LZ5UNNXvcx1Ld9b+9/UBM/EbIK4b+9Yf+79qUI54IFV6pC/U6/6U1rs/GZLKxqMKPZMf+bHt/WhWSSbwB6soyy73e/VYusxC2CvXfaq491Wa/VuLU8qNEgA7QoqkvxHAZp1JLWGMjfZABkrLOry8FVTeCoK5ZygIkeaJqsMpBXGSxMJAhWW7Dlo2ezi0eOEQA2a5enNV2e1vS2teQgcDVqonef0dDOJUaFaemaiDq5xWjJunZu6bLtoMxa3MFzjfNra+Yd33kv5aUjbKwCBhlHHr3RBjyBG3ilxZy8CFP57Hbmfbg9k1mIsdPWekTOzuaQzvve89oiXCHE6vP5u0/I78gznV4f3t5CwXDD1E00eH4ACTVmtYRWtch6WECNt8CjAEr1cc3VAbDirj2rf3CimsYDTcsaZWAnGkBFiEGFoGu9ek9jskG5QUaJrGWtpV/ZyDqvX9ZcVwPbxt3XLyhhx4Sgtw9pvAkUKkIUKijYsa5O0G97Dz2n2qowJ6gq4joHt7jtn55eWbLL4QyCKBVWXZMNZr0RfAeBwsCOwrXhRPuo0Z7aj9kH5CdOcCsDRdfByL6VMvi0uFmQb2uNMzsdDQbXrOBUWG2B4HDjg9Yjo7TqBYqci+JzCIZwGOi3YKGYE6UsTSgVkVTsgsNKZplZA6L3UZoO10CW6Xi673AAgHvvMrj8jIrL50SbigiIz0omK/r+dTgFG3XpGX/VC0Ljqr4w0bQhOKkG7WNXeUIAIp0Vfda2FB8HjCMMuPkpX2tq1zdohWuLmvkJFcLck4sU7baFNV62E1ahBBKxn16HWavxYLuhfu54i1f+94sDBRRRhAUeV5DTeLHWcQn+Ave+xjwh4hxiB/OnkQQOmDmpJuoPH+B4Ktr0R2eytSw3dutoN7+RBZ7q+visQR9mpxE6WlgtMLeQy3CCatiWFOXpJ5Rywk1uPFw2dPsLHk6tdvNrt+8ozu6heHOzfzm7cvC2D605t4J5FNu8A1dQGE3cLwxpPczGp7PZyJYujhbtOzuA2CEpcBY0sw4gMURCQUL41Rp/Omg7WMcTEkTufIDB0P58tqj4zgHEOUJlNadgNMb1wwUBqRtCTVPhxUc13nvlNHfQ3JjQyy3dB0Fcv7ODV9Wy7hHKPgR20ZFio+HZYHp+46IxlDsYTpfhUOS2MO+9Y7ve8DyRyjDabknLynp5fTVgzqfHke7yEEiPsdmCJdgijnTr7FG6JAowzYlLdDzKoGxOKYh0elHJhVAh8ShVrDNZbzMXCBaYxD3GugfxIwfQ4Qb5cW+gBUMoEIwSmLCIln451i2Yv0gkGoSDcVBbSRRZEGTZcd7yIO6OErKam8crfQPPKWk6qoh0EhrBkmckKURLdCIwRI2klZUQY8+yXyi15SjBHYbknwCD40tMYvT4j7KRnD+f9+cidPLSz8TYuGWl23Html8ZhrjjHLud5lZUdsb4GMdP7o3lDse4P4nDqGXRma12bVAOV8c57kAqQtY68+ki8SFksJm46OT9/nznIkEHMotGWuBuaytWJZG1gdRipLZSACDx4ci9EAsOeVhRFMx+qOIyNThdH9jgsuyq10dq7lAQxRb9KGfNrgfz6+vR4kngQOwdEVH5R03f2d2d9/z6ynUEr8TQ06GgO9Y0KosuVW6PvXCyWLbDWCwlYnRRF0uUsOLMnmn0w3QH+hSHAY8plSdjzcVgdqi5hUFo3Hq9lw1Xfly5OOm20olEIhYrd/LNPCZuBOnQa7jgIhJt+M3B7GK03FQdfIbEv3k/diwkkmonGsYknS5ppJTMGsexfMVthN6P23cOuIj0pPnt0fJiOJ4jDgerTbt12Q68RGcCY2W1et8PGYFUB4aacX8c2wg/gp647aA3yX1vOL4c72csB59Z4tuaEzN5AWvG8jFMeAOBzoQPi0rFLy76FDsTYACX+f54f7mgaGrrlRg4aNV88L6ZAUPFgxGYOXFhqZteJqbdb2rNHy0oliuWYmW9CRHVeLl1oUmTBAw9MU5cRMkqAxafleKPVyzLJZERk1ZQDIZ32ZTfb8LJN5RQFZhYJRVsBjX1MSZKMeOflkTLNRfMZTAvrhx5k6YiBQuZgDlpGUFYt0RziUeneh6refTPa65HizpY+6iL4z8MFgq5Y9gRdYqFSRmWOCifD0aX9GGLBqvJn1nUuavGzWQf9hOuneh0MJmo+I2yH+XK6KRrBPyw5+SX1tH8oX5y82dWjctlKaxYjy2JoY5q5jKZTDKTkLTcSfBYkpL5dMWJZVgsSBZMciM/uyxdWffCLlqiE3JYBikSoQitEFoGYCivOvteWCzAVvtX1r2PF9ZZZPijsBbiwrBfYYsF9ydbjMPsB9MpfPbXFtaPV+5duo7qxDmJlYBHF6yJFImLd2CPUOj+6sr9yUsDKBW8iNKKDxfYCi5MtOhFEEa9v/fSwJPXHoASChQy/mT3qNU66ib9mQKwBb6//drDN17caKYev7iRav7bFzfWXj0h8OqJGXcrWtyEV0/Iv3z15P/h5Zn/zus//weFY+VpR2yJPQAAAABJRU5ErkJggg==" alt="EAA Chapter 1699">EAA Chapter 1699 &middot; website ideas &middot; December 2026</div>
+    <h1>Getting everyone involved,<br>without the site becoming <em>a job</em></h1>
+    <p class="lede">Ten ideas for after the 1 January launch. The site does the chores, members do the fun bits, and officers only ever have to approve something.</p>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <div class="card note">
+    <p><b>Steve,</b> with the site going live on 1 January I've been thinking about what comes next. I don't want more features for the sake of it. I want the site to be where the chapter actually talks to itself: builds, fly-outs, tools, photos, questions.</p>
+    <p>My test for every idea below: <b>does it make work for anyone?</b> If an officer has to remember to do something every week, it's out. Each one leans on things the site already knows, so it mostly runs itself.</p>
+    <p>I'd love your gut feel on what to do first. There's a <b>Yes / Maybe / Not now</b> on each idea and a box at the bottom that turns your picks into a reply you can paste into an email.</p>
+  </div>
+
+  <section>
+    <h2><span class="kicker">The approach</span>Three rules</h2>
+    <p class="sub">These are what keep the ideas below from becoming chores.</p>
+    <div class="rules">
+      <div class="card rule"><div class="num">1</div><h3>The site does the chores</h3><p>Drafting, reminding, adding up hours, collecting photos. If a computer can do it on a schedule, a volunteer shouldn't have to.</p></div>
+      <div class="card rule"><div class="num">2</div><h3>Members do the fun part</h3><p>Posting a photo, tapping "I went", voting, asking a question. Each one takes a few seconds on a phone.</p></div>
+      <div class="card rule"><div class="num">3</div><h3>Officers just approve</h3><p>Anything that goes out to everyone, or onto the public site, waits for one click from an officer. Nothing sends itself without sign-off.</p></div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="kicker">Head start</span>What's already in place</h2>
+    <p class="sub">Most of these ideas reuse things the site has today, which keeps them small.</p>
+    <div class="have">
+      <div><b>Newsletter setting</b>Every member already has a "Chapter newsletter" email setting with one-click unsubscribe. Nothing sends a newsletter yet.</div>
+      <div><b>Build data</b>Builds record status, percent complete, first-flight date, and hours on each log entry.</div>
+      <div><b>Fly-outs</b>A calendar with "I'd go", a chat on each trip, weather, and fly-ins found automatically.</div>
+      <div><b>Approve-then-send</b>Meeting notices already work this way: drafted by the site, approved by an officer, then sent.</div>
+      <div><b>Tool Locker</b>Listings, photos, and a full borrow-request flow.</div>
+    </div>
+  </section>
+
+  <section id="ideas">
+    <h2><span class="kicker">The ideas</span>Ten ideas in three batches</h2>
+    <p class="sub">Batched by effort and by what each one sets up for the next. Officer time is my estimate.</p>
+
+    <!-- Batch 1 -->
+    <div class="batch">
+      <div class="batch-head"><span class="tag">Batch 1</span><h3>Quick wins</h3><span class="why">Small builds that give members reasons to post.</span></div>
+      <div class="ideas">
+
+        <article class="card idea" data-idea="Build milestones and chapter build hours">
+          <h3>Build milestones and chapter hours</h3>
+          <p class="pitch">Members celebrate progress on their build, and the chapter sees what it adds up to.</p>
+          <div class="mock">
+            <div class="label">Sample: on a build page</div>
+            <div class="badges"><span class="badge got">✓ First log entry</span><span class="badge got">✓ 100 hours</span><span class="badge got">✓ Wings done</span><span class="badge">Engine hung</span><span class="badge">First flight</span></div>
+            <div style="margin-top:10px"><b>Chapter build hours this year</b><div class="meter"><i></i></div></div>
+          </div>
+          <dl>
+            <dt>Members</dt><dd>Keep logging as they do now. Milestones appear by themselves.</dd>
+            <dt>The site</dt><dd>Spots milestones from the hours, status, and first-flight date it already holds, and puts them on the dashboard and in the newsletter.</dd>
+            <dt>Officers</dt><dd>Nothing.</dd>
+          </dl>
+          <div class="pills"><span class="pill small">Small build</span><span class="pill">Officer time: none</span></div>
+          <div class="vote"></div>
+        </article>
+
+        <article class="card idea" data-idea="Tool Locker wanted posts">
+          <h3>Tool Locker "wanted" posts</h3>
+          <p class="pitch">"Anyone got a cleco plier set I could borrow for a weekend?"</p>
+          <dl>
+            <dt>Members</dt><dd>Post what they need in a sentence. Anyone who has it replies or lists it.</dd>
+            <dt>The site</dt><dd>Shows open requests at the top of the Tool Locker and on the dashboard, and closes them after 30 days.</dd>
+            <dt>Officers</dt><dd>Nothing.</dd>
+          </dl>
+          <div class="pills"><span class="pill small">Small build</span><span class="pill">Officer time: none</span></div>
+          <div class="vote"></div>
+        </article>
+
+        <article class="card idea" data-idea="Empty seat on a fly-out">
+          <h3>Empty seat on a fly-out</h3>
+          <p class="pitch">"I've got a seat to Saratoga on Saturday." This gets members who don't own an aircraft flying with those who do.</p>
+          <dl>
+            <dt>Members</dt><dd>Tick "seat available" on a fly-out trip. Others ask in the trip's chat.</dd>
+            <dt>The site</dt><dd>Shows a seat icon on the calendar and dashboard. It only matches people up; any cost sharing stays between pilot and passenger, within the normal rules.</dd>
+            <dt>Officers</dt><dd>Nothing.</dd>
+          </dl>
+          <div class="pills"><span class="pill small">Small build</span><span class="pill">Officer time: none</span></div>
+          <div class="vote"></div>
+        </article>
+
+        <article class="card idea" data-idea="Ask a Tech Counselor">
+          <h3>Ask a Tech Counselor</h3>
+          <p class="pitch">Members ask build questions in the open, and the answers become a chapter knowledge base anyone can search.</p>
+          <dl>
+            <dt>Members</dt><dd>Post a question with a photo. Anyone can chip in.</dd>
+            <dt>The site</dt><dd>Starts simple: a "Question" tag on the blog that emails the tech counselors. A proper question board comes later, only if people use it.</dd>
+            <dt>Officers</dt><dd>Nothing. Counselors answer when they can, as they do today by phone.</dd>
+          </dl>
+          <div class="pills"><span class="pill small">Small build</span><span class="pill">Officer time: none</span></div>
+          <div class="vote"></div>
+        </article>
+
+      </div>
+    </div>
+
+    <!-- Batch 2 -->
+    <div class="batch">
+      <div class="batch-head"><span class="tag">Batch 2</span><h3>The big time saver</h3><span class="why">Batch 1 gives the newsletter plenty to show off.</span></div>
+      <div class="ideas">
+
+        <article class="card idea" data-idea="Monthly newsletter, drafted by the site">
+          <h3>A monthly newsletter the site drafts itself</h3>
+          <p class="pitch">Nobody sits down to write a newsletter. On the 1st the site gathers the month and an officer approves it.</p>
+          <div class="mock">
+            <div class="label">Sample: what the draft could hold</div>
+            <div class="newsletter">
+              <div class="nh">EAA 1699: [Month] update</div>
+              <ul>
+                <li>Next meeting and events, with dates and directions</li>
+                <li>Build news: new log entries, milestones, chapter hours</li>
+                <li>Fly-outs coming up, and who's going</li>
+                <li>New blog posts and questions answered</li>
+                <li>Welcome to new members, and new Tool Locker items</li>
+                <li>Space for a short note from the President</li>
+              </ul>
+            </div>
+          </div>
+          <dl>
+            <dt>Members</dt><dd>Read it. Everything in it links back to the site.</dd>
+            <dt>The site</dt><dd>Drafts it on the 1st, reminds the approver, and sends only once it's approved. It goes to everyone who left the newsletter setting on.</dd>
+            <dt>Officers</dt><dd>About 10 minutes a month: read, add a line, approve.</dd>
+          </dl>
+          <div class="pills"><span class="pill medium">Medium build</span><span class="pill">Officer time: ~10 min/month</span></div>
+          <div class="vote"></div>
+        </article>
+
+        <article class="card idea" data-idea="Event recap nudge and member photo uploads">
+          <h3>Event recap nudge and member photos</h3>
+          <p class="pitch">Every event already ends up on members' phones. This gets those photos into the chapter's gallery.</p>
+          <dl>
+            <dt>Members</dt><dd>The day after an event: "Got photos? Add them here." Upload straight from a phone.</dd>
+            <dt>The site</dt><dd>Sends the nudge, shrinks the photos, and strips the location data from them as it already does.</dd>
+            <dt>Officers</dt><dd>An editor approves the photos before they go on the public page. One click per batch.</dd>
+          </dl>
+          <div class="pills"><span class="pill medium">Medium build</span><span class="pill">Officer time: a few min/event</span></div>
+          <div class="vote"></div>
+        </article>
+
+      </div>
+    </div>
+
+    <!-- Batch 3 -->
+    <div class="batch">
+      <div class="batch-head"><span class="tag">Batch 3</span><h3>The fun layer</h3><span class="why">Ready for flying season in the spring.</span></div>
+      <div class="ideas">
+
+        <article class="card idea" data-idea="Airport passport">
+          <h3>The airport passport</h3>
+          <p class="pitch">Collect a stamp for every airport you fly to on a chapter fly-out. Great for a pancake-breakfast summer.</p>
+          <div class="mock">
+            <div class="label">Sample: a member's passport</div>
+            <div class="stamps"><span class="stamp">4B0</span><span class="stamp">5B2</span><span class="stamp">KSCH</span><span class="stamp empty">next?</span></div>
+          </div>
+          <dl>
+            <dt>Members</dt><dd>Tap "I went" after a fly-out. No GPS or logbook needed.</dd>
+            <dt>The site</dt><dd>Builds each member's passport and a simple chapter map from its own airport list. There's an opt-in yearly leaderboard, with a mention at the holiday party.</dd>
+            <dt>Officers</dt><dd>Nothing.</dd>
+          </dl>
+          <div class="pills"><span class="pill medium">Medium build</span><span class="pill">Officer time: none</span></div>
+          <div class="vote"></div>
+        </article>
+
+        <article class="card idea" data-idea="Photo of the month">
+          <h3>Photo of the month</h3>
+          <p class="pitch">Members vote on the best photo posted that month. The winner goes on the public home page.</p>
+          <dl>
+            <dt>Members</dt><dd>Vote from the dashboard in one tap.</dd>
+            <dt>The site</dt><dd>Picks the shortlist from that month's photos, counts votes, and features the winner, with a mention in the newsletter.</dd>
+            <dt>Officers</dt><dd>A quick check before the winner goes public, in case of faces or registrations people would rather not show.</dd>
+          </dl>
+          <div class="pills"><span class="pill medium">Medium build</span><span class="pill">Officer time: ~2 min/month</span></div>
+          <div class="vote"></div>
+        </article>
+
+      </div>
+    </div>
+
+    <!-- Later -->
+    <div class="batch">
+      <div class="batch-head"><span class="tag">Later</span><h3>Worth doing, not first</h3></div>
+      <div class="ideas">
+
+        <article class="card idea" data-idea="Build updates by email">
+          <h3>Build updates by email</h3>
+          <p class="pitch">For members who'd rather never log in: email a few lines and photos, and it becomes a build log entry.</p>
+          <dl>
+            <dt>Members</dt><dd>Send an email from the hangar.</dd>
+            <dt>The site</dt><dd>Turns it into a draft entry and emails back a "confirm" link, because anyone can fake the sender on an email.</dd>
+            <dt>Officers</dt><dd>Nothing.</dd>
+          </dl>
+          <div class="pills"><span class="pill medium">Medium build</span><span class="pill">Officer time: none</span></div>
+          <div class="vote"></div>
+        </article>
+
+        <article class="card idea" data-idea="Minutes helper">
+          <h3>Minutes helper</h3>
+          <p class="pitch">The Secretary pastes rough notes into their own AI with a ready-made prompt from the site, and gets draft minutes back.</p>
+          <dl>
+            <dt>Members</dt><dd>Read the minutes as now.</dd>
+            <dt>The site</dt><dd>Holds the prompt, and the draft goes through the existing document review. The fly-in import already works this way.</dd>
+            <dt>Officers</dt><dd>Less typing for the Secretary. The review stays the same.</dd>
+          </dl>
+          <div class="pills"><span class="pill small">Small build</span><span class="pill">Officer time: saves time</span></div>
+          <div class="vote"></div>
+        </article>
+
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="kicker">At a glance</span>All ten side by side</h2>
+    <p class="sub">Officer time is my estimate.</p>
+    <table>
+      <thead><tr><th>Idea</th><th>What members do</th><th>Officer time</th><th>Build</th></tr></thead>
+      <tbody>
+        <tr><td>Build milestones and hours</td><td>Keep logging</td><td class="n">None</td><td class="n">Small</td></tr>
+        <tr><td>Tool Locker "wanted"</td><td>Post a sentence</td><td class="n">None</td><td class="n">Small</td></tr>
+        <tr><td>Empty seat on a fly-out</td><td>Tick a box</td><td class="n">None</td><td class="n">Small</td></tr>
+        <tr><td>Ask a Tech Counselor</td><td>Ask or answer</td><td class="n">None</td><td class="n">Small</td></tr>
+        <tr><td>Monthly newsletter</td><td>Read it</td><td class="n">~10 min/month</td><td class="n">Medium</td></tr>
+        <tr><td>Event recap and photos</td><td>Upload from a phone</td><td class="n">Few min/event</td><td class="n">Medium</td></tr>
+        <tr><td>Airport passport</td><td>Tap "I went"</td><td class="n">None</td><td class="n">Medium</td></tr>
+        <tr><td>Photo of the month</td><td>Vote</td><td class="n">~2 min/month</td><td class="n">Medium</td></tr>
+        <tr><td>Build updates by email</td><td>Send an email</td><td class="n">None</td><td class="n">Medium</td></tr>
+        <tr><td>Minutes helper</td><td>Nothing new</td><td class="n">Saves time</td><td class="n">Small</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section>
+    <h2><span class="kicker">Rough plan</span>When, if we like it</h2>
+    <p class="sub">A suggested order, not a promise. Spring matters because that's when the fly-outs start.</p>
+    <div class="card">
+      <ol class="timeline">
+        <li><b>January:</b> launch on 1 January and let members settle in. No new features; just fix whatever comes up.</li>
+        <li><b>February:</b> Batch 1, the quick wins.</li>
+        <li><b>March:</b> the first newsletter drafted by the site, plus event photo uploads.</li>
+        <li><b>April and May:</b> the passport and photo of the month, ready for the first fly-outs of the season.</li>
+        <li><b>Later:</b> build updates by email, and anything members ask for once they're using it.</li>
+      </ol>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="kicker">On purpose</span>What's parked</h2>
+    <div class="card parked">
+      <p style="margin:0">I looked at bigger technical ideas and set them aside so we start simple:</p>
+      <ul>
+        <li><b>Personal API keys for members:</b> dropped. Members shouldn't need anything beyond their login.</li>
+        <li><b>Connecting members' own AI assistants to the site:</b> parked for now. Worth revisiting once people are using the site.</li>
+        <li>The automatic fly-in finder that's already running stays as it is.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section>
+    <h2><span class="kicker">Over to you</span>What I'd love your thoughts on</h2>
+    <div class="card">
+      <ol class="questions">
+        <li>Which two or three would you do first? Is anything on here a dud?</li>
+        <li>Who should approve the newsletter each month: you, the Secretary, or whoever is free?</li>
+        <li>Would our tech counselors be happy to get questions through the site?</li>
+        <li>Photo of the month on the public home page: fine, or members-only?</li>
+        <li>The passport leaderboard: fun, or will it feel like pressure? Opt-in is my default.</li>
+        <li>Have members asked you for anything that isn't on this list?</li>
+      </ol>
+    </div>
+  </section>
+
+  <section class="reply" id="reply">
+    <h2><span class="kicker">Your reply</span>Send me your picks</h2>
+    <p class="sub">Your Yes / Maybe / Not now picks fill this in. Add any thoughts, copy it, and paste it into an email to me.</p>
+    <div class="card">
+      <textarea class="comments" id="comments" placeholder="Any thoughts? Answers to the questions above, ideas I've missed..."></textarea>
+      <textarea id="out" readonly aria-label="Your reply"></textarea>
+      <div class="row"><button type="button" id="copy">Copy my reply</button><span class="copied" id="copied" hidden>Copied, ready to paste into an email.</span></div>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">EAA Chapter 1699, South Albany Airport (4B0), Selkirk, New York. Ideas for discussion only; nothing here is built yet.</div>
+</footer>
+
+<script>
+(function () {
+  var choices = ['Yes', 'Maybe', 'Not now'];
+  var ideas = Array.prototype.slice.call(document.querySelectorAll('.idea'));
+  ideas.forEach(function (card, i) {
+    var box = card.querySelector('.vote');
+    choices.forEach(function (c) {
+      var label = document.createElement('label');
+      var input = document.createElement('input');
+      input.type = 'radio'; input.name = 'idea' + i; input.value = c;
+      var span = document.createElement('span');
+      span.textContent = c;
+      label.appendChild(input); label.appendChild(span);
+      box.appendChild(label);
+    });
+  });
+
+  var out = document.getElementById('out');
+  var comments = document.getElementById('comments');
+
+  function build() {
+    var groups = { 'Yes': [], 'Maybe': [], 'Not now': [] };
+    ideas.forEach(function (card, i) {
+      var picked = document.querySelector('input[name="idea' + i + '"]:checked');
+      if (picked) groups[picked.value].push(card.getAttribute('data-idea'));
+    });
+    var lines = ['Gary,', '', 'My picks from the website ideas:', ''];
+    var any = false;
+    choices.forEach(function (c) {
+      if (!groups[c].length) return;
+      any = true;
+      lines.push(c + ':');
+      groups[c].forEach(function (n) { lines.push('  - ' + n); });
+      lines.push('');
+    });
+    if (!any) lines.push('(Pick Yes / Maybe / Not now on the ideas above.)', '');
+    var note = comments.value.trim();
+    if (note) lines.push('Thoughts:', note, '');
+    out.value = lines.join('\n');
+  }
+
+  document.addEventListener('change', build);
+  comments.addEventListener('input', build);
+  build();
+
+  document.getElementById('copy').addEventListener('click', function () {
+    var done = function () {
+      var m = document.getElementById('copied');
+      m.hidden = false;
+      setTimeout(function () { m.hidden = true; }, 2500);
+    };
+    if (navigator.clipboard && window.isSecureContext) {
+      navigator.clipboard.writeText(out.value).then(done, function () { out.select(); document.execCommand('copy'); done(); });
+    } else {
+      out.select(); document.execCommand('copy'); done();
+    }
+  });
+})();
+</script>
+</body>
+</html>
