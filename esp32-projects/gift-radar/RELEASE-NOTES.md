@@ -13,7 +13,10 @@ The first version: a Christmas present, forked from Plane Radar 1.0
   today" or "Gary isn't flying today" (her day, UK time).
 - **Weather:** analogue clock (with a sweeping second hand); a half-second
   hold opens the big clock over the whole screen (the night clock, not
-  dimmed by day; a half-second hold on it comes back); day and date
+  dimmed by day; a half-second hold on it comes back; New York's time on
+  two lines at the bottom, as big as the date; a moon top right starts the
+  night dimming early and a sun ends it early, until the next timed switch);
+  day and date
   ("Tuesday 15" over "December", left-aligned), Solihull's
   weather in plain words and a 3-day outlook. Source: Open-Meteo, Met Office
   model, every 30 minutes (`forecast.c`, `forecast_parse.c`).

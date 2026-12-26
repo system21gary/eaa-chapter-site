@@ -130,7 +130,12 @@ void fmt_time(char *out, size_t len, const struct tm *t)
  *
  * The big clock: the same picture by day, at the usual brightness, chosen
  * from the Weather clock (ui_home.c, a half-second hold). A half-second
- * hold anywhere on it goes back to Weather; a quick tap does nothing.     */
+ * hold anywhere on it goes back to Weather; a quick tap does nothing.
+ *
+ * The sun and moon, top right: the moon starts night early (dimmed, and a
+ * tap shows the windows, as at night); the sun ends it early and the clock
+ * stays, bright. Either lasts only until the next timed switch (22:00 or
+ * 07:00 as set): then the timetable is in charge again.                    */
 #define NIGHT_WAKE_MS (5 * 60 * 1000)
 #define NIGHT_TEST    0                    /* 1: night on odd minutes, to try it by day */
 #define BIG_EXIT_MS   500                  /* hold the big clock this long: back to Weather */
@@ -141,6 +146,9 @@ static time_t night_shown;                 /* clock_timer_cb: the second last ha
 static lv_obj_t *night_layer, *night_face, *night_day, *night_date, *night_year, *night_part, *night_ny;
 static bool night_woken;                   /* tapped: the windows show for a while */
 static bool night_recheck;
+static lv_obj_t *night_icon;               /* top right: the moon by day, the sun at night */
+static int8_t by_hand = -1;                /* -1: the timetable; 0: day; 1: night (the icon) */
+static bool by_hand_sched;                 /* the timetable's night or day when she chose */
 
 static bool is_night(const struct tm *t)
 {
@@ -174,6 +182,64 @@ void big_clock_show(void)
     clock_timer_cb(NULL);
 }
 
+/* The icon, drawn: a sun with eight rays, or a crescent moon (a black disc
+ * over a pale one: the layer behind is black). */
+#define ICON_SIZE 64
+static void icon_draw_cb(lv_event_t *e)
+{
+    lv_obj_t *o = lv_event_get_target(e);
+    lv_draw_ctx_t *ctx = lv_event_get_draw_ctx(e);
+    lv_area_t a;
+    lv_obj_get_coords(o, &a);
+    int cx = (a.x1 + a.x2) / 2, cy = (a.y1 + a.y2) / 2;
+    lv_draw_rect_dsc_t d;
+    lv_draw_rect_dsc_init(&d);
+    d.radius = LV_RADIUS_CIRCLE;
+    d.bg_opa = LV_OPA_COVER;
+    if (night_now) {                                    /* the sun: press it for day */
+        lv_color_t sun = lv_color_hex(0xffc83d);
+        lv_draw_line_dsc_t l;
+        lv_draw_line_dsc_init(&l);
+        l.color = sun;
+        l.width = 4;
+        l.round_start = l.round_end = 1;
+        static const int8_t dir[8][2] = { {10,0}, {7,7}, {0,10}, {-7,7}, {-10,0}, {-7,-7}, {0,-10}, {7,-7} };
+        for (int i = 0; i < 8; i++) {                  /* rays from 20 to 29 px out */
+            lv_point_t p1 = { (lv_coord_t)(cx + dir[i][0] * 20 / 10), (lv_coord_t)(cy + dir[i][1] * 20 / 10) };
+            lv_point_t p2 = { (lv_coord_t)(cx + dir[i][0] * 29 / 10), (lv_coord_t)(cy + dir[i][1] * 29 / 10) };
+            lv_draw_line(ctx, &l, &p1, &p2);
+        }
+        d.bg_color = sun;
+        lv_area_t c = { cx - 14, cy - 14, cx + 14, cy + 14 };
+        lv_draw_rect(ctx, &d, &c);
+    } else {                                            /* the moon: press it for night */
+        d.bg_color = lv_color_hex(0xe0e6ea);
+        lv_area_t c = { cx - 24, cy - 24, cx + 24, cy + 24 };
+        lv_draw_rect(ctx, &d, &c);
+        d.bg_color = lv_color_black();
+        lv_area_t b = { cx - 12, cy - 32, cx + 36, cy + 16 };
+        lv_draw_rect(ctx, &d, &b);
+    }
+}
+
+static void icon_tap_cb(lv_event_t *e)
+{
+    (void)e;
+    time_t now = time(NULL);
+    struct tm lt;
+    localtime_r(&now, &lt);
+    bool sched = is_night(&lt);
+    bool want_night = !night_now;                       /* the moon: night; the sun: day */
+    by_hand = want_night == sched ? -1 : want_night;
+    by_hand_sched = sched;
+    if (want_night) night_woken = false;
+    else big_clock = true;                              /* day early: the clock stays, bright */
+    night_recheck = true;
+    night_shown = 0;                                    /* now, not at the next second */
+    ESP_LOGI(TAG, "%s pressed at %02d:%02d", want_night ? "Moon" : "Sun", lt.tm_hour, lt.tm_min);
+    clock_timer_cb(NULL);
+}
+
 static void night_tap_cb(lv_event_t *e)
 {
     static int64_t press_us;
@@ -201,7 +267,17 @@ void night_build(void)
     night_date = text_at(night_layer, 480, 180, 310, FONT_40, lv_color_white());     /* "16 December" */
     night_year = text_at(night_layer, 480, 230, 310, FONT_40, lv_color_white());     /* "2026" */
     night_part = text_at(night_layer, 480, 300, 310, FONT_40, C_SOFT);              /* "Afternoon" */
-    night_ny   = text_at(night_layer, 480, 410, 310, FONT_BIG, C_SOFT);             /* "New York 6:25 am": a footnote */
+    night_ny   = text_at(night_layer, 480, 370, 310, FONT_40, C_SOFT);              /* "New York" over "6:25 am" */
+    lv_obj_set_style_text_line_space(night_ny, 6, 0);   /* the same 50 px steps as the date and year */
+    night_icon = lv_obj_create(night_layer);
+    lv_obj_remove_style_all(night_icon);
+    lv_obj_set_size(night_icon, ICON_SIZE, ICON_SIZE);
+    lv_obj_set_pos(night_icon, 800 - 24 - ICON_SIZE, 20);
+    lv_obj_set_ext_click_area(night_icon, 20);         /* an easy target for a finger */
+    lv_obj_add_flag(night_icon, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_clear_flag(night_icon, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_add_event_cb(night_icon, icon_draw_cb, LV_EVENT_DRAW_MAIN, NULL);
+    lv_obj_add_event_cb(night_icon, icon_tap_cb, LV_EVENT_CLICKED, NULL);
 }
 
 const char *const MONTHS[12] = { "January", "February", "March", "April", "May", "June", "July",
@@ -245,7 +321,12 @@ void clock_timer_cb(lv_timer_t *t)
     if (!clock_set()) return;
     struct tm lt;
     localtime_r(&now, &lt);
-    bool night = is_night(&lt);
+    bool sched = is_night(&lt);
+    if (by_hand >= 0 && sched != by_hand_sched) {          /* a timed switch: the timetable wins */
+        by_hand = -1;
+        ESP_LOGI(TAG, "Timed switch at %02d:%02d: sun/moon choice ended", lt.tm_hour, lt.tm_min);
+    }
+    bool night = by_hand >= 0 ? by_hand : sched;
     if (!night) night_woken = false;                       /* morning: the next night starts afresh */
     if (night && night_woken && lv_disp_get_inactive_time(NULL) > NIGHT_WAKE_MS) night_woken = false;
     bool show = night && !night_woken;                     /* the night clock, dimmed */
@@ -258,6 +339,7 @@ void clock_timer_cb(lv_timer_t *t)
         else lv_obj_add_flag(night_layer, LV_OBJ_FLAG_HIDDEN);
         set_sheet(show && night_pct < brightness ? night_pct : brightness);   /* dimmed only at night */
         sweep_update_running();                            /* nobody sees the radar under it */
+        lv_obj_invalidate(night_icon);                     /* the sun at night, the moon by day */
         ESP_LOGI(TAG, "%s %s at %02d:%02d", show || !cover ? "Night clock" : "Big clock",
                  cover ? "on" : "off", lt.tm_hour, lt.tm_min);
     }
@@ -270,11 +352,11 @@ void clock_timer_cb(lv_timer_t *t)
         snprintf(buf, sizeof(buf), "%d", lt.tm_year + 1900);
         set_text(night_year, buf);
         set_text(night_part, part_of_day(lt.tm_hour));
-        struct tm ny;                                       /* Gary's time, small, at the bottom */
+        struct tm ny;                                       /* Gary's time, at the bottom */
         char tm[16];
         new_york(now, &ny);
         fmt_time(tm, sizeof(tm), &ny);
-        snprintf(buf, sizeof(buf), "New York %s", tm);
+        snprintf(buf, sizeof(buf), "New York\n%s", tm);
         set_text(night_ny, buf);
         clock_face_tick(night_face);
     }

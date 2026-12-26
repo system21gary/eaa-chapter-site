@@ -90,10 +90,18 @@ Weather. A quick tap does nothing, so it never changes by accident.
 The big clock isn't kept after a restart (every start opens on Weather). If night comes while the big clock shows, it
 becomes the night clock, dimmed as usual.
 
+Top right of the big clock is a moon (by day) or a sun (at night). A tap on
+the moon starts night early: the screen dims to the night brightness and a
+tap elsewhere brings the windows back, as at night. A tap on the sun ends
+night early: the clock stays, at the normal brightness. Either lasts only
+until the next timed switch (22:00 or 07:00, or the hours set on the
+settings page): then the timetable is in charge again. A restart forgets it.
+
 ### Night
 
 From 22:00 to 07:00 the whole screen becomes a big analogue clock, dimmed to
-30%, with the day, date and year, and New York's time small at the bottom. A tap brings the windows back for 5 minutes. The
+30%, with the day, date and year, and New York's time at the bottom ("New York"
+over "6:25 am", the same size as the date). A tap brings the windows back for 5 minutes. The
 hours and brightness can be changed on the settings page.
 
 ### Wi-Fi
