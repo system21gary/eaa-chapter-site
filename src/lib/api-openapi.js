@@ -1,5 +1,5 @@
 /**
- * The fly-ins API (src/routes/api.js) described as OpenAPI 3.1, served at
+ * The API (src/routes/api.js and api-newsletter.js) described as OpenAPI 3.1, served at
  * /api/openapi.json. Written by hand: keep it in step with the routes and with
  * docs/api.md. `server` is the site's /api address; `limit` the distance limit
  * in force (FLYIN_RADIUS_MILES).
@@ -29,10 +29,11 @@ export function openApi({ server, limit }) {
   return {
     openapi: '3.1.0',
     info: {
-      title: 'EAA Chapter 1699 fly-ins API',
-      version: '2026-12-18',
+      title: 'EAA Chapter 1699 API',
+      version: '2027-01-01',
       description:
-        `Adds fly-ins to the members' Fly-outs calendar. Distance is straight-line statute miles from 4B0 (South Albany Airport), worked out by the site; ` +
+        'Two parts, each needing a key made for it: fly-ins, and the monthly newsletter. ' +
+        `Fly-ins: adds fly-ins to the members' Fly-outs calendar. Distance is straight-line statute miles from 4B0 (South Albany Airport), worked out by the site; ` +
         `any distance sent is ignored. The limit is the server setting FLYIN_RADIUS_MILES (default 230), read when the server starts; it is ${limit} miles now. ` +
         'Duplicates: same chapter date and same airport, or same date and the same title. 60 requests a minute.',
     },
@@ -41,6 +42,68 @@ export function openApi({ server, limit }) {
     paths: {
       '/openapi.json': {
         get: { summary: 'This description', security: [], responses: { 200: { description: 'OpenAPI 3.1 JSON.' } } },
+      },
+      '/newsletter': {
+        get: {
+          summary: "Read the month's current newsletter. Read it before approving: the revision is needed",
+          responses: { 200: answer('The newsletter, or status "none" when the month has no draft yet.', ref('Newsletter')), 403: err('Not a newsletter key, or its owner may not work on the newsletter.'), ...common },
+        },
+      },
+      '/newsletter/message': {
+        put: {
+          summary: "Write the President's message into the draft (making the draft first if there is none)",
+          requestBody: {
+            required: true,
+            ...body({
+              type: 'object',
+              required: ['message'],
+              properties: {
+                message: { type: 'string', minLength: 1, maxLength: 10000, description: 'Markdown. No greeting or sign-off: the email adds "Hi <name>," before it and the signature after it.' },
+                replace: { type: 'boolean', default: false, description: 'Needed to overwrite a message that is already there. Ask the President first.' },
+              },
+            }),
+          },
+          responses: {
+            200: answer('Saved into the existing draft.', ref('Newsletter')),
+            201: answer('The draft was made, and the message saved into it.', ref('Newsletter')),
+            409: err('A message is already there (it is in "message"), or this newsletter has been sent or skipped. Nothing changed.'),
+            422: err('No message, or too long.'),
+            403: err('Not a newsletter key, or its owner may not work on the newsletter.'),
+            400: err('Bad JSON.'),
+            415: err('Not JSON.'),
+            ...common,
+          },
+        },
+      },
+      '/newsletter/sample': {
+        post: {
+          summary: "Email a sample to the key's owner, and to nobody else",
+          responses: {
+            202: answer('On its way. "sent_to" says where, "revision" which wording.', { type: 'object', properties: { status: { const: 'sample_sent' }, sent_to: { type: 'string' }, revision: { type: 'integer' } } }),
+            404: err('No draft yet.'),
+            409: err('Already sent, or skipped.'),
+            403: err('Not a newsletter key, or its owner may not work on the newsletter.'),
+            ...common,
+          },
+        },
+      },
+      '/newsletter/approve': {
+        post: {
+          summary: 'Approve the newsletter and send it to members at once. CANNOT BE UNDONE: only when the President has said to send it',
+          description: 'Only for a key made by the person who is President now. The revision must be the current one, so wording nobody has seen is never sent.',
+          requestBody: { required: true, ...body({ type: 'object', required: ['revision'], properties: { revision: { type: 'integer', description: 'From the last read, save or sample.' } } }) },
+          responses: {
+            200: answer('Sent.', ref('Newsletter')),
+            202: answer('Approved, but all sending is paused on the site. It goes out when an administrator resumes.', ref('Newsletter')),
+            403: err("Not the President's own key."),
+            404: err('No draft yet.'),
+            409: err('It changed since that revision, or has been sent, approved or skipped. Nothing sent.'),
+            422: err('No revision given, or the placeholder is still there instead of a message. Nothing sent.'),
+            400: err('Bad JSON.'),
+            415: err('Not JSON.'),
+            ...common,
+          },
+        },
       },
       '/fly-ins': {
         get: {
@@ -124,6 +187,23 @@ export function openApi({ server, limit }) {
       securitySchemes: { bearer: { type: 'http', scheme: 'bearer', description: 'An eaa1699_… key from Admin tools → API keys. X-API-Key: <key> also works.' } },
       schemas: {
         Error: { type: 'object', properties: { error: { type: 'string' } } },
+        Newsletter: {
+          type: 'object',
+          properties: {
+            status: { enum: ['none', 'draft', 'approved', 'sending', 'sent', 'cancelled'] },
+            month: { type: 'string', description: 'YYYY-MM' },
+            title: { type: 'string' },
+            subject: { type: 'string' },
+            revision: { type: 'integer', description: 'Goes up with every change.' },
+            message: { type: ['string', 'null'], description: "The President's message (Markdown); null when not written yet." },
+            needs_message: { type: 'boolean', description: 'True while the placeholder is there.' },
+            sections: { type: 'array', items: { type: 'object', properties: { heading: { type: 'string' }, markdown: { type: 'string' } } } },
+            recipients: { type: 'integer', description: 'How many members it went to, or would go to now.' },
+            sent_at: { type: ['string', 'null'] },
+            can_approve: { type: 'boolean', description: 'Whether this key could approve it.' },
+            page_url: { type: 'string' },
+          },
+        },
         Event: {
           type: 'object',
           properties: {

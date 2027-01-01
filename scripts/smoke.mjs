@@ -1689,6 +1689,111 @@ console.log('\nMonthly newsletter');
     run('DELETE FROM app_state WHERE key = ?', [`newsletter_deleted:${thisMonth}`]);
   }
 
+  // Through the API, from the President's own AI assistant.
+  if (!already) {
+    run("UPDATE users SET role = 'member' WHERE id = ?", [admin.id]); // the signed-in account
+    Users.setBoardRole(admin.id, null);
+    const keysPath = '/members/admin/api-keys';
+    const newKey = async (name, scope) => {
+      const p = await req(keysPath);
+      const made = await req(keysPath, { method: 'POST', body: { _csrf: csrfFrom(p.text), name: `${name} ${stamp}`, ...(scope ? { scope } : {}) } });
+      return { status: made.status, key: made.text.match(/id="new-key"[^>]*value="(eaa1699_[A-Za-z0-9_-]+)"/)?.[1] };
+    };
+    const api = async (method, path, key, body, type = 'application/json') => {
+      const res = await fetch(`${BASE}/api${path}`, {
+        method,
+        headers: { ...(key ? { authorization: `Bearer ${key}` } : {}), ...(body === undefined ? {} : { 'content-type': type }) },
+        body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
+      });
+      return { status: res.status, json: await res.json().catch(() => null) };
+    };
+    const outbox = (like) => get('SELECT COUNT(*) AS n FROM email_outbox WHERE subject LIKE ?', [like]).n;
+    const SENT = 'EAA Chapter 1699 newsletter:%';
+    const SAMPLE = '[SAMPLE]%';
+    const current = () => Newsletter.getByMonth(thisMonth);
+
+    const otherKey = ApiKeys.createKey(`Smoke news fly-ins ${stamp}`, pres); // no purpose given: fly-ins, as older keys are
+    const memberKey = ApiKeys.createKey(`Smoke news member ${stamp}`, ma, 'newsletter');
+    record((await req(keysPath)).status === 403, 'an ordinary member has no API keys page');
+    Users.setBoardRole(admin.id, 'president');
+    page = await req(keysPath);
+    record(page.status === 200 && !page.text.includes('Smoke news fly-ins') && !page.text.includes('/api/fly-ins') && page.text.includes('/api/newsletter/approve'), 'the President, not an administrator, has one, with only their own keys on it');
+    await req(`${keysPath}/${otherKey.id}/revoke`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+    record(!ApiKeys.getKey(otherKey.id).revoked_at, "and cannot revoke somebody else's");
+    const wrong = await newKey('Smoke news wrong', 'fly-ins');
+    const mine = await newKey('Smoke news mine');
+    record(wrong.status === 400 && !wrong.key && mine.key && ApiKeys.findByKey(mine.key)?.scope === 'newsletter', 'the keys they make are for the newsletter and nothing else', `-> ${wrong.status}`);
+    record((await api('GET', '/newsletter')).status === 401 && (await api('GET', '/newsletter', otherKey.key)).status === 403 && (await api('GET', '/fly-ins', mine.key)).status === 403 && (await api('GET', '/fly-ins', otherKey.key)).status === 200, 'each key works only for its own purpose');
+    record((await api('GET', '/newsletter', memberKey.key)).status === 403 && (await api('PUT', '/newsletter/message', memberKey.key, { message: 'x' })).status === 403 && !current(), "a member's key cannot touch the newsletter");
+
+    // No draft yet: nothing to sample or approve, and bad requests do not make one.
+    r = await api('GET', '/newsletter', mine.key);
+    record(r.status === 200 && r.json.status === 'none' && r.json.month === thisMonth, 'the API says when there is no draft');
+    record((await api('POST', '/newsletter/sample', mine.key)).status === 404 && (await api('POST', '/newsletter/approve', mine.key, { revision: 1 })).status === 404, 'nothing to sample or approve yet');
+    const bad = [];
+    for (const body of [{}, { message: '  ' }, { message: 5 }, { message: 'x'.repeat(10_001) }, { message: Newsletter.MESSAGE_PLACEHOLDER }]) bad.push((await api('PUT', '/newsletter/message', mine.key, body)).status);
+    bad.push((await api('PUT', '/newsletter/message', mine.key, '{oops')).status, (await api('PUT', '/newsletter/message', mine.key, 'message=x', 'application/x-www-form-urlencoded')).status);
+    record(String(bad) === '422,422,422,422,422,400,415' && !current(), 'a missing, empty, overlong or placeholder message is refused, and makes no draft', `-> ${bad}`);
+
+    // The message: makes the draft, fills the placeholder, never overwrites by accident.
+    r = await api('PUT', '/newsletter/message', mine.key, { message: `Hello from the **API** ${stamp}` });
+    record(r.status === 201 && r.json.status === 'draft' && r.json.needs_message === false && r.json.can_approve === true && current()?.message === `Hello from the **API** ${stamp}`, 'saving a message makes the missing draft and puts the message in it', `-> ${r.status}`);
+    run('UPDATE newsletters SET message = ?, coming_up = ?, revision = revision + 1 WHERE month_key = ?', [Newsletter.MESSAGE_PLACEHOLDER, `Kept section ${stamp}`, thisMonth]);
+    r = await api('GET', '/newsletter', mine.key);
+    record(r.json.needs_message === true && r.json.message === null && r.json.can_approve === false, 'the placeholder is reported as no message yet');
+    r = await api('POST', '/newsletter/approve', mine.key, { revision: r.json.revision });
+    record(r.status === 422 && current().status === 'draft', 'it cannot be approved with the placeholder in it', `-> ${r.status}`);
+    r = await api('PUT', '/newsletter/message', mine.key, { message: `First ${stamp}` });
+    record(r.status === 200 && current().message === `First ${stamp}` && current().coming_up === `Kept section ${stamp}`, 'an existing draft has its placeholder replaced, and the sections are left alone', `-> ${r.status}`);
+    const firstRevision = r.json.revision;
+    r = await api('PUT', '/newsletter/message', mine.key, { message: `Second ${stamp}` });
+    record(r.status === 409 && r.json.message === `First ${stamp}` && current().message === `First ${stamp}`, 'a message already written is not overwritten', `-> ${r.status}`);
+    r = await api('PUT', '/newsletter/message', mine.key, { message: `Second ${stamp}`, replace: true });
+    record(r.status === 200 && current().message === `Second ${stamp}` && r.json.revision > firstRevision, 'unless asked to replace it', `-> ${r.status}`);
+    const revision = r.json.revision;
+
+    // The sample: to the key's owner, whatever the request says.
+    const [samples, sentBefore] = [outbox(SAMPLE), outbox(SENT)];
+    r = await api('POST', '/newsletter/sample', mine.key, { to: ma.email });
+    const copy = get("SELECT to_addr, body_html FROM email_outbox WHERE subject LIKE '[SAMPLE]%' ORDER BY id DESC");
+    record(r.status === 202 && outbox(SAMPLE) === samples + 1 && copy.to_addr === admin.email && copy.body_html.includes(`Second ${stamp}`) && outbox(SENT) === sentBefore, "a sample goes to the key's owner and nobody else", `-> ${r.status}`);
+
+    // Approving: only the President of the moment, only what they have seen, only once.
+    record((await api('POST', '/newsletter/approve', mine.key, { revision: firstRevision })).status === 409 && (await api('POST', '/newsletter/approve', mine.key, {})).status === 422 && current().status === 'draft', 'an out-of-date or missing revision sends nothing');
+    Users.setBoardRole(pres.id, 'president'); // somebody else takes the seat
+    Users.setBoardRole(admin.id, null);
+    record((await api('POST', '/newsletter/approve', mine.key, { revision })).status === 403, "a former President's key stops working");
+    run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+    r = await api('GET', '/newsletter', mine.key);
+    const adminTry = await api('POST', '/newsletter/approve', mine.key, { revision });
+    record(r.status === 200 && r.json.can_approve === false && adminTry.status === 403 && current().status === 'draft' && outbox(SENT) === sentBefore, "an administrator's key can read but not approve", `-> ${adminTry.status}`);
+    record(get("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'api.newsletter.approve_refused' AND detail LIKE ?", [`%${stamp}`]).n === 1, 'and the refusal is in the activity log');
+    page = await req(keysPath);
+    record(page.text.includes('Smoke news fly-ins') && page.text.includes('<select id="scope"') && !page.text.includes(mine.key), 'administrators see every key listed, but never the key itself');
+    const presKey = ApiKeys.createKey(`Smoke news president ${stamp}`, pres, 'newsletter');
+    run("UPDATE users SET status = 'suspended' WHERE id = ?", [pres.id]);
+    record((await api('POST', '/newsletter/approve', presKey.key, { revision })).status === 403, "a suspended owner's key does nothing");
+    run("UPDATE users SET status = 'active' WHERE id = ?", [pres.id]);
+
+    Scheduler.setPaused(true);
+    r = await api('POST', '/newsletter/approve', presKey.key, { revision });
+    record(r.status === 202 && r.json.status === 'approved' && outbox(SENT) === sentBefore, 'approved while sending is paused, it waits', `-> ${r.status}`);
+    Scheduler.setPaused(false);
+    r = await api('PUT', '/newsletter/message', presKey.key, { message: `Third ${stamp}`, replace: true });
+    record(r.status === 200 && r.json.status === 'draft', 'a change after approval needs approving again');
+    const again = await Promise.all([1, 2].map(() => api('POST', '/newsletter/approve', presKey.key, { revision: r.json.revision })));
+    const sentNow = outbox(SENT) - sentBefore;
+    const done = current();
+    record(String(again.map((x) => x.status).sort()) === '200,409' && done.status === 'sent' && sentNow === done.recipients && sentNow === Newsletter.audience().length && mailTo(ma, 'newsletter:') >= 1, "the President's own key approves it, and it goes to members once, even when asked twice", `-> ${again.map((x) => x.status)}, ${sentNow} sent`);
+    record(get("SELECT COUNT(*) AS n FROM newsletter_events WHERE newsletter_id = ? AND action = 'approved' AND detail LIKE '%Through the API%'", [done.id]).n === 2, 'its history says it was approved through the API');
+    record((await api('PUT', '/newsletter/message', presKey.key, { message: 'Late', replace: true })).status === 409 && (await api('POST', '/newsletter/sample', presKey.key)).status === 409 && current().message === `Third ${stamp}`, 'once sent it cannot be changed');
+    r = await api('GET', '/openapi.json');
+    record(r.json?.paths?.['/newsletter/message']?.put && r.json.paths['/newsletter/sample']?.post && r.json.paths['/newsletter/approve']?.post, 'the newsletter calls are in the OpenAPI description');
+
+    run('DELETE FROM newsletters WHERE id = ?', [done.id]);
+    run('DELETE FROM api_keys WHERE name LIKE ?', [`Smoke news % ${stamp}`]);
+  }
+
   // The list behind "New on the website", and hostile text.
   record(new Set(SITE_UPDATES.map((u) => u.id)).size === SITE_UPDATES.length && SITE_UPDATES.every((u) => parseLocal(u.date) && u.title && u.text), 'every website update has its own id, a real date, a title and text');
   const hostile = newsletterEmail({

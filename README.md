@@ -167,7 +167,9 @@ previews and a mobile menu.
   approves it, which sends it at once to active members with the newsletter
   switched on. Administrators can edit but not approve. Code: `src/lib/newsletter.js`.
 - **API keys** (`/members/admin/api-keys`, admins) — keys for programs that
-  post to the JSON API (today: fly-ins, [docs/api.md](docs/api.md)). Shown
+  use the JSON API (fly-ins, and the newsletter; [docs/api.md](docs/api.md)).
+  The President can make newsletter keys here too, and only a key the President
+  made can approve and send. Shown
   once; only a hash is stored; revocable. The API sits before sessions and
   CSRF and is authenticated only by the key header.
 - Activity log and the outbound mail queue

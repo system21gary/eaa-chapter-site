@@ -7,12 +7,12 @@
 {% block content %}
 <section class="band">
   <div class="wrap">
-    <span class="eyebrow">Administrators</span>
+    <span class="eyebrow">{{ "Administrators" if isAdmin else "President" }}</span>
     <h1>API keys</h1>
     <p style="max-width:46rem">
-      A key lets a program post to the site without signing in as anyone: for example your own AI
-      assistant adding the fly-ins it finds each week. What it adds appears on the Fly-outs calendar as
-      <strong>Found online</strong>, never under a member's name. Each key can be revoked on its own.
+      A key lets a program, such as your own AI assistant, work with the site without signing in as you. Each key
+      has one purpose: {% if isAdmin %}adding the fly-ins it finds (shown as <strong>Found online</strong>, never under a member's
+      name), or {% endif %}working on the monthly newsletter. Each key can be revoked on its own.
     </p>
 
     {% if behindPrefix %}
@@ -37,11 +37,11 @@
       </div>
     {% endif %}
 
-    <div class="split" style="margin-top:1.5rem">
+    <div class="split split-fit" style="margin-top:1.5rem">
       <div>
         <div class="table-wrap">
           <table class="data">
-            <thead><tr><th>Key</th><th>Used</th><th>Fly-ins</th><th></th></tr></thead>
+            <thead><tr><th>Key</th><th>For</th><th>Used</th><th></th></tr></thead>
             <tbody>
               {% for k in keys %}
                 <tr>
@@ -49,11 +49,11 @@
                     <strong>{{ k.name }}</strong>{% if k.revoked_at %} <span class="pill pill-grey">Revoked</span>{% endif %}<br>
                     <span class="tiny muted"><code>{{ k.key_prefix }}…</code> · made {{ k.created_at | relative }}{% if k.creator_first %} by {{ k.creator_first }} {{ k.creator_last }}{% endif %}</span>
                   </td>
+                  <td class="small">{{ scopeLabels[k.scope] }}{% if k.flyin_count %}<br><span class="tiny muted">{{ k.flyin_count }} added</span>{% endif %}</td>
                   <td class="small">{% if k.last_used_at %}{{ k.last_used_at | relative }}<br><span class="tiny muted">{{ k.use_count }} request{{ '' if k.use_count == 1 else 's' }}</span>{% else %}never{% endif %}</td>
-                  <td class="small">{{ k.flyin_count }}</td>
                   <td>
                     {% if not k.revoked_at %}
-                      <form method="post" action="{{ ('/members/admin/api-keys/' ~ k.id ~ '/revoke') | url }}" data-confirm="Revoke {{ k.name }}? Anything using it stops working at once. The fly-ins it added stay.">
+                      <form method="post" action="{{ ('/members/admin/api-keys/' ~ k.id ~ '/revoke') | url }}" data-confirm="Revoke {{ k.name }}? Anything using it stops working at once. What it has already done stays.">
                         <input type="hidden" name="_csrf" value="{{ csrfToken }}">
                         <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
                       </form>
@@ -75,10 +75,21 @@
             <legend>Make a key</legend>
             <div class="field">
               <label for="name">Who or what is it for?</label>
-              <input type="text" id="name" name="name" required maxlength="60" value="{{ form.name or '' }}" placeholder="Gary's assistant (fly-in search)" aria-invalid="{{ 'true' if errors.name }}">
+              <input type="text" id="name" name="name" required maxlength="60" value="{{ form.name or '' }}" placeholder="{{ 'Fly-in search assistant' if isAdmin else 'My AI assistant' }}" aria-invalid="{{ 'true' if errors.name }}">
               {{ err(errors, 'name') }}
-              <span class="hint">Shown to editors on what it adds, and in the log.</span>
+              <span class="hint">Shown with what it does, and in the log.</span>
             </div>
+            {% if scopes.length > 1 %}
+              <div class="field">
+                <label for="scope">What may it do?</label>
+                <select id="scope" name="scope">
+                  {% for s in scopes %}<option value="{{ s.value }}" {{ 'selected' if form.scope == s.value }}>{{ s.label }}</option>{% endfor %}
+                </select>
+                <span class="hint">A newsletter key you make can write the message and send you a sample.{% if not isPresident %} Only a key made by the President can approve and send.{% endif %}</span>
+              </div>
+            {% else %}
+              <p class="small muted">It will be able to work on the newsletter, and, because you are the President, to approve it and send it to members.</p>
+            {% endif %}
           </fieldset>
           <button type="submit" class="btn btn-primary btn-block">Make the key</button>
         </form>
@@ -86,10 +97,30 @@
     </div>
 
     <section class="prose api-docs" style="margin-top:3rem; max-width:52rem">
-      <h2>Fly-ins API</h2>
+      <h2>Using a key</h2>
       <p>For whoever sets up the program. Every request sends the key in a header:
         <code>Authorization: Bearer &lt;key&gt;</code> (or <code>X-API-Key: &lt;key&gt;</code>). Answers are JSON.
         Up to 60 requests a minute. The same, machine-readable: <code>{{ apiBase }}/openapi.json</code> (OpenAPI 3.1, no key needed).</p>
+
+      <h2>Newsletter API</h2>
+      <p>For a key whose purpose is the newsletter. It works on the month's current newsletter; there is nothing to choose.</p>
+      <ul>
+        <li><code>GET {{ apiBase }}/newsletter</code> reads it: <code>{"status","month","revision","message","sections","recipients","page_url"}</code>.</li>
+        <li><code>PUT {{ apiBase }}/newsletter/message</code> with <code>{"message":"..."}</code> (Markdown) puts the President's message in place of
+          the placeholder. If the month has no draft yet, the site makes one first. If a message has already been written the answer is
+          <strong>409</strong> and nothing changes, unless <code>"replace": true</code> is sent too.</li>
+        <li><code>POST {{ apiBase }}/newsletter/sample</code> emails a sample to the key's owner, and to nobody else.</li>
+        <li><code>POST {{ apiBase }}/newsletter/approve</code> with <code>{"revision": n}</code> approves it and <strong>sends it to members at once. It cannot be called back.</strong>
+          Only for a key made by the current President. The revision is the one last read, so wording nobody has seen is never sent.</li>
+      </ul>
+      <p>Tell your assistant to show you the sample, and to approve only when you say so.</p>
+      <pre><code>curl -X PUT {{ apiBase }}/newsletter/message \
+  -H "Authorization: Bearer $EAA1699_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"message":"Happy New Year, everyone! ..."}'</code></pre>
+
+      {% if isAdmin %}
+      <h2>Fly-ins API</h2>
       <p>Fly-ins more than <strong>{{ radius }} miles</strong> (straight line) from 4B0 are refused. That limit is the
         <code>FLYIN_RADIUS_MILES</code> setting in fly.toml, read when the site starts.</p>
 
@@ -148,6 +179,7 @@
   -H "Authorization: Bearer $EAA1699_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title":"Pancake breakfast fly-in","date":"2027-06-12","time":"8:00 am","airport":"KSCH","link":"https://example.org/fly-in"}'</code></pre>
+      {% endif %}
     </section>
   </div>
 </section>

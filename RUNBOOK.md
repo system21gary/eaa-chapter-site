@@ -52,7 +52,7 @@ PowerShell commands here were tested in PowerShell 7.
 | Database | One SQLite file, `/data/eaa1699.sqlite` |
 | Backups | Litestream to a Tigris bucket (continuous, 30 days) plus daily Fly volume snapshots (30 days) |
 | Email | Outbound over SMTP through an IONOS mailbox; queued, with retries |
-| Owner | Gary Jones, chapter member and site administrator; built at the suggestion of chapter president Ted Simons |
+| Owner | Gary Jones, chapter member and site administrator; built at the suggestion of Ted Simons, chapter president in 2026 |
 | Time zone | Everything shown and typed is America/New_York, whatever the server's own zone |
 
 ---
@@ -62,8 +62,11 @@ PowerShell commands here were tested in PowerShell 7.
 - **EAA Chapter 1699**, South Albany Airport (**4B0**), 6 Old School Road,
   Selkirk, NY 12158. 501(c)(3), EIN 99-1529453 (shown in the footer). Contact
   address used by the site: `info@eaa1699.org` (`CONTACT_EMAIL`).
-- Chapter president: **Ted Simons**. The site came out of a conversation
-  between Gary and Ted. Gary is a member helping to build and publish it; it is
+- **Officers for 2027:** President **Steve Morton**, Secretary **Gary Jones**
+  (also the website administrator), Treasurer **Ted Simons** (President until
+  the end of 2026). These are records only: who can approve what on the site
+  follows the board seats set under Admin tools → People.
+- The site came out of a conversation between Gary and Ted. Gary is a member helping to build and publish it; it is
   not a commercial product and should not read like one.
 - A recent fly-in pancake breakfast was listed on AOPA
   (https://www.aopa.org/destinations/event/1817). Its flyer art is in
@@ -90,7 +93,7 @@ and comments, directory), **editor** (also writes blog posts and runs the
 events calendar), **admin** (also people, roles, requests and the activity
 log). The last active admin cannot be demoted, suspended or removed.
 
-- **Administrator:** Gary Jones, `gary.jones@hawthorncs.com` (the seed admin,
+- **Administrator:** Gary Jones (also Secretary for 2027), `gary.jones@hawthorncs.com` (the seed admin,
   `SEED_ADMIN_EMAIL`). Gary also has a second admin account under his Profound
   Logic address, created while testing invitations.
 - Accounts are **requested and approved**: anyone can ask at `/join`; an admin
@@ -423,7 +426,8 @@ which contain live password-reset links.
   whose `/join` request was approved and who have set up their account, not
   imported contacts or direct invitations. The signature under the message is
   `public/img/president-signature.png`, with the name in `PRESIDENT_SIGNATURE`
-  in `src/lib/mailer.js`: **change both when the President changes.** (Lettering:
+  in `src/lib/mailer.js`: **change both when the President changes.** The President can also do all this from their own AI assistant through the
+  API: [docs/api.md](docs/api.md#newsletter). (Lettering:
   the font "Nothing You Could Do", SIL Open Font License.)
 - **Member-to-member messages:** the directory offers *Send a message* only for
   an active member who hides their email and has *Let members message me through

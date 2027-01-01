@@ -1259,6 +1259,16 @@ const migrations = [
     CREATE INDEX idx_newsletter_events ON newsletter_events(newsletter_id, id);
     `,
   },
+  {
+    version: 32,
+    name: 'API keys have one purpose each',
+    sql: `
+    -- A key does one job. Keys made before this were all for fly-ins, and stay
+    -- that way: none of them gains access to the newsletter.
+    ALTER TABLE api_keys ADD COLUMN scope TEXT NOT NULL DEFAULT 'fly-ins'
+      CHECK (scope IN ('fly-ins', 'newsletter'));
+    `,
+  },
 ];
 
 export function migrate({ quiet = false } = {}) {

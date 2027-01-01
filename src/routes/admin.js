@@ -1169,11 +1169,26 @@ router.post('/log/mail/:id/retry', requireAdmin, writeLimiter, (req, res) => {
 // Keys for programs that post to /api (src/routes/api.js), e.g. an editor's
 // own AI assistant adding fly-ins it found. Admins only.
 
-function renderApiKeys(res, { newKey = null, form = {}, errors = {}, status = 200 } = {}) {
+/**
+ * Administrators see every key. The President, who need not be one, can make and
+ * revoke their own newsletter keys: only the maker ever sees a key, so nobody else
+ * can hold one that approves the newsletter.
+ */
+function requireKeyKeeper(req, res, next) {
+  if (!req.user || req.user.role === 'admin' || !Users.canApproveNewsletter(req.user)) return requireAdmin(req, res, next);
+  return next();
+}
+const keyScopesFor = (user) => (user.role === 'admin' ? Object.keys(ApiKeys.SCOPES) : ['newsletter']);
+
+function renderApiKeys(req, res, { newKey = null, form = {}, errors = {}, status = 200 } = {}) {
   return res.status(status).render('admin/api-keys.njk', {
     title: 'API keys',
     robots: 'noindex',
-    keys: ApiKeys.listKeys(),
+    keys: ApiKeys.listKeys({ ownerId: req.user.role === 'admin' ? null : req.user.id }),
+    scopes: keyScopesFor(req.user).map((value) => ({ value, label: ApiKeys.SCOPES[value] })),
+    scopeLabels: ApiKeys.SCOPES,
+    isAdmin: req.user.role === 'admin',
+    isPresident: Users.canApproveNewsletter(req.user),
     newKey,
     form,
     errors,
@@ -1185,29 +1200,32 @@ function renderApiKeys(res, { newKey = null, form = {}, errors = {}, status = 20
   });
 }
 
-router.get('/api-keys', requireAdmin, (req, res) => renderApiKeys(res));
+router.get('/api-keys', requireKeyKeeper, (req, res) => renderApiKeys(req, res));
 
-router.post('/api-keys', requireAdmin, writeLimiter, (req, res) => {
+router.post('/api-keys', requireKeyKeeper, writeLimiter, (req, res) => {
   let data;
   try {
-    data = validate(req.body, { name: f.string({ min: 2, max: 60, label: 'Name' }) });
+    data = validate(req.body, {
+      name: f.string({ min: 2, max: 60, label: 'Name' }),
+      scope: f.enum(keyScopesFor(req.user), { label: 'Purpose', fallback: keyScopesFor(req.user)[0] }),
+    });
   } catch (err) {
-    if (err instanceof ValidationError) return renderApiKeys(res, { form: req.body, errors: err.errors, status: 400 });
+    if (err instanceof ValidationError) return renderApiKeys(req, res, { form: req.body, errors: err.errors, status: 400 });
     throw err;
   }
-  const { id, key } = ApiKeys.createKey(data.name, req.user);
-  audit(req, 'api_key.created', { entity: 'api_key', entityId: id, detail: data.name });
+  const { id, key } = ApiKeys.createKey(data.name, req.user, data.scope);
+  audit(req, 'api_key.created', { entity: 'api_key', entityId: id, detail: `${data.name} (${data.scope})` });
   // Rendered, not redirected: the key is shown this once and never stored where it could be read back.
   res.setHeader('Cache-Control', 'no-store');
-  return renderApiKeys(res, { newKey: { id, name: data.name, key } });
+  return renderApiKeys(req, res, { newKey: { id, name: data.name, key } });
 });
 
-router.post('/api-keys/:id/revoke', requireAdmin, writeLimiter, (req, res, next) => {
+router.post('/api-keys/:id/revoke', requireKeyKeeper, writeLimiter, (req, res, next) => {
   const key = ApiKeys.getKey(req.params.id);
-  if (!key) return next();
+  if (!key || (req.user.role !== 'admin' && key.created_by !== req.user.id)) return next();
   ApiKeys.revokeKey(key.id);
   audit(req, 'api_key.revoked', { entity: 'api_key', entityId: key.id, detail: key.name });
-  req.flash('success', `Revoked "${key.name}". Anything using it can no longer post.`);
+  req.flash('success', `Revoked "${key.name}". Anything using it has stopped working.`);
   return req.session.save(() => res.redirect('/members/admin/api-keys'));
 });
 

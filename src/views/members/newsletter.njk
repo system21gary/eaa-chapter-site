@@ -116,6 +116,7 @@
             <button type="submit" form="newsletter-form" name="then" value="approve" class="btn btn-primary btn-block btn-sm"
                     data-confirm-button="Approve this newsletter and send it to {{ audience }} member{{ 's' if audience != 1 }}? It cannot be called back.">Approve and send</button>
           </div></div>
+          <p class="small muted" style="margin:0">Prefer to work in your own AI assistant? <a href="{{ '/members/admin/api-keys' | url }}">Make it an API key</a>.</p>
         {% elif newsletter.status == 'draft' %}
           <div class="notice">Waiting for the President to approve it. You can help with the wording and email yourself a sample.</div>
         {% endif %}

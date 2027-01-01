@@ -8,6 +8,7 @@ import { toLocalDateInput, toLocalInput } from '../lib/localtime.js';
 import { absoluteUrl } from '../middleware/base-path.js';
 import { apiLimiter } from '../middleware/rate-limit.js';
 import { audit } from '../lib/audit.js';
+import newsletterApi from './api-newsletter.js';
 
 /**
  * The site's JSON API, for programs rather than people: today an editor's own
@@ -23,6 +24,7 @@ import { audit } from '../lib/audit.js';
  *   PATCH  /api/fly-ins/:id        change one this key added, checked again; also how a
  *                                  held (unplaced) one is placed
  *   DELETE /api/fly-ins/:id        take back one this key added
+ *   /api/newsletter...             the monthly newsletter: see api-newsletter.js
  *
  * The distance limit is config.flyins.radiusMiles (FLYIN_RADIUS_MILES, 230 by
  * default), read once when the server starts.
@@ -55,6 +57,12 @@ function requireKey(req, res, next) {
   return next();
 }
 router.use(requireKey);
+
+/** Each key has one purpose, chosen when it was made. */
+const requireScope = (scope) => (req, res, next) =>
+  req.apiKey.scope === scope ? next() : json(res, 403, { error: `This key is not for the ${scope === 'newsletter' ? 'newsletter' : 'fly-ins calendar'}. Make one that is, on the API keys page.` });
+router.use('/fly-ins', requireScope('fly-ins'));
+router.use('/newsletter', requireScope('newsletter'), newsletterApi);
 
 const DAY = 86_400_000;
 const isoDay = (v) => (/^\d{4}-\d{2}-\d{2}$/.test(String(v ?? '')) ? String(v) : null);

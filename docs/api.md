@@ -1,11 +1,14 @@
-# EAA Chapter 1699 site: the fly-ins API
+# EAA Chapter 1699 site: the API
 
-For programs that add fly-ins to the members' Fly-outs calendar, such as an
+Two parts, each needing a key made for it: **fly-ins**, and the monthly
+[**newsletter**](#newsletter).
+
+The fly-ins part is for programs that add fly-ins to the members' Fly-outs calendar, such as an
 editor's own AI assistant running a weekly search. The same page, with the
 site's real address filled in, is at **Admin tools → API keys**
 (`/members/admin/api-keys`). That is also where keys are made and revoked.
 
-Live base address: `https://eaa-chapter-site-lfhcfw.fly.dev/api`
+Live base address: `https://eaa1699.org/api`
 
 **Machine-readable:** `GET /api/openapi.json` (OpenAPI 3.1, no key needed,
 written by hand in `src/lib/api-openapi.js`; keep it in step with this page).
@@ -19,7 +22,10 @@ being placed. Events already on the calendar are never re-checked.
 
 ## Keys
 
-- An admin makes a key on the API keys page, naming what it is for. The key
+- An admin makes a key on the API keys page, naming it and choosing its one
+  purpose: fly-ins or the newsletter. (Keys made before January 2027 are all
+  for fly-ins.) The President, who need not be an admin, can open the same page
+  to make newsletter keys. A key belongs to whoever made it. The key
   (`eaa1699_…`) is shown **once**. The site stores only its SHA-256 hash.
 - Send it on every request as `Authorization: Bearer <key>`, or
   `X-API-Key: <key>`.
@@ -123,8 +129,46 @@ is a missing `airport` or a bad `date`.
 ### Example
 
 ```sh
-curl -X POST https://eaa-chapter-site-lfhcfw.fly.dev/api/fly-ins \
+curl -X POST https://eaa1699.org/api/fly-ins \
   -H "Authorization: Bearer $EAA1699_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{"title":"Pancake breakfast fly-in","date":"2027-06-12","time":"8:00 am","airport":"KSCH","link":"https://example.org/fly-in"}'
 ```
+
+## Newsletter
+
+For the President to work on the monthly newsletter from their own AI
+assistant. The calls act on the month's current newsletter: this month's or,
+from 9 PM Eastern on the last day of a month, next month's.
+
+| Method and path | Does | Whose key |
+|---|---|---|
+| `GET /api/newsletter` | Reads it. `status` is `none` if the month has no draft yet. | President or an admin |
+| `PUT /api/newsletter/message` | Puts the message in place of the placeholder, making the draft first if there is none. | President or an admin |
+| `POST /api/newsletter/sample` | Emails a sample to the key's owner only. | President or an admin |
+| `POST /api/newsletter/approve` | Approves it and **sends it to members at once**. | **The President's only** |
+
+- **Ownership is checked on every call**, against who holds the office at that
+  moment. When somebody else becomes President, the old key stops approving.
+  Administrators cannot make a key for the President: a key is shown only to
+  the person who makes it.
+- **Message:** `{"message": "..."}`, Markdown, up to 10,000 characters. No
+  greeting or sign-off; the email adds them. `201` if the draft was made,
+  `200` if it was there. If a message has already been written: `409`, with the
+  present one in `message`, and nothing changes unless `"replace": true` is sent.
+- **Approve:** `{"revision": 7}`, the number from the last read or save. If
+  anything changed since: `409`, nothing sent. Placeholder still there: `422`.
+  Sending paused on the site: `202`, and it goes out on Resume. It is never
+  sent twice.
+- Each call is in the activity log (`api.newsletter.*`), and edits and approvals
+  show in the newsletter's own history as made through the API.
+
+For the President: [EAA1699-President-Newsletter-AI-Guide.pdf](EAA1699-President-Newsletter-AI-Guide.pdf)
+explains all this in plain language and holds a ready-made prompt; the PDF can
+be attached to an AI chat as it is. Its source is
+`president-newsletter-ai-guide.html` (print to PDF from Chrome). Update both
+when these calls change.
+
+Suggested instruction for the assistant: *"Write the message, send me a sample,
+and approve the newsletter only after I have read the sample and told you to
+send it."*

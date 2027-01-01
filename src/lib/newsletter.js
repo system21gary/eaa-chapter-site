@@ -436,7 +436,7 @@ function openFor(id, revision) {
 const BACK_TO_DRAFT = "status = 'draft', approved_by = NULL, approved_label = NULL, approved_at = NULL, revision = revision + 1, updated_at = ?";
 
 /** Saves the wording. Saving an approved one (held by a pause) puts it back to draft. */
-export function edit(id, fields, revision, user) {
+export function edit(id, fields, revision, user, { via = null } = {}) {
   return transaction(() => {
     const { n, ...refused } = openFor(id, revision);
     if (!n) return { ok: false, ...refused };
@@ -448,7 +448,7 @@ export function edit(id, fields, revision, user) {
       nowIso(),
       n.id,
     ]);
-    log(n.id, 'edited', user, withdrew ? 'It had been approved, so it needs approving again.' : null);
+    log(n.id, 'edited', user, [via, withdrew ? 'It had been approved, so it needs approving again.' : null].filter(Boolean).join(' ') || null);
     return { ok: true, withdrew, newsletter: getNewsletter(n.id) };
   });
 }
@@ -496,7 +496,7 @@ export function remove(id) {
 }
 
 /** Records the President's approval of exactly this revision. Sending is separate: see sendApproved(). */
-export function approve(id, revision, user) {
+export function approve(id, revision, user, { via = null } = {}) {
   if (!Users.canApproveNewsletter(user)) return { ok: false, reason: 'Only the President can approve the newsletter.' };
   return transaction(() => {
     const { n, ...refused } = openFor(id, revision);
@@ -511,7 +511,7 @@ export function approve(id, revision, user) {
       "UPDATE newsletters SET status = 'approved', approved_by = ?, approved_label = ?, approved_at = ?, revision = revision + 1, updated_at = ? WHERE id = ?",
       [user.id, actorLabel(user), ts, ts, n.id]
     );
-    log(n.id, 'approved', user);
+    log(n.id, 'approved', user, via);
     return { ok: true };
   });
 }
