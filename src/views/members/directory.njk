@@ -32,7 +32,7 @@
     <div class="grid grid-3 directory-grid" data-view-target data-filter-list>
       {% for member in members %}
         {#- What the filter matches: never an address or phone, shared or not. -#}
-        <article class="card member-card" data-filter-item
+        <article id="member-{{ member.id }}" class="card member-card" data-filter-item
                  data-filter-text="{{ [displayName(member), member.first_name, member.last_name, boardRoles[member.board_role] if member.board_role, member.aircraft, member.home_base] | join(' ') | lower }}">
           <div class="card-body">
             <div class="member-head">

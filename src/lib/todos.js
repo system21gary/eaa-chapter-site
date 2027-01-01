@@ -5,6 +5,7 @@ import * as Applications from '../models/applications.js';
 import * as Contact from '../models/contact.js';
 import * as Notices from './notices.js';
 import * as Minutes from './minutes.js';
+import * as Newsletter from './newsletter.js';
 import { isPaused } from './scheduler.js';
 import { whenOf } from './event-format.js';
 import { outboxHealth } from './mailer.js';
@@ -17,6 +18,7 @@ import { outboxHealth } from './mailer.js';
  *   everyone        borrow requests on their own tools
  *   approvers       documents to review; meeting notices to approve
  *                   (President and Vice President; the Secretary for notices)
+ *   the President   the monthly newsletter to approve
  *   publishers      approved documents not yet visible to members
  *   any officer     their own documents that came back with changes requested,
  *                   and their own drafts not yet sent for review
@@ -44,6 +46,20 @@ export function todosFor(user, { now = new Date() } = {}) {
         href: `/members/documents/notices/${n.id}`,
         tone: overdue ? 'late' : 'normal',
         when: n.send_at,
+      });
+    }
+  }
+
+  /* ------------------------------------------------------- newsletter */
+  if (Users.canApproveNewsletter(user)) {
+    for (const n of Newsletter.listAwaitingApproval()) {
+      items.push({
+        kind: 'Newsletter',
+        title: `Approve the ${n.monthLabel} newsletter`,
+        detail: 'Add your message, check the rest, and send it. Nothing goes to members until you do.',
+        href: `/members/newsletters/${n.id}`,
+        tone: 'normal',
+        when: n.created_at,
       });
     }
   }
@@ -163,7 +179,7 @@ export function todosFor(user, { now = new Date() } = {}) {
       items.push({ kind: 'Email', title: `${plural(failed, 'email')} could not be delivered`, detail: 'Delivery was tried and given up on. Retry or dismiss from the activity log.', href: '/members/admin/log', tone: 'late' });
     }
     if (isPaused()) {
-      items.push({ kind: 'Automation', title: 'Scheduled sending is paused', detail: 'Reminders and meeting notices will not go out until it is resumed.', href: '/members/admin/schedule', tone: 'late' });
+      items.push({ kind: 'Automation', title: 'Scheduled sending is paused', detail: 'Reminders, meeting notices and the newsletter will not go out until it is resumed.', href: '/members/admin/schedule', tone: 'late' });
     }
   }
 

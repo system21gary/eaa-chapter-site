@@ -7,6 +7,7 @@ import { asyncRoute } from '../middleware/errors.js';
 import { audit } from '../lib/audit.js';
 import * as Scheduler from '../lib/scheduler.js';
 import * as Notices from '../lib/notices.js';
+import * as Newsletter from '../lib/newsletter.js';
 import { whenOf } from '../lib/event-format.js';
 
 /**
@@ -31,6 +32,12 @@ router.get('/', (req, res) => {
     notices: Notices.listRecent(8).map((n) => ({ ...n, when: n.starts_at ? whenOf(n) : null })),
     noticeLabels: Notices.STATUS_LABELS,
     isOfficer: Users.isBoard(req.user),
+    newsletters: Newsletter.listRecent(6).map((n) => ({ ...n, canDelete: Newsletter.canDelete(n) })),
+    newsletterLabels: Newsletter.STATUS_LABELS,
+    nextNewsletter: Newsletter.nextDraft(),
+    runnableNewsletter: Newsletter.runnable(),
+    newsletterAudience: Newsletter.audience().length,
+    president: Users.listBoard().find(Users.canApproveNewsletter) ?? null,
     audience: Scheduler.audience(),
     totalMembers: Users.listMembers({ status: 'active' }).length,
     paused: Scheduler.isPaused(),

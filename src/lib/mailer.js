@@ -2,7 +2,15 @@ import config from '../config.js';
 import { TZ } from './localtime.js';
 import path from 'node:path';
 import { renderEmail, para, button, detailRow, esc, link as emailLink, quote, linkFallback, plainFooter, LOGO_CID } from './email-layout.js';
+import { renderMarkdownForEmail, markdownToText } from './markdown.js';
+import { absoluteUrl } from '../middleware/base-path.js';
 import { run, all, get, nowIso } from '../db/index.js';
+
+/**
+ * The signature under the President's message in the newsletter. When the chapter elects a new
+ * President, replace the image (white background, shown 188 px wide) and the name.
+ */
+export const PRESIDENT_SIGNATURE = { name: 'Steve', file: 'president-signature.png', width: 188, height: 83 };
 
 /**
  * Outbound mail.
@@ -349,16 +357,22 @@ export async function verifyTransport() {
  * Images an HTML message refers to by `cid:` are attached to the message itself,
  * so they show immediately in Gmail, Outlook and Apple Mail with no remote
  * image to block and no dependence on the website being reachable. Today that
- * is one small badge (4.8 KB), sent only with messages that use it.
+ * is one small badge (4.8 KB), and the President's signature (13 KB) on the
+ * newsletter; each is sent only with messages that use it.
  */
+const SIGNATURE_CID = 'president-signature';
+const INLINE_IMAGES = [
+  { cid: LOGO_CID, filename: 'eaa-chapter-1699.png', file: 'eaa-email-badge.png' },
+  { cid: SIGNATURE_CID, filename: 'signature.png', file: PRESIDENT_SIGNATURE.file },
+];
+
 export function inlineAttachments(html) {
-  if (!html || !html.includes(`cid:${LOGO_CID}`)) return [];
-  return [{
-    filename: 'eaa-chapter-1699.png',
-    path: path.join(config.publicDir, 'img', 'eaa-email-badge.png'),
-    cid: LOGO_CID,
+  return INLINE_IMAGES.filter((i) => html?.includes(`cid:${i.cid}`)).map((i) => ({
+    filename: i.filename,
+    path: path.join(config.publicDir, 'img', i.file),
+    cid: i.cid,
     contentDisposition: 'inline',
-  }];
+  }));
 }
 
 async function sendViaSmtp({ to_addr: to, subject, body_text: text, body_html: html, reply_to: replyTo, cc, headers }) {
@@ -1150,4 +1164,66 @@ export function minutesPublishedEmail({ name, title, link: pageLink, unsubscribe
     ].join(''),
   });
   return { subject: `Minutes available: ${title}`, text, html };
+}
+
+/** The way in to the rest of the site, at the foot of the newsletter. */
+const SITE_LINKS = [
+  ['Home', '/'],
+  ['Events', '/events'],
+  ['Builds', '/builds'],
+  ['Blog', '/members/blog'],
+  ['Fly-outs', '/members/flyins'],
+  ['Tool Locker', '/members/locker'],
+  ['Directory', '/members/directory'],
+];
+
+/**
+ * The monthly newsletter. `sections` is [{ heading, md }], already in order and
+ * with the empty ones left out; the President's signed message comes first.
+ */
+export function newsletterEmail({ name, subject, monthLabel, message, sections, unsubscribeLink, accountLink }) {
+  const sig = PRESIDENT_SIGNATURE;
+  const text = [
+    `Hi ${name},`,
+    ...(message ? ['', markdownToText(message), '', 'Blue skies,', sig.name, 'President, EAA Chapter 1699'] : []),
+    ...sections.flatMap((s) => ['', `== ${s.heading} ==`, '', markdownToText(s.md)]),
+    '',
+    'On the website:',
+    ...SITE_LINKS.map(([label, path]) => `- ${label}: ${absoluteUrl(path)}`),
+    '',
+    '--',
+    `Stop the newsletter: ${unsubscribeLink}`,
+    `Or choose what you get on your account page: ${accountLink}`,
+  ].join('\n');
+
+  const body = (md) => renderMarkdownForEmail(md, { absolute: absoluteUrl });
+  const html = renderEmail({
+    preheader: sections.length ? `Inside: ${sections.map((s) => s.heading).join(', ')}.` : `The chapter newsletter for ${monthLabel}.`,
+    eyebrow: 'Chapter newsletter',
+    title: monthLabel,
+    subtitle: 'News from your chapter',
+    homeUrl: absoluteUrl('/'),
+    bodyHtml: [
+      para(`Hi ${esc(name)},`),
+      ...(message
+        ? [
+            body(message),
+            para('Blue skies,', 'margin-bottom:6px;'),
+            `<img src="cid:${SIGNATURE_CID}" width="${sig.width}" height="${sig.height}" alt="${esc(sig.name)}" style="display:block; border:0; font-size:28px; color:#0b2f6b;">`,
+            para('President, EAA Chapter 1699', 'margin:6px 0 24px; font-size:14px; color:#4a5b6b;'),
+          ]
+        : []),
+      ...sections.map(
+        (s) =>
+          `<h2 style="margin:28px 0 14px; padding-top:20px; border-top:1px solid #e3e8ee; font-size:21px; line-height:1.25; color:#005b94;">${esc(s.heading)}</h2>${body(s.md)}`
+      ),
+      para(`<strong>On the website:</strong> ${SITE_LINKS.map(([label, path]) => emailLink(absoluteUrl(path), label)).join(' &middot; ')}`, 'margin:28px 0 24px; padding-top:16px; border-top:1px solid #e3e8ee; font-size:14px;'),
+    ].join(''),
+    footerHtml: [
+      'You are getting this because you are a member of EAA Chapter 1699 and the chapter newsletter is switched on.',
+      `<br>${emailLink(unsubscribeLink, 'Stop the newsletter')} &nbsp;&middot;&nbsp; ${emailLink(accountLink, 'Email preferences')}`,
+      '<br><br>EAA Chapter 1699 &middot; South Albany Airport (4B0) &middot; Selkirk, New York',
+    ].join(''),
+  });
+  return { subject, text, html };
 }

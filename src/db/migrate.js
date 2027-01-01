@@ -1205,6 +1205,60 @@ const migrations = [
     CREATE INDEX idx_inbound_events_created ON inbound_events(created_at);
     `,
   },
+  {
+    version: 31,
+    name: 'monthly newsletter',
+    sql: `
+    -- One per month (month_key '2027-02'). The site drafts it on the last night
+    -- of the month before; the President edits and approves it; only then is it
+    -- emailed. Sections are markdown, and an empty one is left out of the email.
+    CREATE TABLE newsletters (
+      id             INTEGER PRIMARY KEY AUTOINCREMENT,
+      month_key      TEXT NOT NULL UNIQUE,
+      subject        TEXT NOT NULL,
+      message        TEXT,
+      welcome        TEXT,
+      coming_up      TEXT,
+      flyouts        TEXT,
+      updates        TEXT,
+      tools          TEXT,
+      website        TEXT,
+      -- Members welcomed in this one, so each is welcomed once, whenever they
+      -- finish setting up their account.
+      welcome_ids    TEXT NOT NULL DEFAULT '[]',
+      -- Which entries of src/content/site-updates.js this one drew on, so an
+      -- entry deployed late still makes the next newsletter, and only once.
+      website_ids    TEXT NOT NULL DEFAULT '[]',
+      covers_from    TEXT NOT NULL,
+      covers_to      TEXT NOT NULL,
+      status         TEXT NOT NULL DEFAULT 'draft'
+                       CHECK (status IN ('draft', 'approved', 'sending', 'sent', 'cancelled')),
+      -- Goes up on every change; a form carries the one it was opened with, so
+      -- nobody approves or overwrites wording they have not seen.
+      revision       INTEGER NOT NULL DEFAULT 1,
+      approved_by    INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      approved_label TEXT,
+      approved_at    TEXT,
+      sent_at        TEXT,
+      recipients     INTEGER,
+      -- When the President was reminded that it is waiting (once only).
+      reminded_at    TEXT,
+      created_at     TEXT NOT NULL,
+      updated_at     TEXT NOT NULL
+    );
+
+    CREATE TABLE newsletter_events (
+      id            INTEGER PRIMARY KEY AUTOINCREMENT,
+      newsletter_id INTEGER NOT NULL REFERENCES newsletters(id) ON DELETE CASCADE,
+      action        TEXT NOT NULL,
+      actor_id      INTEGER REFERENCES users(id) ON DELETE SET NULL,
+      actor_label   TEXT,
+      detail        TEXT,
+      created_at    TEXT NOT NULL
+    );
+    CREATE INDEX idx_newsletter_events ON newsletter_events(newsletter_id, id);
+    `,
+  },
 ];
 
 export function migrate({ quiet = false } = {}) {

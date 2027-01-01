@@ -9,17 +9,19 @@ import { unsubscribeUrl, unsubscribeHeaders } from './unsubscribe.js';
 import { mapUrl } from '../views/filters.js';
 import { runNotices } from './notices.js';
 import { runMinutes } from './minutes.js';
+import { runNewsletter } from './newsletter.js';
 import { runFlyinFeeds } from './flyin-feeds.js';
 
 /**
  * Automatic email.
  *
- * Today there is one rule: before a chapter event, members who have not opted
+ * The rule planned here: before a chapter event, members who have not opted
  * out of reminders get a short note -- the day before, and for the bigger
  * events (fly-ins, Young Eagles days) a week before as well. Which events, and
  * which reminders, is the event's own setting, with a default for each type
  * (see event-format.js). Dates come from the events calendar, so moving an event
- * moves its reminders.
+ * moves its reminders. Meeting notices, minutes and the newsletter have their own
+ * modules and run from the same tick.
  *
  * How it stays safe:
  *  - Each send is recorded in `scheduled_sends` BEFORE anything is queued, under
@@ -179,6 +181,8 @@ export async function tick({ now = new Date() } = {}) {
   }
   done.notices = await runNotices({ now });
   done.minutes = await runMinutes({ now });
+  // Monthly: drafts the newsletter for the President. Nothing goes to members without approval.
+  done.newsletter = await runNewsletter({ now });
   // Weekly: other people's fly-ins from the listed calendar feeds. Never holds up the mail above.
   done.flyins = await runFlyinFeeds({ now }).catch((err) => {
     console.error('[flyins] feed run failed:', err.message);

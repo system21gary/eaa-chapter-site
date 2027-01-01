@@ -274,6 +274,11 @@ export const canPublish = (user) => ['president', 'vice_president', 'secretary']
 const NOTICE_APPROVER_ROLES = [...APPROVER_ROLES, 'secretary'];
 export const canApproveNotice = (user) => NOTICE_APPROVER_ROLES.includes(user?.board_role);
 
+/** The newsletter goes out over the President's signature, so only the President approves it. */
+export const canApproveNewsletter = (user) => user?.board_role === 'president';
+/** Administrators can help with the wording. */
+export const canEditNewsletter = (user) => canApproveNewsletter(user) || user?.role === 'admin';
+
 /**
  * Puts somebody in an office, or (with null) takes them out of one. A named
  * office has a single holder, so naming a new one releases the previous holder
@@ -305,7 +310,7 @@ export function listBoard() {
 
 /** Optional mail categories a member can switch off, keyed by column. */
 export const MAIL_PREFS = {
-  mail_newsletter: { label: 'Chapter newsletter', hint: 'The monthly update: events, member builds, Young Eagles and fly-ins.' },
+  mail_newsletter: { label: 'Chapter newsletter', hint: 'The monthly update: a word from the President, what is coming up, builds and blog news.' },
   mail_meeting_notices: { label: 'Meeting notices', hint: 'The notice with date, location, agenda and speaker, about ten days ahead.' },
   mail_reminders: { label: 'Reminders', hint: 'A short note before an event: the day before, and a week ahead for fly-ins and Young Eagles days. Also changes and cancellations.' },
 };

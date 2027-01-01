@@ -157,6 +157,15 @@ previews and a mobile menu.
   only rows that pass are imported as password-less accounts, optionally with an
   invitation each. Self-contained in `src/member-import/` so it can be removed
   after the take-on; `src/member-import/routes.js` lists the steps.
+- **Newsletter** (`/members/newsletters/:id`, listed on the Automation page) —
+  at 9 PM chapter time on the last day of each month the site drafts the next
+  month's: a placeholder for the President's message (signed underneath), new
+  members, the month's events and fly-outs, and build, blog, Tool Locker and
+  website news since the last one (`src/content/site-updates.js`); empty
+  sections are left out. One reminder goes to the President after three days. The President is emailed
+  and gets a dashboard to-do, edits it, can email themselves a sample, and
+  approves it, which sends it at once to active members with the newsletter
+  switched on. Administrators can edit but not approve. Code: `src/lib/newsletter.js`.
 - **API keys** (`/members/admin/api-keys`, admins) — keys for programs that
   post to the JSON API (today: fly-ins, [docs/api.md](docs/api.md)). Shown
   once; only a hash is stored; revocable. The API sits before sessions and

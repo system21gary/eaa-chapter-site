@@ -71,11 +71,12 @@ export function button(label, url) {
  * @param {string} [o.logoSrc]  Where the badge image comes from. Defaults to the copy attached to the
  *                              message itself (see mailer.inlineAttachments), so it shows without
  *                              the reader having to "load remote images" and without another site.
+ * @param {string} [o.homeUrl]  Makes the chapter name in the band a link to the website.
  * @param {string} o.footerHtml  Already-safe HTML for the small print.
  */
 export const LOGO_CID = 'eaa-logo';
 
-export function renderEmail({ preheader, eyebrow, title, subtitle = '', bodyHtml, logoSrc = `cid:${LOGO_CID}`, footerHtml }) {
+export function renderEmail({ preheader, eyebrow, title, subtitle = '', bodyHtml, logoSrc = `cid:${LOGO_CID}`, homeUrl = null, footerHtml }) {
   return `<!doctype html>
 <html lang="en">
 <head>
@@ -97,7 +98,7 @@ export function renderEmail({ preheader, eyebrow, title, subtitle = '', bodyHtml
               <tr>
                 <td valign="middle" style="padding-right:12px;"><img src="${esc(logoSrc)}" width="48" height="48" alt="EAA Chapter 1699" style="display:block; border:0; border-radius:24px;"></td>
                 <td valign="middle" style="font-family:${FONT}; color:#ffffff;">
-                  <div style="font-size:16px; font-weight:700; line-height:1.2;">EAA Chapter 1699</div>
+                  <div style="font-size:16px; font-weight:700; line-height:1.2;">${homeUrl ? `<a href="${esc(homeUrl)}" target="_blank" style="color:#ffffff; text-decoration:none;">EAA Chapter 1699</a>` : 'EAA Chapter 1699'}</div>
                   <div style="font-size:13px; line-height:1.3; color:${C.blue100};">South Albany Airport &middot; 4B0</div>
                 </td>
               </tr>

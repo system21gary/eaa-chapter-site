@@ -270,6 +270,7 @@ export const config = {
   scheduler: {
     enabled: process.env.SCHEDULER ? process.env.SCHEDULER !== '0' : isProd,
     reminderHour: int('REMINDER_HOUR', 9), // chapter time, on the day before
+    newsletterHour: int('NEWSLETTER_HOUR', 21), // chapter time, on the last day of the month
   },
 
   mail: mailConfig(),

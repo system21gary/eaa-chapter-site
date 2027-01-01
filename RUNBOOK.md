@@ -411,6 +411,20 @@ which contain live password-reset links.
   decisions, contact-form notices to `CONTACT_EMAIL`, borrow requests to the
   tool's owner and decisions back to the borrower, member-to-member messages
   from the directory, and the morning backup report.
+- **Monthly newsletter (added Jan 2027):** drafted by the scheduler at
+  `NEWSLETTER_HOUR` (21, chapter time) on the last day of the month, or up to 7
+  days late if the server was down or sending was paused. At any time an
+  administrator can press **Run the … newsletter now** on the Automation page,
+  and can **Delete** one that was not sent (the schedule then leaves that month
+  alone, see `newsletter_deleted:` in `app_state`; running it by hand still works). Only the **President's seat** can
+  approve, and not while the message placeholder is still there; approval sends
+  at once (during a pause it waits for Resume). An unapproved draft is set aside
+  when the next is made, and its news carries over. *Welcome aboard* lists people
+  whose `/join` request was approved and who have set up their account, not
+  imported contacts or direct invitations. The signature under the message is
+  `public/img/president-signature.png`, with the name in `PRESIDENT_SIGNATURE`
+  in `src/lib/mailer.js`: **change both when the President changes.** (Lettering:
+  the font "Nothing You Could Do", SIL Open Font License.)
 - **Member-to-member messages:** the directory offers *Send a message* only for
   an active member who hides their email and has *Let members message me through
   the site* ticked on their account page (on by default). The message goes out

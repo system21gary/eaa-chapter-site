@@ -1,0 +1,157 @@
+{% extends "layouts/base.njk" %}
+
+{% block content %}
+<section class="band">
+  <div class="wrap">
+    <p class="crumbs">
+      {% if currentUser.role == 'admin' %}<a href="{{ '/members/admin/schedule' | url }}">Automation</a>{% else %}<a href="{{ '/members' | url }}">Dashboard</a>{% endif %}
+      <span aria-hidden="true">›</span> Newsletter
+    </p>
+    <h1>{{ newsletter.monthLabel }} newsletter</h1>
+    <div class="pill-row" style="margin:.6rem 0 0">
+      <span class="pill pill-{{ 'amber' if newsletter.status in ['draft', 'sending'] else ('green' if newsletter.status in ['approved', 'sent'] else 'grey') }}">{{ statusLabels[newsletter.status] }}</span>
+    </div>
+    <p class="muted small" style="margin-top:.6rem">
+      {% if newsletter.status == 'sent' %}Approved by {{ newsletter.approved_label }}. Sent {{ newsletter.sent_at | datetime }} to {{ newsletter.recipients }} member{{ 's' if newsletter.recipients != 1 }}.
+      {% elif newsletter.status == 'approved' %}Approved by {{ newsletter.approved_label }}. It goes out when sending is resumed.
+      {% elif newsletter.status == 'cancelled' %}This one was not sent.
+      {% else %}Drafted by the site, with news since {{ newsletter.covers_from | shortdate }}. It is not sent until the President approves it.{% endif %}
+    </p>
+    {% if problem %}<div class="notice" role="alert" style="margin-top:1rem"><strong>Not saved.</strong> {{ problem }}</div>{% endif %}
+
+    <div class="split" style="margin-top:2rem">
+      <div class="stack">
+        {% if can.edit %}
+          <form method="post" id="newsletter-form" action="{{ ('/members/newsletters/' ~ newsletter.id) | url }}" class="form-card">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <input type="hidden" name="revision" value="{{ form.revision }}">
+            <div class="field">
+              <label for="subject">Email subject</label>
+              <input type="text" id="subject" name="subject" required maxlength="140" value="{{ form.subject or '' }}" aria-invalid="{{ 'true' if errors.subject }}">
+              {% if errors.subject %}<span class="err">{{ errors.subject }}</span>{% endif %}
+            </div>
+
+            {% set maxlength = null %}{% set required = false %}{% set placeholder = null %}
+
+            {% set name = 'message' %}{% set label = 'A message from the President' %}{% set value = form.message %}
+            {% set rows = 8 %}{% set error = errors.message %}
+            {% set hint = 'Comes first, right after "Hi" and the member\'s name. Clear it to send without one (and without the signature).' %}
+            {% include "partials/rich-editor.njk" %}
+
+            <div class="field">
+              <span class="small muted">Your message is signed, and everything else follows:</span>
+              <p style="margin:.4rem 0 0">Blue skies,</p>
+              <img src="{{ ('img/' ~ signature.file) | asset }}" width="{{ signature.width }}" height="{{ signature.height }}" alt="{{ signature.name }}">
+              <p class="small muted" style="margin:.2rem 0 0">President, EAA Chapter 1699</p>
+            </div>
+
+            <h2 style="font-size:1.3rem; margin:1.6rem 0 .2rem">Written by the site</h2>
+            <p class="small muted" style="margin:0 0 1rem">Only what is new since the last newsletter, and what is on this month. Change anything you like; an empty section is not shown in the email.</p>
+            {% for s in fields %}
+              {% set name = s.column %}{% set label = s.heading %}{% set value = form[s.column] %}
+              {% set rows = 8 %}{% set error = errors[s.column] %}{% set hint = s.hint %}
+              {% include "partials/rich-editor.njk" %}
+            {% endfor %}
+            <div class="form-actions"><button type="submit" name="then" value="save" class="btn btn-primary">Save</button></div>
+          </form>
+        {% else %}
+          <article class="card">
+            <div class="card-body prose">
+              <p class="small muted" style="margin-top:0"><strong>Subject:</strong> {{ newsletter.subject }}</p>
+              {% if newsletter.message %}
+              {{ newsletter.message | markdown }}
+              <p style="margin:1.4em 0 .3rem">Blue skies,</p>
+              <img src="{{ ('img/' ~ signature.file) | asset }}" width="{{ signature.width }}" height="{{ signature.height }}" alt="{{ signature.name }}" style="box-shadow:none; border-radius:0">
+              {% endif %}
+              {% for s in sections %}
+                <h2 style="font-size:1.3rem; margin-top:1.4em">{{ s.heading }}</h2>
+                {{ s.md | markdown }}
+              {% endfor %}
+            </div>
+          </article>
+        {% endif %}
+
+        <article class="card">
+          <div class="card-body">
+            <h3>History</h3>
+            <ol class="history" tabindex="0" aria-label="Newsletter history, newest first">
+              {% for e in log %}
+                <li>
+                  <span class="history-when">{{ e.created_at | datetime }}</span>
+                  <span><strong>{{ e.actor_label }}</strong>
+                    {% if e.action == 'drafted' %}drafted it
+                    {% elif e.action == 'edited' %}edited the wording
+                    {% elif e.action == 'refreshed' %}updated the automatic sections
+                    {% elif e.action == 'approved' %}approved it
+                    {% elif e.action == 'reminded' %}reminded the President
+                    {% elif e.action == 'sent' %}sent it
+                    {% elif e.action == 'cancelled' %}set it aside, unsent
+                    {% endif %}
+                    {% if e.detail %}<br><span class="small muted">{{ e.detail }}</span>{% endif %}
+                  </span>
+                </li>
+              {% endfor %}
+            </ol>
+          </div>
+        </article>
+      </div>
+
+      {% if can.edit or can.remove %}
+      <aside class="sidebar">
+        {% if can.edit %}
+        <div class="card"><div class="card-body">
+          <h3>See a sample</h3>
+          <p class="small muted">Saves your changes and emails you the newsletter exactly as members will get it.</p>
+          <button type="submit" form="newsletter-form" name="then" value="sample" class="btn btn-outline btn-block btn-sm">Email me a sample</button>
+        </div></div>
+
+        {% if can.approve %}
+          <div class="card"><div class="card-body">
+            <h3>Approve and send</h3>
+            <p class="small muted">
+              Saves your changes and sends it {{ 'when sending is resumed (it is paused now)' if paused else 'straight away' }} to {{ audience }} member{{ 's' if audience != 1 }}.
+              Members who have turned the newsletter off are left out.
+            </p>
+            {% if placeholder %}<p class="small"><strong>Write your message first,</strong> or clear it to send without one.</p>{% endif %}
+            <button type="submit" form="newsletter-form" name="then" value="approve" class="btn btn-primary btn-block btn-sm"
+                    data-confirm-button="Approve this newsletter and send it to {{ audience }} member{{ 's' if audience != 1 }}? It cannot be called back.">Approve and send</button>
+          </div></div>
+        {% elif newsletter.status == 'draft' %}
+          <div class="notice">Waiting for the President to approve it. You can help with the wording and email yourself a sample.</div>
+        {% endif %}
+
+        <div class="card"><div class="card-body">
+          <h3>Bring it up to date</h3>
+          <p class="small muted">Writes the site's own sections again, as things stand now. Changes you made to them are lost; the saved message and subject stay.</p>
+          <form method="post" action="{{ ('/members/newsletters/' ~ newsletter.id ~ '/refresh') | url }}" data-confirm="Rewrite the site's own sections? Your changes to them, and anything you have not saved, are lost.">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <input type="hidden" name="revision" value="{{ newsletter.revision }}">
+            <button type="submit" class="btn btn-outline btn-block btn-sm">Update the sections</button>
+          </form>
+        </div></div>
+
+        <div class="card"><div class="card-body">
+          <h3>Skip this month</h3>
+          <p class="small muted">Nothing goes to members. The news carries over to the next newsletter.</p>
+          <form method="post" action="{{ ('/members/newsletters/' ~ newsletter.id ~ '/cancel') | url }}" data-confirm="Send no {{ newsletter.monthLabel }} newsletter? This cannot be undone.">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <button type="submit" class="btn btn-danger btn-block btn-sm">Skip this month</button>
+          </form>
+        </div></div>
+        {% endif %}
+        {% if can.remove %}
+          <div class="card"><div class="card-body">
+            <h3>Delete</h3>
+            <p class="small muted">Removes it completely, with everything written in it. You can then run that month again from the Automation page while it is current.</p>
+            <form method="post" action="{{ ('/members/newsletters/' ~ newsletter.id ~ '/delete') | url }}" data-confirm="Delete the {{ newsletter.monthLabel }} newsletter? Its wording is lost, including anything the President has written.">
+              <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+              <button type="submit" class="btn btn-danger btn-block btn-sm">Delete this newsletter</button>
+            </form>
+          </div></div>
+        {% endif %}
+      </aside>
+      {% endif %}
+    </div>
+  </div>
+</section>
+{% endblock %}

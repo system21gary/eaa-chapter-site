@@ -35,6 +35,7 @@ import adminRoutes from './routes/admin.js';
 import documentsRoutes from './routes/documents.js';
 import unsubscribeRoutes from './routes/unsubscribe.js';
 import scheduleRoutes from './routes/schedule.js';
+import newsletterRoutes from './routes/newsletters.js';
 import noticesRoutes from './routes/notices.js';
 import { awaitingApprovalCount as noticesAwaiting } from './lib/notices.js';
 import mediaRoutes from './routes/media.js';
@@ -204,6 +205,7 @@ export function createApp() {
   app.use('/members/blog', blogRoutes);
   app.use('/members/locker', lockerRoutes);
   app.use('/unsubscribe', unsubscribeRoutes);
+  app.use('/members/newsletters', newsletterRoutes);
   app.use('/members/documents/notices', noticesRoutes);
   app.use('/members/documents', documentsRoutes);
   app.use('/members/admin/schedule', scheduleRoutes);

@@ -40,5 +40,8 @@ Rules that have each cost real time to learn:
   own admin and refuses to run with live SMTP. Set the same `SESSION_SECRET` for the
   server and the suite to exercise the unsubscribe links (they are signed with it, and a
   development server invents a new one at each start); without it those checks are skipped.
+- **A change members would notice gets an entry in `src/content/site-updates.js`**,
+  in the same change. The monthly newsletter's "New on the website" section is
+  drawn from that list, and left out when there is nothing new.
 - **Leave changes uncommitted**; Gary reviews, commits and pushes. Check
   `git status`/`git log` first: he sometimes commits mid-change.

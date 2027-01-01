@@ -13,9 +13,12 @@ import { documentPath } from '../src/lib/document-files.js';
 import * as Scheduler from '../src/lib/scheduler.js';
 import * as Notices from '../src/lib/notices.js';
 import * as Minutes from '../src/lib/minutes.js';
+import * as Newsletter from '../src/lib/newsletter.js';
+import * as Posts from '../src/models/posts.js';
+import { SITE_UPDATES } from '../src/content/site-updates.js';
 import { todosFor } from '../src/lib/todos.js';
 import * as Mail from '../src/lib/mailer.js';
-import { eventReminderEmail, meetingNoticeEmail, eventUpdateEmail, inlineAttachments } from '../src/lib/mailer.js';
+import { eventReminderEmail, meetingNoticeEmail, eventUpdateEmail, newsletterEmail, inlineAttachments } from '../src/lib/mailer.js';
 import nodemailer from 'nodemailer';
 import { makeToken } from '../src/lib/unsubscribe.js';
 import { zonedToUtc } from '../src/lib/localtime.js';
@@ -1444,6 +1447,279 @@ console.log('\nMeeting notices');
   }
 }
 
+console.log('\nMonthly newsletter');
+{
+  const realLog = console.log;
+  console.log = (...args) => {
+    if (/outbox #|^\[(scheduler|notices|newsletter)\]/.test(String(args[0] ?? '').trim())) return;
+    realLog(...args);
+  };
+  const stamp = Date.now();
+  const oldOffice = Users.findById(admin.id).board_role;
+  const heldPres = Users.listBoard().find((u) => u.board_role === 'president');
+  const wasPaused = Scheduler.isPaused();
+  const mk = (tag, extra = '') => {
+    const u = Users.createUser({ email: `smoke.news.${tag}.${stamp}@example.com`, firstName: tag, lastName: 'News', role: 'member', status: 'active' });
+    if (extra) run(extra, [u.id]);
+    return u;
+  };
+  const pres = mk('Pres');
+  const ma = mk('A');
+  const mb = mk('B', 'UPDATE users SET mail_newsletter = 0 WHERE id = ?');
+  const mc = mk('C', "UPDATE users SET status = 'suspended' WHERE id = ?");
+  Users.setBoardRole(pres.id, 'president');
+  Users.setBoardRole(admin.id, null);
+  const clearFuture = () => run("DELETE FROM newsletters WHERE month_key >= '2031'");
+  clearFuture(); // earlier sections step the scheduler through 2031
+  const mailTo = (u, like) => get('SELECT COUNT(*) AS n FROM email_outbox WHERE to_addr = ? AND subject LIKE ?', [u.email, `%${like}%`]).n;
+  const mailOf = (u, like) => get('SELECT * FROM email_outbox WHERE to_addr = ? AND subject LIKE ? ORDER BY id DESC', [u.email, `%${like}%`]);
+  const at = (...a) => zonedToUtc(...a);
+  const eventIds = [];
+  const addEvent = (title, startsAt, status = 'published') => {
+    const id = Number(run(
+      `INSERT INTO events (slug, title, summary, starts_at, kind, status, location_name, created_at, updated_at) VALUES (?, ?, 'Coffee &amp; chat', ?, 'social', ?, 'Hangar 2', ?, ?)`,
+      [`smoke-news-${eventIds.length}-${stamp}`, title, startsAt.toISOString(), status, new Date().toISOString(), new Date().toISOString()]
+    ).lastInsertRowid);
+    eventIds.push(id);
+  };
+
+  // When it is drafted, including short months, the year end and daylight saving.
+  const due = (key) => toLocalInput(Newsletter.draftAtFor(key));
+  record(due('2031-03') === '2031-02-28T21:00' && due('2032-03') === '2032-02-29T21:00' && due('2032-01') === '2031-12-31T21:00' && due('2031-04') === '2031-03-31T21:00', 'it is due at 9 PM on the last day of the month, chapter time');
+  record(Newsletter.nextDraft({ now: at(2031, 1, 31, 20, 59) }).key === '2031-02' && Newsletter.nextDraft({ now: at(2031, 1, 31, 21, 0) }).key === '2031-03' && Newsletter.nextDraft({ now: at(2031, 12, 31, 22, 0) }).key === '2032-02', 'the Automation page knows which one is next');
+
+  // What goes in it.
+  addEvent(`News [One] *${stamp}*`, at(2031, 2, 1, 0, 0));
+  addEvent(`News Two ${stamp}`, at(2031, 2, 28, 23, 30));
+  addEvent(`News March ${stamp}`, at(2031, 3, 1, 0, 0));
+  addEvent(`News Hidden ${stamp}`, at(2031, 2, 10, 19, 0), 'draft');
+  const owner = ma.id;
+  const buildId = Number(run("INSERT INTO builds (owner_id, slug, title, aircraft_type, visibility, tail_number, created_at, updated_at) VALUES (?, ?, ?, 'RV-7', 'members', 'N1699ZZ', '2030-01-01T00:00:00.000Z', '2030-01-01T00:00:00.000Z')", [owner, `smoke-news-build-${stamp}`, `News Build ${stamp}`]).lastInsertRowid);
+  const addEntry = (title, when, status = 'published') => run('INSERT INTO build_updates (build_id, author_id, title, body_md, body_html, status, posted_at, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [buildId, owner, title, 'x', 'x', status, when, when, when]);
+  addEntry('Left wing skinned', at(2031, 1, 15, 12).toISOString());
+  addEntry('Secret draft entry', at(2031, 1, 16, 12).toISOString(), 'draft');
+  addEntry('Ancient entry', at(2030, 11, 16, 12).toISOString());
+  const addPost = (title, tags, status = 'published') => {
+    const id = Posts.createPost({ title, summary: 'Short & sweet', bodyMd: 'Body', authorId: owner, status, tags });
+    run('UPDATE posts SET published_at = ? WHERE id = ? AND published_at IS NOT NULL', [at(2031, 1, 20, 12).toISOString(), id]);
+    return id;
+  };
+  const postIds = [addPost(`News Post ${stamp}`, []), addPost(`News Notice ${stamp}`, ['meeting-notice']), addPost(`News Unfinished ${stamp}`, [], 'draft')];
+  run('UPDATE events SET latitude = 42.56, longitude = -73.83 WHERE id = ?', [eventIds[1]]);
+  // New members: an approved request with a working account. Not imports, nor anyone yet to sign up.
+  const join = (u, when) => run(
+    `INSERT INTO membership_applications (first_name, last_name, email, message, status, reviewed_at, user_id, created_at) VALUES (?, 'News', ?, 'Hi', 'approved', ?, ?, '2020-01-01T00:00:00.000Z')`,
+    [u.first_name, u.email, when.toISOString(), u.id]
+  );
+  const pending = mk('Notyet', "UPDATE users SET status = 'pending' WHERE id = ?");
+  join(ma, at(2031, 1, 10, 12));
+  join(pending, at(2031, 1, 11, 12));
+  const flyIds = ['Pancakes', 'Hidden fly-out'].map((title, i) => Flyins.createEvent({ title: `${title} ${stamp}`, starts_at: at(2031, 2, 14, 9).toISOString(), ends_at: null, all_day: 0, airport: 'SCH', location: 'Schenectady, NY', url: null, details: null }, i ? mb : ma));
+  Flyins.setHidden(flyIds[1], true);
+  const toolIds = [['New reamer', at(2031, 1, 12, 12)], ['Old reamer', at(2030, 6, 1, 12)]].map(([name, when]) =>
+    Number(run('INSERT INTO tools (owner_id, name, created_at, updated_at) VALUES (?, ?, ?, ?)', [owner, `${name} ${stamp}`, when.toISOString(), when.toISOString()]).lastInsertRowid));
+  const siteUpdates = [
+    { id: 't-old', date: '2030-06-01', title: 'Old thing', text: 'Long ago.' },
+    { id: 't-new', date: '2031-01-31', title: 'Shiny thing', text: 'You can now shine.', path: '/events' },
+  ];
+
+  let r = await Newsletter.runNewsletter({ now: at(2031, 1, 31, 20, 55), siteUpdates });
+  record(!Newsletter.getByMonth('2031-02'), 'nothing is drafted for February before its time');
+  clearFuture();
+  r = await Newsletter.runNewsletter({ now: at(2031, 1, 31, 21, 5), siteUpdates });
+  let n = Newsletter.getByMonth('2031-02');
+  record(r.drafted === n?.id && n.status === 'draft' && mailTo(pres, 'Newsletter to approve: February 2031') === 1, 'on the last night a draft is made and the President is told');
+  await Newsletter.runNewsletter({ now: at(2031, 1, 31, 21, 10), siteUpdates });
+  record(mailTo(pres, 'Newsletter to approve') === 1 && mailTo(ma, 'newsletter') === 0, 'running again makes nothing new, and members get nothing');
+  record(n.coming_up.includes(`News \\[One\\] \\*${stamp}\\*`) && n.coming_up.includes(`News Two ${stamp}`) && !n.coming_up.includes('News March') && !n.coming_up.includes('News Hidden'), 'coming up: that month\'s published events, by chapter-time month');
+  record(n.updates.includes('Left wing skinned') && !/Secret draft|Ancient|N1699ZZ/.test(n.updates), 'builds: entries since the last one; no drafts, old entries or registrations');
+  record(n.updates.includes(`News Post ${stamp}`) && !/News Notice|News Unfinished/.test(n.updates), 'blog: published posts, without drafts or the site\'s own meeting notices');
+  record(/Shiny thing/.test(n.website) && !/Old thing/.test(n.website), 'website: recent changes only');
+
+  const entryId = get("SELECT id FROM build_updates WHERE build_id = ? AND title = 'Left wing skinned'", [buildId]).id;
+  record(n.updates.includes(`/builds/smoke-news-build-${stamp}#entry-${entryId})`) && n.updates.includes(`/members/directory#member-${owner})`), 'log entries and member names link to their place on the site');
+  record(n.coming_up.includes(`/events/smoke-news-1-${stamp}/directions)`) && !n.coming_up.includes(`/events/smoke-news-0-${stamp}/directions)`), 'events link to directions only when the place is on the map');
+  const buildPage = await req(`/builds/smoke-news-build-${stamp}`);
+  const dirPage = await req('/members/directory');
+  record(buildPage.text.includes(`id="entry-${entryId}"`) && dirPage.text.includes(`id="member-${owner}"`), 'and those places exist on the pages');
+
+  record(n.welcome.includes(`#member-${ma.id})`) && !/Notyet|B News|Pres/.test(n.welcome), 'welcome: people who joined through the website and have an account, nobody else');
+  record(n.flyouts.includes(`Pancakes ${stamp}`) && /\/members\/flyins\/\d+\)/.test(n.flyouts) && /1 member would go/.test(n.flyouts) && !n.flyouts.includes('Hidden fly-out'), 'fly-outs: the month\'s, with how many would go; hidden ones left out');
+  record(n.tools.includes(`New reamer ${stamp}`) && n.tools.includes(`/members/locker/${toolIds[0]})`) && !n.tools.includes('Old reamer'), 'Tool Locker: tools listed since the last one');
+  // One reminder, the third morning.
+  const nudges = () => mailTo(pres, 'Reminder: the February 2031 newsletter');
+  await Newsletter.runNewsletter({ now: at(2031, 2, 3, 8, 55), siteUpdates });
+  const before = nudges();
+  await Newsletter.runNewsletter({ now: at(2031, 2, 3, 9, 5), siteUpdates });
+  await Newsletter.runNewsletter({ now: at(2031, 2, 6, 9, 5), siteUpdates });
+  record(before === 0 && nudges() === 1, 'an unapproved one brings the President one reminder, after three days, and only one');
+
+  // Only the President and administrators; only the President approves.
+  const path = `/members/newsletters/${n.id}`;
+  const form = (page, extra = {}) => ({
+    _csrf: csrfFrom(page.text), revision: page.text.match(/name="revision" value="(\d+)"/)?.[1], subject: n.subject, message: 'Hello from **Steve**.\n\n- [Events](/events)',
+    ...Object.fromEntries(Newsletter.SECTIONS.map((s) => [s.column, n[s.column] ?? ''])), ...extra,
+  });
+  run("UPDATE users SET role = 'member' WHERE id = ?", [admin.id]);
+  Users.setBoardRole(admin.id, 'secretary');
+  r = await req(path);
+  record(r.status === 403, 'other officers cannot open it', `-> ${r.status}`);
+  run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+  Users.setBoardRole(admin.id, null);
+  let page = await req(path);
+  record(page.status === 200 && !page.text.includes('value="approve"') && /president-signature\.png/.test(page.text), 'an administrator can open it, sees the signature, and is not offered Approve');
+  r = await req(path, { method: 'POST', body: form(page, { then: 'approve' }) });
+  record(r.status === 403 && Newsletter.getNewsletter(n.id).status === 'draft', 'and cannot approve it by hand-made request either', `-> ${r.status}`);
+  page = await req('/members/admin/schedule');
+  record(page.text.includes(path) && /Next draft/.test(page.text), 'it is listed on the Automation page');
+
+  // The President, who need not be an administrator.
+  run("UPDATE users SET role = 'member' WHERE id = ?", [admin.id]);
+  Users.setBoardRole(admin.id, 'president');
+  record(todosFor(Users.findById(admin.id)).some((t) => t.href === path), "it is on the President's to-do list");
+  page = await req(path);
+  r = await req(path, { method: 'POST', body: form(page, { message: n.message, then: 'approve' }) });
+  record(Newsletter.getNewsletter(n.id).status === 'draft' && mailTo(ma, 'newsletter') === 0, 'it cannot be approved with the placeholder still in it');
+  page = await req(path);
+  const stale = form(page, { message: 'Overwrites' });
+  r = await req(path, { method: 'POST', body: form(page, { then: 'sample' }) });
+  const sample = mailOf(Users.findById(admin.id), '[SAMPLE]');
+  record(Newsletter.getNewsletter(n.id).message.startsWith('Hello from') && /Hello from <strong>Steve/.test(sample?.body_html ?? '') && mailTo(ma, 'newsletter') === 0, 'a sample saves first, and goes only to the person who asked');
+  r = await req(path, { method: 'POST', body: stale });
+  record(r.status === 409 && r.text.includes('Overwrites') && Newsletter.getNewsletter(n.id).message.startsWith('Hello from'), 'an out-of-date page cannot overwrite newer wording, and keeps what was typed', `-> ${r.status}`);
+
+  // Approve and send: what was on the screen, to everyone who wants it, once.
+  page = await req(path);
+  r = await req(path, { method: 'POST', body: form(page, { message: 'Final words from **Steve**. [Events](/events)', website: '', then: 'approve' }) });
+  n = Newsletter.getNewsletter(n.id);
+  record(n.status === 'sent' && /President/.test(n.approved_label) && mailTo(ma, 'newsletter: February 2031') === 1, 'the President approves and it goes straight to members');
+  record(mailTo(mb, 'newsletter') === 0 && mailTo(mc, 'newsletter') === 0 && n.recipients === Users.mailRecipients('mail_newsletter').length, 'not to members who switched it off, nor suspended ones');
+  const mail = mailOf(ma, 'newsletter: February 2031');
+  record(/Final words from <strong>Steve/.test(mail.body_html) && /Coming up in February/.test(mail.body_html) && !/New on the website/.test(mail.body_html + mail.body_text), 'it carries the last edits, and leaves out an empty section');
+  record(mail.body_html.includes(`News [One] *${stamp}*`) && mail.body_text.includes(`News [One] *${stamp}*`) && !/\*\*|\\\[/.test(mail.body_text) && /Coffee (&amp;|&) chat/.test(mail.body_html) && /Coffee & chat/.test(mail.body_text), 'titles read as typed in both versions');
+  record(new RegExp(`href="${config.site.baseUrl}[^"]*/events"`).test(mail.body_html) && /\/unsubscribe\//.test(mail.body_html) && /One-Click/.test(mail.headers ?? ''), 'links are complete addresses; it has the unsubscribe link and header');
+  record(['/events', '/builds', '/members/blog', '/members/flyins', '/members/locker', '/members/directory'].every((l) => mail.body_html.includes(`${l}"`)) && /On the website:/.test(mail.body_text), 'it ends with links to the main parts of the site');
+  const order = [mail.body_html.indexOf('Final words'), mail.body_html.indexOf('cid:president-signature'), mail.body_html.indexOf('>Welcome aboard</h2>'), mail.body_html.indexOf('>Coming up in February</h2>')];
+  record(order.every((x, i) => x > (order[i - 1] ?? 0)) && mail.body_text.indexOf('\nSteve\n') < mail.body_text.indexOf('== Welcome'), 'the signature sits under the message, before the sections');
+  const parts = inlineAttachments(mail.body_html);
+  record(parts.length === 2 && parts.some((a) => a.cid === 'president-signature' && fs.existsSync(a.path)) && /alt="Steve"/.test(mail.body_html), "Steve's signature travels inside the message");
+  await Newsletter.runNewsletter({ now: at(2031, 2, 2, 9, 0), siteUpdates });
+  r = await req(path, { method: 'POST', body: form(page, { then: 'approve' }) });
+  record(mailTo(ma, 'newsletter: February 2031') === 1, 'it is never sent twice');
+  page = await req(path);
+  record(page.status === 200 && page.text.includes('Final words from') && !page.text.includes('newsletter-form'), 'afterwards it can be read but not changed');
+
+  // March: picks up from February; unsent ones give way and their news carries over.
+  run("UPDATE newsletters SET website_ids = '[\"t-new\"]' WHERE id = ?", [n.id]);
+  await Newsletter.runNewsletter({ now: at(2031, 2, 28, 21, 5), siteUpdates });
+  const march = Newsletter.getByMonth('2031-03');
+  record(['welcome', 'flyouts', 'updates', 'tools', 'website'].every((c) => march[c] === null) && Newsletter.sectionsOf(march).map((x) => x.heading).join() === 'Coming up in March', 'the next one repeats nothing, and sections with nothing new are not shown');
+  run("UPDATE users SET status = 'active', password_set_at = ? WHERE id = ?", [at(2031, 3, 10, 12).toISOString(), pending.id]);
+  run('UPDATE membership_applications SET reviewed_at = ? WHERE user_id = ?', [at(2031, 2, 20, 12).toISOString(), pending.id]);
+  addEntry('Right wing skinned', at(2031, 3, 15, 12).toISOString());
+  await Newsletter.runNewsletter({ now: at(2031, 3, 31, 21, 5), siteUpdates });
+  const april = Newsletter.getByMonth('2031-04');
+  record(Newsletter.getNewsletter(march.id).status === 'cancelled' && april.status === 'draft' && april.covers_from === march.covers_from, 'an unapproved one is set aside, and the next covers its news too');
+
+  record(april.welcome?.includes('Notyet') && !april.welcome.includes(`#member-${ma.id})`), 'someone approved earlier is welcomed once they sign up; nobody is welcomed twice');
+  record(april.updates.includes('Right wing') && !april.updates.includes('Left wing'), 'and only the new build entries are listed');
+
+  // Pause, catching up, and missing the window.
+  Scheduler.setPaused(true);
+  page = await req(`/members/newsletters/${april.id}`);
+  await req(`/members/newsletters/${april.id}`, { method: 'POST', body: form(page, { subject: `April ${stamp}`, message: '', then: 'approve' }) });
+  record(Newsletter.getNewsletter(april.id).status === 'approved' && mailTo(ma, `April ${stamp}`) === 0, 'approved during a pause, it waits');
+  await Scheduler.tick({ now: at(2031, 4, 30, 22, 0) });
+  record(!Newsletter.getByMonth('2031-05') && mailTo(ma, `April ${stamp}`) === 0, 'while paused nothing is drafted or sent');
+  Scheduler.setPaused(false);
+  await Scheduler.tick({ now: at(2031, 5, 3, 9, 0) });
+  record(!mailOf(ma, `April ${stamp}`)?.body_html.includes('president-signature'), 'with no message there is no signature');
+  record(mailTo(ma, `April ${stamp}`) === 1 && Boolean(Newsletter.getByMonth('2031-05')), 'resumed, it goes out, and a missed draft is made a few days late');
+  await Newsletter.runNewsletter({ now: at(2031, 6, 20, 9, 0), siteUpdates });
+  record(!Newsletter.getByMonth('2031-06'), 'but not weeks late');
+
+  // Deleting: for good, as far as the schedule is concerned, and never a sent one.
+  await Newsletter.runNewsletter({ now: at(2031, 7, 31, 21, 5), siteUpdates });
+  const quiet = Newsletter.getByMonth('2031-08');
+  record(Newsletter.sectionsOf(quiet).length === 0, 'a month with nothing new has no sections at all, and no filler');
+  // The very first newsletter looks back one month, not further.
+  const sentOnes = all("SELECT id FROM newsletters WHERE status = 'sent'").map((x) => x.id);
+  for (const id of sentOnes) run("UPDATE newsletters SET status = 'cancelled' WHERE id = ?", [id]);
+  const first = await Newsletter.createDraft('2031-09', { now: at(2031, 8, 31, 21, 5), siteUpdates: [{ id: 'j', date: '2031-07-20', title: 'July thing', text: 'x' }, { id: 'a', date: '2031-08-20', title: 'August thing', text: 'x' }] });
+  record(/August thing/.test(first.website) && !/July thing/.test(first.website), 'the first newsletter covers the month just ended and nothing older');
+  Newsletter.remove(first.id);
+  for (const id of sentOnes) run("UPDATE newsletters SET status = 'sent' WHERE id = ?", [id]);
+  Newsletter.remove(quiet.id);
+  await Newsletter.runNewsletter({ now: at(2031, 8, 1, 9, 0), siteUpdates });
+  record(!Newsletter.getByMonth('2031-08') && Newsletter.runnable({ now: at(2031, 8, 1, 9, 0) }).key === '2031-08', 'a deleted draft is not made again by the schedule, but can be run by hand');
+  record(!Newsletter.remove(april.id) && Newsletter.getNewsletter(april.id).status === 'sent', 'a sent newsletter cannot be deleted');
+  record(Newsletter.runnable({ now: at(2031, 9, 30, 20, 0) }).key === '2031-09' && Newsletter.runnable({ now: at(2031, 9, 30, 21, 30) }).key === '2031-10', "next month's can be run once its time has come, not before");
+  run("DELETE FROM app_state WHERE key LIKE 'newsletter_deleted:2031%'");
+
+  // By hand, from the Automation page; refresh; skip; delete.
+  run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+  const { key: thisMonth, existing: already } = Newsletter.runnable();
+  if (!already) {
+    page = await req('/members/admin/schedule');
+    r = await req('/members/newsletters', { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+    const mine = Newsletter.getByMonth(thisMonth);
+    record(mine?.status === 'draft', "an administrator can start this month's by hand");
+    page = await req(`/members/newsletters/${mine.id}`);
+    await req(`/members/newsletters/${mine.id}`, { method: 'POST', body: form(page, { message: 'Keep me', coming_up: 'Lose me' }) });
+    page = await req(`/members/newsletters/${mine.id}`);
+    await req(`/members/newsletters/${mine.id}/refresh`, { method: 'POST', body: { _csrf: csrfFrom(page.text), revision: form(page).revision } });
+    const fresh = Newsletter.getNewsletter(mine.id);
+    record(fresh.message === 'Keep me' && !fresh.coming_up.includes('Lose me'), 'the sections can be brought up to date without losing the message');
+    await req(`/members/newsletters/${mine.id}/cancel`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+    record(Newsletter.getNewsletter(mine.id).status === 'cancelled', 'and a month can be skipped');
+    page = await req('/members/admin/schedule');
+    record(/<button[^>]*disabled[^>]*>Run the/.test(page.text) && page.text.includes(`/members/newsletters/${mine.id}/delete`), 'once it exists the Run button is off and Delete is offered');
+    run("UPDATE users SET role = 'member' WHERE id = ?", [admin.id]);
+    const del = { method: 'POST', body: { _csrf: csrfFrom(page.text) } };
+    const refused = [(await req(`/members/newsletters/${mine.id}/delete`, del)).status, (await req('/members/newsletters', del)).status];
+    run("UPDATE users SET role = 'admin' WHERE id = ?", [admin.id]);
+    record(refused.every((s) => s === 403) && Boolean(Newsletter.getNewsletter(mine.id)), 'running and deleting are for administrators, not the President', `-> ${refused}`);
+    await req(`/members/newsletters/${mine.id}/delete`, del);
+    page = await req('/members/admin/schedule');
+    record(!Newsletter.getNewsletter(mine.id) && /<button type="submit" class="btn btn-primary btn-sm" *>Run the/.test(page.text), 'deleting removes it, and it can be run again');
+    await req('/members/newsletters', del);
+    const again = Newsletter.getByMonth(thisMonth);
+    record(again?.status === 'draft' && again.id !== mine.id, 'running it again makes a fresh draft');
+    run('DELETE FROM newsletters WHERE id = ?', [again.id]);
+    run('DELETE FROM app_state WHERE key = ?', [`newsletter_deleted:${thisMonth}`]);
+  }
+
+  // The list behind "New on the website", and hostile text.
+  record(new Set(SITE_UPDATES.map((u) => u.id)).size === SITE_UPDATES.length && SITE_UPDATES.every((u) => parseLocal(u.date) && u.title && u.text), 'every website update has its own id, a real date, a title and text');
+  const hostile = newsletterEmail({
+    name: '<b>N</b>', subject: 's', monthLabel: '<i>M', message: '<script>x</script><img src=x onerror=1>[a](javascript:alert(1))<p style="position:fixed">p</p>\n\n[b](javascript:alert(1)) end',
+    sections: [{ heading: '<svg onload=1>', md: '<iframe src=x></iframe>' }], unsubscribeLink: 'https://x.test/u', accountLink: 'https://x.test/a',
+  });
+  record(!/<script|<img src="?x|<svg|<iframe|href="javascript:|<b>N|position:fixed/.test(hostile.html) && hostile.html.includes('end</p>'), 'markup cannot get into the newsletter email');
+
+  // Clean up.
+  for (const id of flyIds) Flyins.deleteEvent(id);
+  for (const id of toolIds) run('DELETE FROM tools WHERE id = ?', [id]);
+  for (const u of [ma, pending]) run('DELETE FROM membership_applications WHERE email = ?', [u.email]);
+  run('DELETE FROM users WHERE id = ?', [pending.id]);
+  clearFuture();
+  run('DELETE FROM builds WHERE id = ?', [buildId]);
+  for (const id of postIds) Posts.deletePost(id);
+  for (const id of eventIds) {
+    run('DELETE FROM scheduled_sends WHERE event_id = ?', [id]);
+    run('DELETE FROM events WHERE id = ?', [id]);
+  }
+  run("DELETE FROM email_outbox WHERE subject LIKE '%newsletter%' OR subject LIKE ?", [`%${stamp}%`]);
+  Users.setBoardRole(admin.id, oldOffice);
+  for (const u of [pres, ma, mb, mc]) {
+    run('DELETE FROM email_outbox WHERE to_addr = ?', [u.email]);
+    run('DELETE FROM users WHERE id = ?', [u.id]);
+  }
+  if (heldPres && heldPres.id !== admin.id) Users.setBoardRole(heldPres.id, 'president');
+  Scheduler.setPaused(wasPaused);
+  console.log = realLog;
+}
+
 console.log('\nDashboard to do');
 {
   const stamp = Date.now();
@@ -2775,6 +3051,8 @@ if (!config.hold.hosts.length) {
 
 console.log('\nCleanup');
 {
+  // Sections that step the scheduler through 2031 also draft its newsletters.
+  run("DELETE FROM newsletters WHERE month_key >= '2031'");
   const { text } = await req('/members/builds');
   const id = text.match(/\/members\/builds\/(\d+)\/edit/)?.[1];
   if (id) {

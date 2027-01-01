@@ -91,7 +91,7 @@
       {% if updates.length %}
         <ol class="timeline">
           {% for entry in updates %}
-            <li class="timeline-item {{ 'is-draft' if entry.status == 'draft' }}">
+            <li id="entry-{{ entry.id }}" class="timeline-item {{ 'is-draft' if entry.status == 'draft' }}">
               <div class="timeline-marker" aria-hidden="true"></div>
               <article class="card">
                 <div class="card-body">

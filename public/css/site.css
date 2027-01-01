@@ -226,6 +226,8 @@ a:hover { color: var(--navy-800); }
 }
 /* Anchor targets sit below the sticky header. */
 #next-up, #welcome-more { scroll-margin-top: 80px; }
+/* Linked to from the newsletter; clears the sticky header and members bar. */
+.timeline-item[id], .member-card[id] { scroll-margin-top: 140px; }
 .hero-inner {
   display: grid; grid-template-columns: 1.15fr .85fr; gap: 2.5rem; align-items: center;
   padding: clamp(1.75rem, 3.5vw, 2.75rem) 0 clamp(2.25rem, 4vw, 3.25rem);

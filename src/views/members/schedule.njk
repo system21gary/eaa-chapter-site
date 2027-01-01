@@ -77,6 +77,48 @@
       </div>
     {% endif %}
 
+    <h2 style="margin-top:2.5rem">Newsletter</h2>
+    <p class="muted small" style="margin-top:.2rem">
+      Drafted on the last night of each month for the month ahead. The President adds a message, checks it and approves it;
+      it then goes straight to members who have the newsletter switched on ({{ newsletterAudience }} of {{ totalMembers }} now). It is never sent without approval.
+      Next draft: <strong>{{ nextNewsletter.label }}</strong>, {{ nextNewsletter.at | datetime }}.
+    </p>
+    {% if not president %}
+      <div class="notice" style="margin-top:.8rem">Nobody active holds the President's seat, so a newsletter cannot be approved. Set it on the <a href="{{ '/members/admin/members' | url }}">People</a> page.</div>
+    {% endif %}
+    <form method="post" action="{{ '/members/newsletters' | url }}" style="margin-top:.8rem; display:flex; flex-wrap:wrap; gap:.8rem; align-items:center">
+      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+      <button type="submit" class="btn btn-primary btn-sm" {{ 'disabled' if runnableNewsletter.existing }}>Run the {{ runnableNewsletter.label }} newsletter now</button>
+      <span class="small muted">
+        {%- if not runnableNewsletter.existing %}Makes the draft and emails the President. Nothing goes to members.
+        {%- elif runnableNewsletter.existing.status in ['sent', 'sending'] %}{{ runnableNewsletter.label }} has already gone out.
+        {%- else %}{{ runnableNewsletter.label }} is already there. Delete it below to run it again.{% endif -%}
+      </span>
+    </form>
+    {% if newsletters.length %}
+      <div class="table-wrap" style="margin-top:.8rem">
+        <table class="data">
+          <thead><tr><th>Newsletter</th><th>When</th><th>Status</th><th></th></tr></thead>
+          <tbody>
+            {% for n in newsletters %}
+              <tr>
+                <td><strong><a href="{{ ('/members/newsletters/' ~ n.id) | url }}">{{ n.monthLabel }}</a></strong><br><span class="small muted">{{ n.subject }}</span></td>
+                <td class="small muted">{% if n.status == 'sent' %}Sent {{ n.sent_at | datetime }} to {{ n.recipients }} member{{ 's' if n.recipients != 1 }}{% else %}Drafted {{ n.created_at | datetime }}{% endif %}</td>
+                <td><span class="pill pill-{{ 'amber' if n.status in ['draft', 'sending'] else ('green' if n.status in ['approved', 'sent'] else 'grey') }}">{{ newsletterLabels[n.status] }}</span></td>
+                <td><a class="btn btn-outline btn-sm" href="{{ ('/members/newsletters/' ~ n.id) | url }}">{{ 'Open the draft' if n.status == 'draft' else 'Open' }}</a>
+                  {% if n.canDelete %}
+                    <form method="post" action="{{ ('/members/newsletters/' ~ n.id ~ '/delete') | url }}" style="display:inline" data-confirm="Delete the {{ n.monthLabel }} newsletter? Its wording is lost, including anything the President has written.">
+                      <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                      <button type="submit" class="btn btn-danger btn-sm">Delete</button>
+                    </form>
+                  {% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+
     {% if notices.length %}
       <h2 style="margin-top:2.5rem">Meeting notices</h2>
       <p class="muted small" style="margin-top:.2rem">Drafted about two weeks before a meeting and sent about ten days before, once the President, Vice President or Secretary approves. An unapproved notice is never sent.</p>
