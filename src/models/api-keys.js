@@ -61,3 +61,12 @@ export function getKey(id) {
 export function revokeKey(id) {
   run('UPDATE api_keys SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', [nowIso(), Number(id)]);
 }
+
+/**
+ * Deletes a revoked key for good; a live one has to be revoked first. Returns
+ * whether it went. Fly-ins it added stay (their api_key_id becomes NULL), and the
+ * activity log keeps the key's name.
+ */
+export function deleteRevokedKey(id) {
+  return run('DELETE FROM api_keys WHERE id = ? AND revoked_at IS NOT NULL', [Number(id)]).changes > 0;
+}

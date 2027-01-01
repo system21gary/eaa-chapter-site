@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite';
 import config from '../config.js';
 import { get, all, run, nowIso } from '../db/index.js';
 import { sendMail, outboxHealth } from './mailer.js';
+import { renderEmail, para, esc, plainFooter } from './email-layout.js';
 import { TZ } from './localtime.js';
 
 /**
@@ -367,7 +368,20 @@ export function formatReport(report) {
         ? `EAA 1699 backup: OK, with a warning (${day})`
         : `EAA 1699 backup: OK (${day})`;
 
-  return { subject, text: lines.join('\n') };
+  // The same words as the text copy. That one is wrapped by hand, so its
+  // continuation lines (four spaces) are joined up again to fit any screen.
+  const cut = lines.indexOf('--');
+  const bodyText = lines.slice(0, cut).join('\n').replace(/\n {4}(?=\S)/g, ' ').trim();
+  const html = renderEmail({
+    preheader: subject,
+    eyebrow: 'Daily backup check',
+    title: { PROBLEM: 'The backup needs attention', WARNING: 'Backup working, with a warning' }[report.status] ?? 'The backup is working',
+    subtitle: day,
+    bodyHtml: bodyText.split(/\n\n+/).map((block) => para(esc(block), 'white-space:pre-wrap;')).join(''),
+    footerHtml: plainFooter(lines.slice(cut + 1).map(esc).join('<br>')),
+  });
+
+  return { subject, text: lines.join('\n'), html };
 }
 
 /** Who gets it: BACKUP_REPORT_TO, or else only the oldest active administrator. */

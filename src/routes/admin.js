@@ -1181,10 +1181,12 @@ function requireKeyKeeper(req, res, next) {
 const keyScopesFor = (user) => (user.role === 'admin' ? Object.keys(ApiKeys.SCOPES) : ['newsletter']);
 
 function renderApiKeys(req, res, { newKey = null, form = {}, errors = {}, status = 200 } = {}) {
+  const keys = ApiKeys.listKeys({ ownerId: req.user.role === 'admin' ? null : req.user.id });
   return res.status(status).render('admin/api-keys.njk', {
     title: 'API keys',
     robots: 'noindex',
-    keys: ApiKeys.listKeys({ ownerId: req.user.role === 'admin' ? null : req.user.id }),
+    keys,
+    revokedCount: keys.filter((k) => k.revoked_at).length,
     scopes: keyScopesFor(req.user).map((value) => ({ value, label: ApiKeys.SCOPES[value] })),
     scopeLabels: ApiKeys.SCOPES,
     isAdmin: req.user.role === 'admin',
@@ -1226,6 +1228,28 @@ router.post('/api-keys/:id/revoke', requireKeyKeeper, writeLimiter, (req, res, n
   ApiKeys.revokeKey(key.id);
   audit(req, 'api_key.revoked', { entity: 'api_key', entityId: key.id, detail: key.name });
   req.flash('success', `Revoked "${key.name}". Anything using it has stopped working.`);
+  return req.session.save(() => res.redirect('/members/admin/api-keys'));
+});
+
+/** Deletes revoked keys and logs each one, so the log still says what they were. */
+function deleteRevoked(req, keys) {
+  const gone = keys.filter((key) => ApiKeys.deleteRevokedKey(key.id));
+  for (const key of gone) audit(req, 'api_key.deleted', { entity: 'api_key', entityId: key.id, detail: key.name });
+  return gone.length;
+}
+
+router.post('/api-keys/:id/delete', requireKeyKeeper, writeLimiter, (req, res, next) => {
+  const key = ApiKeys.getKey(req.params.id);
+  if (!key || (req.user.role !== 'admin' && key.created_by !== req.user.id)) return next();
+  if (deleteRevoked(req, [key])) req.flash('success', `Deleted "${key.name}".`);
+  else req.flash('error', `"${key.name}" is still in use. Revoke it before deleting it.`);
+  return req.session.save(() => res.redirect('/members/admin/api-keys'));
+});
+
+// The same keys the page shows: all of them for an administrator, their own for the President.
+router.post('/api-keys/delete-revoked', requireKeyKeeper, writeLimiter, (req, res) => {
+  const n = deleteRevoked(req, ApiKeys.listKeys({ ownerId: req.user.role === 'admin' ? null : req.user.id }));
+  req.flash('success', n ? `Deleted ${n} revoked key${n === 1 ? '' : 's'}.` : 'There were no revoked keys to delete.');
   return req.session.save(() => res.redirect('/members/admin/api-keys'));
 });
 

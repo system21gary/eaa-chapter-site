@@ -960,14 +960,24 @@ hr.rule { border: 0; border-top: 1px solid var(--line); margin: 2.5rem 0; }
 @media (max-width: 780px) {
   .nav-toggle { display: block; order: 3; }
   .primary-nav { display: none; flex-basis: 100%; order: 4; padding-bottom: 1rem; }
-  .primary-nav.open { display: block; }
+  .primary-nav.open { display: block; max-height: calc(100vh - 80px); max-height: calc(100dvh - 80px); overflow-y: auto; } /* the header is pinned, so a tall menu scrolls itself */
   .primary-nav ul { flex-direction: column; align-items: stretch; gap: .2rem; }
   .primary-nav a { padding: .7rem 1rem; }
   .primary-nav .nav-members a { margin-left: 0; text-align: center; }
   .header-inner { flex-wrap: wrap; }
   .members-bar-inner { flex-direction: column; align-items: flex-start; }
-  .members-more-menu { left: auto; right: 0; } /* open leftwards so it stays on a narrow screen */
 }
+
+/* Admin tools on phones and tablets. The bar wraps, so the button can land anywhere
+   along it: the menu hangs from the whole row of links, not from the button, and so
+   cannot run off either side. */
+@media (max-width: 1000px) {
+  .members-bar nav { position: relative; }
+  .members-more { position: static; }
+  .members-more-menu { left: 0; right: 0; max-width: 30rem; display: grid; grid-template-columns: 1fr 1fr; }
+  .members-bar .members-more-menu a { padding: .65rem .8rem; }
+}
+@media (max-width: 780px) { .members-bar nav { width: 100%; } }
 
 @media print {
   .site-header, .site-footer, .btn, .form-actions { display: none !important; }

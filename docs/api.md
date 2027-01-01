@@ -30,6 +30,9 @@ being placed. Events already on the calendar are never re-checked.
 - Send it on every request as `Authorization: Bearer <key>`, or
   `X-API-Key: <key>`.
 - A revoked key stops working at once. The fly-ins it added stay.
+- A revoked key can then be deleted from the page, one at a time or all at once.
+  Its fly-ins still stay, but no longer say which key added them. The activity
+  log keeps the key's name.
 - 60 requests a minute per address.
 
 Events a key adds are **Found online** (source `list`) with no member as

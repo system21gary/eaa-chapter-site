@@ -18,7 +18,8 @@ import * as Posts from '../src/models/posts.js';
 import { SITE_UPDATES } from '../src/content/site-updates.js';
 import { todosFor } from '../src/lib/todos.js';
 import * as Mail from '../src/lib/mailer.js';
-import { eventReminderEmail, meetingNoticeEmail, eventUpdateEmail, newsletterEmail, inlineAttachments } from '../src/lib/mailer.js';
+import { eventReminderEmail, meetingNoticeEmail, eventUpdateEmail, newsletterEmail, contactNotificationEmail, contactReplyEmail, inlineAttachments } from '../src/lib/mailer.js';
+import { formatReport } from '../src/lib/backup-report.js';
 import nodemailer from 'nodemailer';
 import { makeToken } from '../src/lib/unsubscribe.js';
 import { zonedToUtc } from '../src/lib/localtime.js';
@@ -376,6 +377,13 @@ console.log('\nOutbound mail is queued, not sent in-request');
       WHERE subject LIKE '%Priya Tester%' ORDER BY id DESC LIMIT 1`
   );
   record(!!queued, 'the contact notification reached the outbox');
+  const html = [
+    contactNotificationEmail({ name: 'A <b>', email: 'a@example.com', topic: '', message: '<i>hi</i>' }).html,
+    contactReplyEmail({ name: 'A <b>', topic: '', body: '<i>hi</i>', signedBy: 'Pat', original: '<i>hi</i>' }).html,
+    formatReport({ status: 'PROBLEM', generatedAt: new Date().toISOString(), backup: { ok: false, problem: '<i>hi</i>' }, warnings: [], newToday: {}, database: { bytes: 1 }, uploads: { files: 0, bytes: 0 } }).html,
+  ];
+  record(html.every((h) => h.includes('<meta name="color-scheme" content="light only">') && h.includes('<body style="margin:0; padding:0; background:#ffffff;') && h.includes('&lt;i&gt;hi') && !/<i>|<b>/.test(h)),
+    'contact mail and the backup report have an HTML copy too: white, asking to stay light, and escaped');
 
   const before = get('SELECT COUNT(*) AS n FROM email_outbox').n;
   const { text } = await req('/forgot');
@@ -1720,6 +1728,14 @@ console.log('\nMonthly newsletter');
     record(page.status === 200 && !page.text.includes('Smoke news fly-ins') && !page.text.includes('/api/fly-ins') && page.text.includes('/api/newsletter/approve'), 'the President, not an administrator, has one, with only their own keys on it');
     await req(`${keysPath}/${otherKey.id}/revoke`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
     record(!ApiKeys.getKey(otherKey.id).revoked_at, "and cannot revoke somebody else's");
+    ApiKeys.revokeKey(otherKey.id);
+    const spare = [1, 2].map((n) => ApiKeys.createKey(`Smoke news spare ${n} ${stamp}`, Users.findById(admin.id), 'newsletter').id);
+    spare.forEach(ApiKeys.revokeKey);
+    page = await req(keysPath);
+    await req(`${keysPath}/${otherKey.id}/delete`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+    await req(`${keysPath}/delete-revoked`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+    record(/Delete all \d+ revoked keys/.test(page.text) && spare.every((id) => !ApiKeys.getKey(id)) && ApiKeys.getKey(otherKey.id), "deleting all revoked keys clears their own and leaves somebody else's");
+    run('UPDATE api_keys SET revoked_at = NULL WHERE id = ?', [otherKey.id]); // used again below
     const wrong = await newKey('Smoke news wrong', 'fly-ins');
     const mine = await newKey('Smoke news mine');
     record(wrong.status === 400 && !wrong.key && mine.key && ApiKeys.findByKey(mine.key)?.scope === 'newsletter', 'the keys they make are for the newsletter and nothing else', `-> ${wrong.status}`);
@@ -2983,9 +2999,18 @@ console.log('\nFly-outs: weather, add to calendar, dashboard, API');
   run('DELETE FROM api_keys WHERE id = ?', [other.id]);
   page = await req('/members/admin/api-keys');
   const keyId = get('SELECT id FROM api_keys WHERE name = ?', [`Smoke assistant ${stamp}`]).id;
+  await req(`/members/admin/api-keys/${keyId}/delete`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  record(Boolean(ApiKeys.getKey(keyId)), 'a key still in use cannot be deleted');
   await req(`/members/admin/api-keys/${keyId}/revoke`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
   r = await call('GET', '', null, auth);
   record(r.status === 401, 'a revoked key stops working at once');
+  const added = all('SELECT id FROM flyin_events WHERE api_key_id = ?', [keyId]).map((e) => e.id);
+  page = await req('/members/admin/api-keys');
+  await req(`/members/admin/api-keys/${keyId}/delete`, { method: 'POST', body: { _csrf: csrfFrom(page.text) } });
+  record(!ApiKeys.getKey(keyId) && added.length > 0 && added.every((id) => Flyins.getEvent(id)), 'a revoked key can be deleted, and the fly-ins it added stay', `${added.length} fly-ins`);
+  record(Boolean(get("SELECT 1 AS x FROM audit_log WHERE action = 'api_key.deleted' AND entity_id = ? AND detail = ?", [String(keyId), `Smoke assistant ${stamp}`])), 'and the activity log keeps its name');
+  page = await req(`/members/flyins/${added[0]}`);
+  record(page.status === 200 && page.text.includes('an API key since deleted'), 'its fly-ins no longer name a key');
 
   run('DELETE FROM flyin_events WHERE title LIKE ?', [`%${stamp}%`]);
   run('DELETE FROM api_keys WHERE name = ?', [`Smoke assistant ${stamp}`]);

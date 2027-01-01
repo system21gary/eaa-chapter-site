@@ -789,7 +789,19 @@ export function applicationDeclinedEmail({ name, note }) {
 }
 
 export function contactNotificationEmail({ name, email, topic, message }) {
+  const html = renderEmail({
+    preheader: `${name} wrote to the chapter.`,
+    eyebrow: 'Website message',
+    title: `A message from ${name}`,
+    subtitle: topic || 'General',
+    bodyHtml: [
+      table(detailRow('From', `${esc(name)}<br>${emailLink(`mailto:${email}`, email)}`) + detailRow('Topic', esc(topic || 'General'))),
+      quote(message),
+    ].join(''),
+    footerHtml: plainFooter('You are getting this because you receive messages sent to the chapter.'),
+  });
   return {
+    html,
     subject: `[eaa1699.org] ${topic || 'Website message'} from ${name}`,
     text: [
       `From:  ${name} <${email}>`,
@@ -810,7 +822,21 @@ export function contactReplyEmail({ name, topic, body, signedBy, original }) {
     .split('\n')
     .map((line) => `> ${line}`)
     .join('\n');
+  const html = renderEmail({
+    preheader: 'A reply from EAA Chapter 1699.',
+    eyebrow: 'Reply from the chapter',
+    title: topic || 'Your message to us',
+    bodyHtml: [
+      para(`Hi ${esc(name)},`),
+      para(esc(body), 'white-space:pre-wrap;'),
+      sign(`Blue skies,<br>${esc(signedBy)}<br>EAA Chapter 1699`),
+      para('You wrote:', 'font-size:14px; color:#4a5b6b;'),
+      quote(original),
+    ].join(''),
+    footerHtml: plainFooter('You are getting this because you wrote to the chapter.'),
+  });
   return {
+    html,
     subject: `Re: ${topic || 'your message to EAA Chapter 1699'}`,
     text: [
       `Hi ${name},`,

@@ -66,9 +66,20 @@
 
   /* ------------------------------------------- members bar "more" menu
      A <details> element, so it opens and closes without any script. This adds
-     the usual dropdown manners: a click elsewhere or Esc closes it. */
+     the usual dropdown manners: a click elsewhere or Esc closes it. The header
+     is pinned, so on a short screen the menu scrolls itself: scrolling the
+     page would never bring its last links into view. */
   var more = document.querySelector('.members-more');
   if (more) {
+    var moreMenu = more.querySelector('.members-more-menu');
+    var fitMore = function () {
+      if (!more.open) return;
+      var room = window.innerHeight - moreMenu.getBoundingClientRect().top - 8;
+      moreMenu.style.maxHeight = Math.max(room, 120) + 'px';
+      moreMenu.style.overflowY = 'auto';
+    };
+    more.addEventListener('toggle', fitMore);
+    window.addEventListener('resize', fitMore);
     document.addEventListener('click', function (e) {
       if (more.open && !more.contains(e.target)) more.open = false;
     });

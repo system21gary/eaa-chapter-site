@@ -5,7 +5,12 @@
  * layout, and Outlook renders with Word's engine. So this is the old reliable
  * recipe -- nested tables, inline styles, a background colour on every cell
  * that matters -- with the site's own palette (EAA blue band, EAA yellow
- * button, warm cream page) so it reads as the same place as the website.
+ * button, plain white page) so it reads as the same place as the website.
+ *
+ * It asks to stay light on a phone in dark mode. The value has to be exactly
+ * "light only": plain "light" is ignored by the Gmail apps. Outlook ignores both
+ * and recolours the message as it likes. Never pin only the background (the
+ * linear-gradient trick): the text still inverts, giving white on white.
  *
  * Every message also ships a plain-text body; the HTML is the nicer copy, not
  * the only one. Anything that came from a person or the database goes through
@@ -20,7 +25,7 @@ const C = {
   amber: '#fcb040',
   amber100: '#fdeed6',
   amberInk: '#7c4a08',
-  cream: '#fdf9f2',
+  page: '#ffffff',
   ink: '#17252f',
   inkSoft: '#4a5b6b',
   inkFaint: '#7d8b98',
@@ -82,12 +87,14 @@ export function renderEmail({ preheader, eyebrow, title, subtitle = '', bodyHtml
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light">
+<meta name="color-scheme" content="light only">
+<meta name="supported-color-schemes" content="light only">
+<style>:root { color-scheme: light only; supported-color-schemes: light only; }</style>
 <title>${esc(title)}</title>
 </head>
-<body style="margin:0; padding:0; background:${C.cream}; font-family:${FONT};">
-<div style="display:none; max-height:0; overflow:hidden; opacity:0; color:${C.cream};">${esc(preheader)}</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.cream}" style="background:${C.cream};">
+<body style="margin:0; padding:0; background:${C.page}; font-family:${FONT};">
+<div style="display:none; max-height:0; overflow:hidden; opacity:0; color:${C.page};">${esc(preheader)}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${C.page}" style="background:${C.page};">
   <tr>
     <td align="center" style="padding:24px 12px;">
       <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%; max-width:600px;">

@@ -170,7 +170,7 @@ previews and a mobile menu.
   use the JSON API (fly-ins, and the newsletter; [docs/api.md](docs/api.md)).
   The President can make newsletter keys here too, and only a key the President
   made can approve and send. Shown
-  once; only a hash is stored; revocable. The API sits before sessions and
+  once; only a hash is stored; revocable, and a revoked key can be deleted. The API sits before sessions and
   CSRF and is authenticated only by the key header.
 - Activity log and the outbound mail queue
 

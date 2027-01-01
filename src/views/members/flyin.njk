@@ -43,7 +43,7 @@
             {% if event.details %}<p class="small" style="margin:.9rem 0 0; white-space:pre-wrap; overflow-wrap:anywhere">{{ event.details }}</p>{% endif %}
             {% if event.source == 'feed' %}<p class="tiny muted" style="margin:.9rem 0 0">Copied from a public calendar. Check with the organisers before you fly: dates and NOTAMs change.</p>
             {% elif event.source == 'list' %}<p class="tiny muted" style="margin:.9rem 0 0">Found online and added to the calendar. Check with the organisers before you fly: dates and NOTAMs change.
-              {% if canManage %}<br>Editors only: {% if event.api_key_name %}posted through the API by "{{ event.api_key_name }}"{% else %}imported from a list by {{ event.creator_display or ((event.creator_first or 'a former member') ~ ' ' ~ (event.creator_last or '')) }}{% endif %}.{% endif %}</p>{% endif %}
+              {% if canManage %}<br>Editors only: {% if event.api_key_name %}posted through the API by "{{ event.api_key_name }}"{% elif not event.created_by %}added by an API key since deleted, or by a former member{% else %}imported from a list by {{ event.creator_display or ((event.creator_first or 'a former member') ~ ' ' ~ (event.creator_last or '')) }}{% endif %}.{% endif %}</p>{% endif %}
             <div class="row-actions flyin-addcal" style="max-width:none; margin-top:1rem">
               <a class="btn btn-outline btn-sm" href="{{ ('/members/flyins/' ~ event.id ~ '/calendar.ics') | url }}" download>Add to calendar</a>
               <a class="btn btn-outline btn-sm" href="{{ googleCalendar }}" rel="noopener noreferrer" target="_blank">Google Calendar</a>

@@ -57,6 +57,11 @@
                         <input type="hidden" name="_csrf" value="{{ csrfToken }}">
                         <button type="submit" class="btn btn-danger btn-sm">Revoke</button>
                       </form>
+                    {% else %}
+                      <form method="post" action="{{ ('/members/admin/api-keys/' ~ k.id ~ '/delete') | url }}" data-confirm="Delete {{ k.name }} from this list for good?{% if k.flyin_count %} The fly-ins it added stay, but will no longer say which key added them.{% endif %}">
+                        <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+                        <button type="submit" class="btn btn-outline btn-sm">Delete</button>
+                      </form>
                     {% endif %}
                   </td>
                 </tr>
@@ -66,6 +71,12 @@
             </tbody>
           </table>
         </div>
+        {% if revokedCount > 1 %}
+          <form method="post" action="{{ '/members/admin/api-keys/delete-revoked' | url }}" style="margin-top:.8rem" data-confirm="Delete all {{ revokedCount }} revoked keys from this list for good? Any fly-ins they added stay, but will no longer say which key added them.">
+            <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+            <button type="submit" class="btn btn-outline btn-sm">Delete all {{ revokedCount }} revoked keys</button>
+          </form>
+        {% endif %}
       </div>
 
       <aside class="sidebar">
